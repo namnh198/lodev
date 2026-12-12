@@ -118,7 +118,7 @@ The container never reads `homeadditional` from the repo. Instead:
 ### Upgrading from an older lodev
 
 - `lodev start` creates the folder. It renames an older `<data_dir>/home-<name>` to it, and deletes the old `homeadditional-<name>` and `apache-<name>` copies.
-- `lodev remove` keeps the folder, and says where it is.
+- `lodev remove` deletes the folder after asking; `--keep-data` keeps it.
 - Other entries an older lodev left there (`.gitconfig`, `.ssh`, `.config/composer` for composer's `auth.json`, ...) are no longer in the home.
   - The first `lodev start` lists them in one warning. It moves nothing.
   - Copy the ones you need to `~/.lodev/homeadditional`.

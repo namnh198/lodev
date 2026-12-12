@@ -46,6 +46,6 @@ Keeps some project folders in Docker volumes, which is faster than the bind moun
 
 ## Removing volumes
 
-- `lodev remove` keeps the volumes, and lists them.
-- `lodev remove --volumes` deletes them, after asking.
+- `lodev remove` deletes them, after asking. `lodev remove --keep-data` keeps them.
+- `lodev clean` deletes volumes of projects lodev no longer knows.
 - Switching to `none`, or dropping a folder from `volume_dirs`, also leaves the volume. `lodev start` lists those as unused.
