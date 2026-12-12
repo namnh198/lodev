@@ -4,6 +4,8 @@ RUN --mount=type=cache,target=/usr/local/n,sharing=locked N_PREFIX=/usr/local n 
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
     apt-get update --error-on=any \
     && apt-get install -y --no-install-recommends php8.3-imagick vim
+# --- /home/u/.lodev/web-images/Dockerfile.tools ---
+RUN echo global
 # --- .lodev/web-images/Dockerfile ---
 RUN echo base
 # --- .lodev/web-images/Dockerfile.redis ---

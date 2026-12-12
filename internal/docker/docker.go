@@ -263,9 +263,19 @@ func EnsurePHPImage(ver, node string, rebuild bool) error {
 	return build("webserver", func(dir string) []string { return LegacyBuildArgs(ver, baseID, rebuild, dir) })
 }
 
-// WebImageParts reads the top-level Dockerfile* files of .lodev/web-images, sorted, skipping *.example.
+// WebImageParts reads the project's own parts: the top-level Dockerfile* files of .lodev/web-images.
 func WebImageParts(root string) ([]templates.UserPart, error) {
-	dir := filepath.Join(root, ".lodev", "web-images")
+	return readParts(filepath.Join(root, ".lodev", "web-images"), ".lodev/web-images/")
+}
+
+// GlobalWebImageParts reads ~/.lodev/web-images' Dockerfile* files, which every project image gets first.
+func GlobalWebImageParts() ([]templates.UserPart, error) {
+	dir := filepath.Join(config.Home(), "web-images")
+	return readParts(dir, dir+string(filepath.Separator))
+}
+
+// readParts reads dir's top-level Dockerfile* files, sorted, skipping *.example, named label+file.
+func readParts(dir, label string) ([]templates.UserPart, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
@@ -281,7 +291,7 @@ func WebImageParts(root string) ([]templates.UserPart, error) {
 		if err != nil {
 			return nil, err
 		}
-		parts = append(parts, templates.UserPart{Name: ".lodev/web-images/" + filepath.Base(f), Content: b})
+		parts = append(parts, templates.UserPart{Name: label + n, Content: b})
 	}
 	return parts, nil
 }
@@ -319,10 +329,15 @@ func projectHash(dockerfile []byte, baseID, ctxDir string) (string, error) {
 // (a stale project image is removed by the caller once compose has moved off it).
 func EnsureProjectImage(p *config.Project, rebuild bool) (string, error) {
 	tag := config.ProjectImage(p.Name)
-	parts, err := WebImageParts(p.Root)
+	parts, err := GlobalWebImageParts()
 	if err != nil {
 		return "", err
 	}
+	own, err := WebImageParts(p.Root)
+	if err != nil {
+		return "", err
+	}
+	parts = append(parts, own...) // the Dockerfile holds their content, so the image hash covers both
 	if !NeedsProjectImage(p, parts) {
 		return config.PHPImage(p.PHP), nil
 	}
@@ -350,7 +365,7 @@ func EnsureProjectImage(p *config.Project, rebuild bool) (string, error) {
 	if rebuild || inspect(`{{index .Config.Labels "lodev.hash"}}`, tag) != hash {
 		ui.Info("Building %s...", tag)
 		if err := run(ProjectBuildArgs(tag, hash, dfPath, ctx, rebuild)...); err != nil {
-			return "", fmt.Errorf("building %s failed; check .lodev/web-images/ and php_extensions/packages: %w", tag, err)
+			return "", fmt.Errorf("building %s failed; check .lodev/web-images/, ~/.lodev/web-images/ and php_extensions/packages: %w", tag, err)
 		}
 	}
 	return tag, nil

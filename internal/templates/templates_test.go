@@ -361,6 +361,7 @@ func TestWebserverConfigMarkerAndInclude(t *testing.T) {
 
 func TestWebBuildDockerfile(t *testing.T) {
 	parts := []UserPart{
+		{Name: home + "/web-images/Dockerfile.tools", Content: []byte("RUN echo global\n")},
 		{Name: ".lodev/web-images/Dockerfile", Content: []byte("RUN echo base\n")},
 		{Name: ".lodev/web-images/Dockerfile.redis", Content: []byte("RUN echo redis\n")},
 	}

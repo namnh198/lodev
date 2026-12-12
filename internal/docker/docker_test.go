@@ -156,6 +156,53 @@ func TestWebImageParts(t *testing.T) {
 	}
 }
 
+func TestGlobalWebImageParts(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("LODEV_HOME", home)
+	if parts, err := GlobalWebImageParts(); err != nil || len(parts) != 0 {
+		t.Fatalf("no folder: %v, %v", parts, err)
+	}
+	writeFiles(t, home, "web-images/Dockerfile.tools", "web-images/Dockerfile.a", "web-images/Dockerfile.x.example", "web-images/notes.txt")
+	parts, err := GlobalWebImageParts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, p := range parts {
+		names = append(names, p.Name)
+	}
+	if want := []string{filepath.Join(home, "web-images", "Dockerfile.a"), filepath.Join(home, "web-images", "Dockerfile.tools")}; !slices.Equal(names, want) {
+		t.Fatalf("got %v, want %v", names, want)
+	}
+}
+
+// A global part alone needs a project image, goes before the project's parts, and its edits rebuild it.
+func TestEnsureProjectImageGlobalPart(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("LODEV_HOME", home)
+	root := t.TempDir()
+	p := &config.Project{Name: "shop", PHP: "8.3", Root: root}
+	writeFiles(t, home, "web-images/Dockerfile")
+	fakeImages(t, map[string]string{"lodev/webserver:dev#id": "BASE"})
+	var cmds []string
+	run = func(args ...string) error { cmds = append(cmds, strings.Join(args, " ")); return nil }
+	if tag, err := EnsureProjectImage(p, false); err != nil || tag != "lodev/shop-web" || len(cmds) != 1 {
+		t.Fatalf("tag %q err %v cmds %q", tag, err, cmds)
+	}
+	writeFiles(t, root, ".lodev/web-images/Dockerfile")
+	EnsureProjectImage(p, false)
+	df, _ := os.ReadFile(filepath.Join(root, ".lodev/web-build/Dockerfile"))
+	g, l := strings.Index(string(df), "# --- "+filepath.Join(home, "web-images", "Dockerfile")+" ---"), strings.Index(string(df), "# --- .lodev/web-images/Dockerfile ---")
+	if g < 0 || l < 0 || g > l {
+		t.Fatalf("global part must come first:\n%s", df)
+	}
+	os.WriteFile(filepath.Join(home, "web-images", "Dockerfile"), []byte("RUN echo changed\n"), 0o644)
+	EnsureProjectImage(p, false)
+	if len(cmds) != 3 || cmds[1] == cmds[2] {
+		t.Fatalf("an edited global part must change the hash: %q", cmds)
+	}
+}
+
 func TestWebImagePartsBracketedRoot(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "[x]")
 	writeFiles(t, root, ".lodev/web-images/Dockerfile")
@@ -214,6 +261,7 @@ func TestEnsureProjectImage(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("LODEV_HOME", t.TempDir()) // never the real ~/.lodev/web-images
 			root := t.TempDir()
 			p := &config.Project{Name: "shop", PHP: "8.3", NodeJS: c.nodejs, Root: root}
 			if c.webImgs {
