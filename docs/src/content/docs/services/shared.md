@@ -17,10 +17,11 @@ Change the shared services' settings, add services, and give them HTTPS routes.
   1. Delete that first line, or lodev overwrites your edit.
   2. Uncomment an example, or add your own under `[mysqld]`.
   3. Run `docker restart lodev-mysql` (or `lodev-mariadb`).
-- A file an older lodev wrote, with its settings (`sql_mode` without `ONLY_FULL_GROUP_BY`, `max_allowed_packet=500M`, 8-hour timeouts, `mysql_native_password`, 10-day binlogs), is replaced on the next `lodev service start`.
+- A file an older lodev wrote, with its settings (`sql_mode` without `ONLY_FULL_GROUP_BY`, `max_allowed_packet=500M`, 8-hour timeouts, `mysql_native_password`, 10-day binlogs), is replaced on the next `lodev service start` if you never edited it.
   - It is kept as `lodev.cnf.bak-<time>` next to it, and lodev prints a warning naming it.
   - To keep those settings, copy them into the new file and delete its first line.
   - The database keeps the old settings until its container restarts.
+- An older lodev's file you edited is yours: it is left as it is, and lodev warns on each `lodev service start`. To take the new file, move yours aside and run `lodev service start`.
 
 ## Elasticsearch for older apps
 

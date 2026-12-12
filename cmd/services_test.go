@@ -651,16 +651,31 @@ func TestEnsureDBConfig(t *testing.T) {
 	}
 }
 
-// A lodev.cnf written by an older lodev (its old header line, edited or not) is backed up and
-// replaced, with a warning naming the backup.
+// shippedOldDBConfig is lodev.cnf as lodev wrote it from ebf948b until a0fb584.
+const shippedOldDBConfig = `# lodev's MySQL/MariaDB settings, mounted as /etc/mysql/conf.d/zz-lodev.cnf. Edit freely: lodev
+# writes this file only when it is missing. Apply with ` + "`docker restart lodev-mysql`" + ` (or lodev-mariadb).
+[mysqld]
+sql_mode="STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION"
+# loose-: only MySQL 8.0 has this option; MySQL 8.4+ and MariaDB would refuse to start on it.
+loose-default_authentication_plugin=mysql_native_password
+max_allowed_packet=500M
+wait_timeout=28800
+interactive_timeout=28800
+# Binary logs: rotate at 100M, keep 10 days. binlog_expire_logs_seconds, not expire_logs_days:
+# MySQL 8.4 removed that one and refuses to start on it; MySQL 8.0+ and MariaDB read this one.
+binlog_expire_logs_seconds=864000
+max_binlog_size=100M
+`
+
+// An untouched lodev.cnf an older lodev shipped is backed up and replaced in place: the file is
+// bind-mounted on its own, so a new inode would leave the running server on the old one.
 func TestEnsureDBConfigBacksUpOldDefaults(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("LODEV_HOME", home)
 	f := filepath.Join(home, "services", "mysql", "lodev.cnf")
-	old := "# lodev's MySQL/MariaDB settings, mounted as /etc/mysql/conf.d/zz-lodev.cnf. Edit freely: lodev\n" +
-		"# writes this file only when it is missing. Apply with `docker restart lodev-mysql` (or lodev-mariadb).\n[mysqld]\nmax_allowed_packet=500M\n"
 	os.MkdirAll(filepath.Dir(f), 0o755)
-	os.WriteFile(f, []byte(old), 0o644)
+	os.WriteFile(f, []byte(shippedOldDBConfig), 0o644)
+	before, _ := os.Stat(f)
 	_, e, restore := ui.Capture(false)
 	err := ensureDBConfig()
 	restore()
@@ -671,14 +686,43 @@ func TestEnsureDBConfigBacksUpOldDefaults(t *testing.T) {
 	if b, _ := os.ReadFile(f); !bytes.Equal(b, want) {
 		t.Errorf("not replaced: %q", b)
 	}
+	if after, _ := os.Stat(f); !os.SameFile(before, after) {
+		t.Error("replaced with a new file, not in place")
+	}
 	baks, _ := filepath.Glob(f + ".bak-*")
 	if len(baks) != 1 {
 		t.Fatalf("backups %v", baks)
 	}
-	if b, _ := os.ReadFile(baks[0]); string(b) != old {
+	if b, _ := os.ReadFile(baks[0]); string(b) != shippedOldDBConfig {
 		t.Errorf("backup %q", b)
 	}
 	if !strings.Contains(e.String(), f+" held lodev's old MySQL settings: kept as "+baks[0]) {
+		t.Errorf("stderr %q", e.String())
+	}
+}
+
+// An old lodev.cnf the user edited (its header said "Edit freely") is theirs: left as it is, with a
+// warning on how to take the new one.
+func TestEnsureDBConfigKeepsEditedOldFile(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("LODEV_HOME", home)
+	f := filepath.Join(home, "services", "mysql", "lodev.cnf")
+	edited := strings.Replace(shippedOldDBConfig, "max_allowed_packet=500M", "max_allowed_packet=1G", 1)
+	os.MkdirAll(filepath.Dir(f), 0o755)
+	os.WriteFile(f, []byte(edited), 0o644)
+	_, e, restore := ui.Capture(false)
+	err := ensureDBConfig()
+	restore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(f); string(b) != edited {
+		t.Errorf("edited config changed: %q", b)
+	}
+	if baks, _ := filepath.Glob(f + ".bak-*"); len(baks) != 0 {
+		t.Errorf("backups %v", baks)
+	}
+	if !strings.Contains(e.String(), f+" is an older lodev's file you edited: left as it is") {
 		t.Errorf("stderr %q", e.String())
 	}
 }

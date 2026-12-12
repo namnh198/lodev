@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -56,9 +58,16 @@ func checkPort(p int) error {
 // oldDBConfigLine is in the lodev.cnf an older lodev wrote with its own settings.
 const oldDBConfigLine = "writes this file only when it is missing"
 
+// shippedOldDBConfigs are the SHA-256 of each lodev.cnf an older lodev wrote (3719700, ebf948b):
+// only an untouched one is lodev's to replace.
+var shippedOldDBConfigs = []string{
+	"3869c7475108ba4500b4cff92c9661e3a8ada305eae0d7e7ce4e88de069b16ab",
+	"630db8784b9aa251aeccefeb04cf393a850b55266ee7d1184671b6ace3645b95",
+}
+
 // ensureDBConfig writes ~/.lodev/services/<db>/lodev.cnf for mysql and mariadb while it is missing
 // or still generated; one without the marker is the user's (moved from the older ~/.lodev/<db>/).
-// One written by an older lodev is backed up first. Created here, not by Docker, which would make
+// One an older lodev wrote is backed up first, unless the user edited it. Created here, not by Docker, which would make
 // a root-owned folder.
 func ensureDBConfig() error {
 	data, err := templates.FS.ReadFile("db.cnf")
@@ -75,13 +84,17 @@ func ensureDBConfig() error {
 			os.Remove(oldDir) // only when now empty
 		}
 		if b, err := os.ReadFile(f); err == nil && strings.Contains(string(b), oldDBConfigLine) {
+			if sum := sha256.Sum256(b); !slices.Contains(shippedOldDBConfigs, hex.EncodeToString(sum[:])) {
+				ui.Warn("%s is an older lodev's file you edited: left as it is. To take the new one, move it aside and run lodev service start", f)
+				continue
+			}
+			// A copy, then f rewritten in place: f is bind-mounted on its own, so a new inode would leave the server on the old one.
 			bak := f + ".bak-" + time.Now().Format("20060102-150405")
-			if err := os.Rename(f, bak); err != nil {
+			if err := os.WriteFile(bak, b, 0o644); err != nil {
 				return err
 			}
 			ui.Warn("%s held lodev's old MySQL settings: kept as %s. The new file leaves the server's defaults; to keep a setting, copy it in, delete its lodev-generated line, then run docker restart lodev-%s", f, bak, db)
-		}
-		if !generated(f) {
+		} else if !generated(f) {
 			continue
 		}
 		if err := os.WriteFile(f, data, 0o644); err != nil {
