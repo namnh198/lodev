@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -66,44 +65,6 @@ func goneProjects(g *config.Global, reg registry.Registry) ([]goneProject, error
 	return out, nil
 }
 
-// orphanData is lodev's data for names it no longer knows: <data>/web/<x>-web and snapshots/<x>
-// folders, and volumes labelled lodev.project=<x> (shared services' volumes carry no such label).
-func orphanData(g *config.Global, reg registry.Registry) (dirs, vols []string, err error) {
-	known := func(name string) bool { _, ok := reg[name]; return ok }
-	for dir, suffix := range map[string]string{webHomes(g): webHomeSuffix, snapshotsRoot(): ""} {
-		entries, err := os.ReadDir(dir)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, nil, err
-		}
-		for _, e := range entries {
-			if name, ok := strings.CutSuffix(e.Name(), suffix); e.IsDir() && ok && !known(name) {
-				dirs = append(dirs, filepath.Join(dir, e.Name()))
-			}
-		}
-	}
-	slices.Sort(dirs)
-	ls, err := dockerOutput("volume", "ls", "-f", "label=lodev.project", "--format", `{{.Name}}\t{{.Label "lodev.project"}}`)
-	if err != nil {
-		return nil, nil, err
-	}
-	// Volumes are global but the registry is per LODEV_HOME: a project with a container is live somewhere.
-	names, err := dockerOutput("ps", "-a", "--filter", "name=^lodev-", "--format", "{{.Names}}")
-	if err != nil {
-		return nil, nil, err
-	}
-	containers := strings.Fields(names)
-	for _, l := range strings.Split(ls, "\n") {
-		if v, name, ok := strings.Cut(l, "\t"); ok && name != "" && !known(name) && !slices.Contains(containers, config.WebContainer(name)) {
-			vols = append(vols, v)
-		}
-	}
-	if len(reg) == 0 && len(dirs)+len(vols) > 0 {
-		ui.Warn("no project is registered in %s, so lodev cannot tell its data from a live project's; left alone. Run lodev create in each project folder to register it", config.Home())
-		return nil, nil, nil
-	}
-	return dirs, vols, nil
-}
-
 // oldSnapshots are the snapshots of the projects whose folder exists, all but each one's newest,
 // as rows of folder and size.
 func oldSnapshots(reg registry.Registry) ([][]string, error) {
@@ -126,18 +87,10 @@ func oldSnapshots(reg registry.Registry) ([][]string, error) {
 // removeGone tears gp down as lodev remove would, from its name alone (its config is gone with
 // its folder). Its database stays: without the config lodev cannot tell which one it was.
 func removeGone(reg registry.Registry, gp goneProject, out io.Writer) error {
-	p := &config.Project{Name: gp.name}
-	if err := composeDownByName(p.ComposeProject()); err != nil {
-		return err
-	}
-	if err := retire(gp.name); err != nil {
+	if err := teardown(reg, gp.name); err != nil {
 		return err
 	}
 	if err := deleteData(gp.dirs, gp.vols); err != nil {
-		return err
-	}
-	delete(reg, gp.name)
-	if err := reg.Save(); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "Removed %s\n", gp.name)
@@ -244,7 +197,7 @@ func runClean(c *cobra.Command) error {
 		printTable(out, []string{"PROJECT", "PATH", "DATA"}, rows)
 		fmt.Fprintln(out, "Their databases, if any, are kept. To drop one (lodev-mariadb and mariadb for MariaDB):")
 		for _, gp := range gone {
-			fmt.Fprintf(out, "  docker exec lodev-mysql mysql -uroot -proot -e 'DROP DATABASE IF EXISTS `%s`'\n", (&config.Project{Name: gp.name}).DBName())
+			fmt.Fprintf(out, "  docker exec lodev-mysql mysql -uroot -proot -e '%s'\n", dropDBSQL((&config.Project{Name: gp.name}).DBName()))
 		}
 	}
 	if len(orphanDirs)+len(orphanVols) > 0 {

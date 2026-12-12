@@ -688,10 +688,7 @@ func publish(p *config.Project, reg registry.Registry, in templates.ProjectInput
 	for _, old := range dropped {
 		// Renamed project: retire the old name's container, hosts block and cert (its database is kept).
 		ui.Info("Project was renamed from %s; removing its old container, hosts entries and certificate.", old)
-		if err := composeDownByName("lodev-" + old); err != nil {
-			return nil, err
-		}
-		if err := retire(old); err != nil {
+		if err := teardown(reg, old); err != nil {
 			return nil, err
 		}
 	}
@@ -708,24 +705,6 @@ func publish(p *config.Project, reg registry.Registry, in templates.ProjectInput
 	return svcs, nil
 }
 
-// retire removes what the host keeps for the project name: its image, hosts block, cert and route.
-// The containers, database and web mounts are the caller's.
-func retire(name string) error {
-	if err := removeProjectImage(name); err != nil {
-		return err
-	}
-	if err := applyHosts(name, nil); err != nil {
-		return err
-	}
-	if err := certs.Remove(name); err != nil {
-		return err
-	}
-	if err := removeProjectRoutes(name); err != nil {
-		return err
-	}
-	return certs.SyncTraefik()
-}
-
 func deleteProject(p *config.Project, dropDB, keepData, yes bool) error {
 	reg, err := registry.Load()
 	if err != nil {
@@ -735,17 +714,7 @@ func deleteProject(p *config.Project, dropDB, keepData, yes bool) error {
 	if err := reg.Conflict(p); err != nil {
 		return fmt.Errorf("refusing to delete: %w", err)
 	}
-	// A project never started with the new lodev only has the legacy file.
-	if _, err := os.Stat(composeFile(p)); err == nil {
-		if err := projectCompose(p, "down"); err != nil {
-			return err
-		}
-	}
-	if err := retire(p.Name); err != nil {
-		return err
-	}
-	delete(reg, p.Name)
-	if err := reg.Save(); err != nil {
+	if err := teardown(reg, p.Name); err != nil {
 		return err
 	}
 	return removeData(p, dropDB, keepData, yes)

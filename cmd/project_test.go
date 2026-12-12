@@ -185,6 +185,8 @@ func TestDeleteRemovesProjectImage(t *testing.T) {
 	defer func(o string) { hosts.File = o }(hosts.File)
 	hosts.File = hf
 	defer func(o func(...string) (string, error)) { dockerOutput = o }(dockerOutput)
+	defer func(o func(...string) error) { dockerRun = o }(dockerRun)
+	dockerRun = func(...string) error { return nil }
 
 	p, _ := newProjectConfig(t.TempDir(), "shop", "php", "8.3", "", "")
 	var got []string

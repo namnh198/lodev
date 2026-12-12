@@ -383,6 +383,10 @@ func TestCleanGoesOnAfterAFailure(t *testing.T) {
 	if _, err := os.Stat(orphan); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("orphan kept after the failure: %v", err)
 	}
+	// The registry is saved before the data goes: data a failure leaves is orphan data, which the next clean deletes.
+	if reg, _ := registry.Load(); slices.Contains(reg.Names(), "gone") {
+		t.Errorf("gone still registered after its data failed: %v", reg.Names())
+	}
 	if !slices.Contains(*calls, "rmi lodev/php:latest") {
 		t.Errorf("images skipped after the failure: %v", *calls)
 	}

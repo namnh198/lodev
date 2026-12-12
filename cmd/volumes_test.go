@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -230,7 +231,22 @@ func deleteFixture(t *testing.T, reply func(string) (string, error)) *[]string {
 	t.Cleanup(func(o string) func() { return func() { hosts.File = o } }(hosts.File))
 	hosts.File = hf
 	_, _, calls := volumeFixture(t, reply)
+	old := dockerRun
+	t.Cleanup(func() { dockerRun = old })
+	dockerRun = func(a ...string) error { *calls = append(*calls, strings.Join(a, " ")); return nil }
 	return calls
+}
+
+// remove stops the project by its compose name, so a project with no compose file left goes too.
+func TestDeleteStopsProjectWithoutComposeFile(t *testing.T) {
+	calls := deleteFixture(t, nil)
+	p, _ := newProjectConfig(t.TempDir(), "shop", "php", "8.3", "", "")
+	if err := deleteProject(p, false, false, true); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(*calls, func(c string) bool { return strings.HasSuffix(c, "-p lodev-shop down") }) {
+		t.Errorf("not stopped: %v", *calls)
+	}
 }
 
 func labelled(s string) (string, error) {

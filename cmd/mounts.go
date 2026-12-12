@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -43,41 +42,6 @@ func prepareMounts(g *config.Global, p *config.Project, img string) (templates.M
 		return templates.Mounts{}, err
 	}
 	return templates.Mounts{HomeDir: home, GlobalHomeAdditional: globalAdd, ProjectHomeAdditional: projectAdd, ApacheSnapshot: apacheSnap, Volumes: vols}, nil
-}
-
-// projectData is what lodev keeps for project name outside its folder: the home and snapshot
-// folders that exist, and its performance_mode volumes.
-func projectData(g *config.Global, name string) (dirs, vols []string, err error) {
-	for _, d := range []string{webHome(g, name), projectSnapshots(name)} {
-		if _, err := os.Stat(d); err == nil {
-			dirs = append(dirs, d)
-		}
-	}
-	vols, err = projectVolumes(name)
-	return dirs, vols, err
-}
-
-// dataList names dirs and vols for a prompt or a message.
-func dataList(dirs, vols []string) string {
-	items := slices.Clone(dirs)
-	if len(vols) > 0 {
-		items = append(items, "volumes "+strings.Join(vols, ", "))
-	}
-	return strings.Join(items, ", ")
-}
-
-func deleteData(dirs, vols []string) error {
-	for _, d := range dirs {
-		if err := os.RemoveAll(d); err != nil {
-			return err
-		}
-	}
-	for _, v := range vols {
-		if _, err := dockerOutput("volume", "rm", v); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // removeData deletes p's data (projectData) and, with dropDB, its database, after one question;
@@ -126,7 +90,7 @@ func removeData(p *config.Project, dropDB, keepData, yes bool) error {
 		ui.Success("Deleted %s", data)
 	}
 	if dropDB {
-		if err := dbExec(p.DB(), fmt.Sprintf("DROP DATABASE IF EXISTS `%s`", p.DBName())); err != nil {
+		if err := dbExec(p.DB(), dropDBSQL(p.DBName())); err != nil {
 			return err
 		}
 		ui.Success("Dropped database %s", p.DBName())
