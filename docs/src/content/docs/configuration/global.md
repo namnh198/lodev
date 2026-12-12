@@ -32,6 +32,7 @@ services:           # traefik is always on
   mailpit: true
   phpmyadmin: true
   mariadb: false     # opt-in: `lodev service enable mariadb`, or `services: [mariadb]` in a project
+  elasticsearch: false # opt-in, for apps OpenSearch 2 rejects (Magento 2.4.4): see Customizing the shared services
   rabbitmq: false    # opt-in: `lodev service enable rabbitmq`, or `services: [rabbitmq]` in a project
   mongodb: false     # opt-in: `lodev service enable mongodb`, or `services: [mongodb]` in a project
   mongo-express: false # opt-in web UI at https://mongo.test; also starts mongodb
@@ -40,11 +41,13 @@ services:           # traefik is always on
 # project whose database is off while the other is on.
 memory:
   opensearch: 2g    # container limit, 1g..4g; JVM heap is half
+  elasticsearch: 2g # the same for elasticsearch
 versions:           # 8 | 8.0 | 8.0.36; only these keys
   mysql: "8.0"
   mariadb: "11.4"
   redis: "7"        # redis:<v>-alpine
   opensearch: "2"     # built as lodev/opensearch:<v> with analysis-icu and analysis-phonetic (Smile ElasticSuite)
+  elasticsearch: "7.17.28" # built as lodev/elasticsearch:<v>, same plugins; full versions only (no 7 tag)
   rabbitmq: "4"     # rabbitmq:<v>-management
   mongodb: "8"      # mongo:<v>
 node_version: "24"  # Node.js in the web image, installed with n: lts | latest | current | 24 | 22.11;
@@ -59,7 +62,7 @@ use_docker_compose_system: false  # true = the system `docker compose` instead o
 use_docker_buildx_system: false   # true = the system `docker build` (buildx) instead of lodev's pinned one
 performance_mode: ""              # bind | none; "" = bind on macOS, none elsewhere (see Performance mode)
 data_dir: ~/.lodev/data           # project homes and mounted service data ("" = ~/.lodev/data)
-mount_paths:                      # optional, per service: mysql mariadb redis opensearch rabbitmq mongodb
+mount_paths:                      # optional, per service: mysql mariadb redis opensearch elasticsearch rabbitmq mongodb
   mysql: /Volumes/SSD/mysql       # absolute, ~/..., or relative to data_dir (redis: redis = <data_dir>/redis)
 ```
 
@@ -141,7 +144,7 @@ A shared service keeps its data in its `lodev-<service>` volume, unless `mount_p
   - It renames that folder to `<folder>.copied-<date>`. Delete it once you have checked the data.
 - Copying back needs the service's container. After `services down`, move the data yourself.
 - Changing a path to another folder moves nothing, and lodev warns.
-- OpenSearch's folder is made world-writable. It runs as UID 1000 and does not take ownership of its data folder.
+- OpenSearch's and Elasticsearch's folders are made world-writable. They run as UID 1000 and do not take ownership of their data folder.
 - An older config's `mount_volume: true` means every data service at `<data_dir>/<service>`. The next `lodev config-global` writes it out as `mount_paths`.
 
 ## Docker Compose and Buildx

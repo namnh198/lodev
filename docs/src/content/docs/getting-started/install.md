@@ -9,7 +9,7 @@ Installs lodev, a DDEV-like CLI for local PHP development on macOS or Linux with
 
 Unlike DDEV:
 
-- The heavy services run once, shared by all projects: MySQL, Redis, OpenSearch, Mailpit and phpMyAdmin. MariaDB, RabbitMQ and MongoDB + Mongo Express are opt-in.
+- The heavy services run once, shared by all projects: MySQL, Redis, OpenSearch, Mailpit and phpMyAdmin. MariaDB, Elasticsearch, RabbitMQ and MongoDB + Mongo Express are opt-in.
 - Each project runs one small PHP container (php-fpm with nginx or apache).
 - Ten projects cost about the RAM of ten php-fpm processes, not ten databases.
 

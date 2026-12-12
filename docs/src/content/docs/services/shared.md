@@ -1,6 +1,6 @@
 ---
 title: "Customizing the shared services"
-description: "Tune the shared MySQL, Redis, OpenSearch and other services."
+description: "Tune the shared MySQL, Redis, OpenSearch, Elasticsearch and other services."
 ---
 
 Change the shared services' settings, add services, and give them HTTPS routes.
@@ -16,6 +16,16 @@ Change the shared services' settings, add services, and give them HTTPS routes.
   - `mysql_native_password` on MySQL 8.0
 - After that it leaves your edits alone.
 - To apply an edit: `docker restart lodev-mysql` (or `lodev-mariadb`).
+
+## Elasticsearch for older apps
+
+- OpenSearch 2 rejects typed mappings (`include_type_name`, `/<index>/<type>/_mapping`). Magento 2.4.4 sends them with both its `elasticsearch7` and `opensearch` engines, so its reindex fails with `no handler found for uri [.../document/_mapping]`.
+- Such a project uses the opt-in `elasticsearch` service instead: Elasticsearch `7.17.28`, with the same analysis-icu and analysis-phonetic plugins as OpenSearch.
+- Put `elasticsearch` in the project's `services` in place of `opensearch` (not both), then `lodev restart`. In Magento, set the engine's host to `elasticsearch`, port `9200`. `lodev db-import` does it for you.
+- `OPENSEARCH_HOST` in the project container follows: it is `elasticsearch` for such a project.
+- They run side by side: projects on OpenSearch are unaffected.
+- `lodev create` picks `elasticsearch` for a Magento project when the global config has `opensearch` off and `elasticsearch` on.
+- Settings: `versions.elasticsearch` (a full version, Docker Hub has no `7` tag), `memory.elasticsearch`, `mount_paths.elasticsearch`.
 
 ## Extra compose files
 
