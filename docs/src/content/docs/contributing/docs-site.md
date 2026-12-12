@@ -26,8 +26,10 @@ pnpm run build     # builds dist/ and fails on a broken internal link or anchor
 
 ## Deploy
 
-Cloudflare Workers Builds builds the site on every push to `main` that changes `docs/`.
+Cloudflare Workers Builds deploys the site from the `docs` branch, so it documents the latest stable release.
 
+- A stable tag moves `docs` to the tagged commit (`release.yml`); nightly-only features stay off the site.
+- A push to `main` that changes `docs/` only uploads a preview version (the nightly docs), on its preview URL.
 - It serves `docs/dist/` as a Worker's static assets.
 - The site is `lodev.namhoainguyen.com`, set in `docs/wrangler.jsonc`.
 - The build fails on a broken internal link or anchor, so a broken docs change is not deployed.
@@ -46,3 +48,18 @@ In the Cloudflare dashboard, go to Workers & Pages → Create → Import a repos
 | Build command | `pnpm install --frozen-lockfile && pnpm run build` |
 | Deploy command | `npx wrangler deploy` |
 | Build watch paths | Include `docs/*` (relative to the repository root; other pushes are skipped) |
+| Production branch | `docs` |
+| Builds for non-production branches | On (a push to `main` gets a preview version, not the live site) |
+
+Create `docs` once, at the latest stable tag, before switching the production branch:
+
+```bash
+git push origin v1.2.3^{commit}:refs/heads/docs
+```
+
+### Fixing the live docs between releases
+
+`release.yml` never force-pushes `docs`, so a hotfix goes through it into `main`:
+
+1. Branch from `docs`, fix the page, merge it into `docs`. That deploys it.
+2. Merge `docs` into `main`, so the next stable tag fast-forwards it.

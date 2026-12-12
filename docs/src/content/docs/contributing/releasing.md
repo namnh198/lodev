@@ -33,6 +33,7 @@ Notes:
 - A tag with `-` in it, like `v1.3.0-rc1`, is marked pre-release.
 - A stable tag also commits `lodev.rb` to `Formula/lodev.rb` in `namnh198/homebrew-tap` ("feat: release lodev vX.Y.Z").
   - That needs the repository secret `HOMEBREW_TAP_TOKEN`: a token with Contents read/write on the tap repo.
+- A stable tag also pushes its commit to the `docs` branch, which deploys the docs site (see [Docs site](./docs-site.md)).
 - The rest is manual: bump `version` in `flake.nix`.
 - The `PKGBUILD` is only published as a release file, not on the AUR.
 

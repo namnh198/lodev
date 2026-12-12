@@ -105,6 +105,12 @@ jobs:
             --title "$GITHUB_REF_NAME" --generate-notes \
             dist/*.tar.gz dist/*.zip dist/*.deb dist/checksums.txt dist/checksums.txt.sig \
             dist/packaging/lodev.rb dist/packaging/PKGBUILD dist/packaging/.SRCINFO
+      # Stable releases only: Cloudflare deploys the docs site from the docs branch, so the site
+      # never shows features that only nightly has. Not forced: a hotfix on the docs branch
+      # must be merged into main before tagging, or this push is rejected.
+      - name: Publish the docs for this release
+        if: ${{ !contains(github.ref_name, '-') }}
+        run: git push origin "$GITHUB_SHA:refs/heads/docs"
       # Stable releases only; after the release step, since the formula points at its archives.
       # HOMEBREW_TAP_TOKEN: a token that can push to namnh198/homebrew-tap (GITHUB_TOKEN cannot).
       - name: Update the Homebrew tap
