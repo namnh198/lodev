@@ -777,3 +777,31 @@ func TestEnableServicesDBPorts(t *testing.T) {
 		}
 	}
 }
+
+// Enabling a search service whose version rejects typed mappings warns: apps like Magento 2.4.4 need
+// Elasticsearch 7.
+func TestEnableServicesTypedMappingWarning(t *testing.T) {
+	const esWarn = "elasticsearch 8.15.0 rejects typed mappings (include_type_name): apps that send them, like Magento 2.4.4, need versions.elasticsearch 7.x"
+	const osWarn = "opensearch 2 rejects typed mappings (include_type_name): apps that send them, like Magento 2.4.4, need the elasticsearch service at 7.x"
+	for _, c := range []struct{ global, svc, want string }{
+		{"versions:\n  elasticsearch: \"8.15.0\"\n", "elasticsearch", esWarn},
+		{"", "elasticsearch", ""},
+		{"", "opensearch", osWarn},
+		{"versions:\n  opensearch: \"1.3\"\n", "opensearch", ""},
+		{"", "redis", ""},
+	} {
+		t.Setenv("LODEV_HOME", t.TempDir())
+		writeGlobalFile(t, c.global)
+		stubDocker(t, "")
+		defer func(o func() error) { servicesUpFn = o }(servicesUpFn)
+		servicesUpFn = func() error { return nil }
+		_, e, restore := ui.Capture(false)
+		if err := enableServices([]string{c.svc}); err != nil {
+			t.Fatal(err)
+		}
+		restore()
+		if got := strings.Contains(e.String(), "rejects typed mappings"); got != (c.want != "") || (c.want != "" && !strings.Contains(e.String(), c.want)) {
+			t.Errorf("%s %q: stderr %q", c.svc, c.global, e.String())
+		}
+	}
+}

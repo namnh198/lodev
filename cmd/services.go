@@ -481,6 +481,20 @@ var otherDB = map[string]string{"mysql": "mariadb", "mariadb": "mysql"}
 // dbPortPublished reports whether mysql or mariadb publishes a host port: then only one may run.
 func dbPortPublished(g *config.Global) bool { return g.Ports.MySQL != "" || g.Ports.MariaDB != "" }
 
+// typedMappingWarning says when svc's configured version rejects typed mappings (include_type_name),
+// which Magento 2.4.4 sends: OpenSearch 2+ and Elasticsearch 8+. "" when it accepts them.
+func typedMappingWarning(g *config.Global, svc string) string {
+	v := g.Versions[svc]
+	major, _ := strconv.Atoi(strings.SplitN(v, ".", 2)[0])
+	switch {
+	case svc == "elasticsearch" && major >= 8:
+		return fmt.Sprintf("elasticsearch %s rejects typed mappings (include_type_name): apps that send them, like Magento 2.4.4, need versions.elasticsearch 7.x", v)
+	case svc == "opensearch" && major >= 2:
+		return fmt.Sprintf("opensearch %s rejects typed mappings (include_type_name): apps that send them, like Magento 2.4.4, need the elasticsearch service at 7.x", v)
+	}
+	return ""
+}
+
 // enableServices turns svcs on and brings the shared services up. Enabling one database turns the
 // other off when either publishes a host port; without one they run side by side.
 func enableServices(svcs []string) error {
@@ -496,6 +510,11 @@ func enableServices(svcs []string) error {
 	}
 	if err := setServices(svcs, true); err != nil {
 		return err
+	}
+	for _, svc := range svcs {
+		if w := typedMappingWarning(g, svc); w != "" {
+			ui.Warn("%s", w)
+		}
 	}
 	if len(off) > 0 {
 		if err := setServices(off, false); err != nil {

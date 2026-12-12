@@ -448,6 +448,9 @@ func ensureServices(p *config.Project) error {
 				return err
 			}
 			ui.Info("hint: %s is disabled globally; started it for now. Run `lodev service enable %s` to keep it on.", svc, svc)
+			if w := typedMappingWarning(g, svc); w != "" {
+				ui.Warn("%s", w)
+			}
 		}
 	}
 	return nil
