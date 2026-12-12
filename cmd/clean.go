@@ -87,6 +87,25 @@ func orphanData(g *config.Global, reg registry.Registry) (dirs, vols []string, e
 	return dirs, vols, nil
 }
 
+// oldSnapshots are the snapshots of the projects whose folder exists, all but each one's newest,
+// as rows of folder and size.
+func oldSnapshots(reg registry.Registry) ([][]string, error) {
+	var rows [][]string
+	for _, name := range reg.Names() {
+		if _, err := os.Stat(reg[name].Path); err != nil {
+			continue
+		}
+		snaps, err := snapshotsOf(name)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range snaps[min(1, len(snaps)):] {
+			rows = append(rows, []string{snapshotDir(name, e.name), humanSize(e.size)})
+		}
+	}
+	return rows, nil
+}
+
 // removeGone tears gp down as lodev remove would, from its name alone (its config is gone with
 // its folder). Its database stays: without the config lodev cannot tell which one it was.
 func removeGone(reg registry.Registry, gp goneProject, out io.Writer) error {
@@ -158,7 +177,7 @@ func cleanCandidates(imgs []imageInfo, used, keep map[string]bool) []imageInfo {
 func newCleanCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "clean",
-		Short: "Remove lodev images no container uses, and Docker build cache older than 7 days",
+		Short: "Remove projects whose folder is gone, data of unknown projects, older snapshots, unused lodev images and old build cache",
 		Args:  cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			dry, _ := c.Flags().GetBool("dry-run")
@@ -199,7 +218,15 @@ func newCleanCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			oldSnaps, err := oldSnapshots(reg)
+			if err != nil {
+				return err
+			}
 			out := c.OutOrStdout()
+			if len(oldSnaps) > 0 {
+				fmt.Fprintln(out, "Older snapshots (each project keeps its newest):")
+				printTable(out, []string{"SNAPSHOT", "SIZE"}, oldSnaps)
+			}
 			if len(orphanDirs)+len(orphanVols) > 0 {
 				var rows [][]string
 				for _, d := range orphanDirs {
@@ -236,7 +263,7 @@ func newCleanCmd() *cobra.Command {
 				}
 				fmt.Fprintf(out, "Build cache older than 7 days (of %s reclaimable): Docker's build cache, shared by every project on this machine\n", cache)
 			}
-			if len(cands) == 0 && len(gone) == 0 && len(orphanDirs)+len(orphanVols) == 0 && keepCache {
+			if len(cands) == 0 && len(gone) == 0 && len(orphanDirs)+len(orphanVols) == 0 && len(oldSnaps) == 0 && keepCache {
 				fmt.Fprintln(out, "Nothing to clean.")
 				return nil
 			}
@@ -250,6 +277,11 @@ func newCleanCmd() *cobra.Command {
 			}
 			if err := deleteData(orphanDirs, orphanVols); err != nil {
 				return err
+			}
+			for _, row := range oldSnaps {
+				if err := os.RemoveAll(row[0]); err != nil {
+					return err
+				}
 			}
 			removed := 0
 			for _, img := range cands {

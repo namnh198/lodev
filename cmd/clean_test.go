@@ -238,3 +238,22 @@ func TestCleanOrphans(t *testing.T) {
 		t.Errorf("shop's home deleted: %v", err)
 	}
 }
+
+// Each project lodev knows (folder present) keeps only its newest snapshot.
+func TestCleanOldSnapshots(t *testing.T) {
+	_, _, _ = cleanFixture(t)
+	snaps := filepath.Join(config.Home(), "snapshots", "shop")
+	writeFile(t, filepath.Join(snaps, "s2", "meta.json"), `{"created":"2026-12-05T00:00:00Z"}`)
+	writeFile(t, filepath.Join(snaps, "s0", "meta.json"), `{"created":"2026-11-01T00:00:00Z"}`)
+	out, _, err := runConfig(t, newCleanCmd, "--dry-run")
+	if err != nil || !strings.Contains(out, filepath.Join(snaps, "s1")) || !strings.Contains(out, filepath.Join(snaps, "s0")) || strings.Contains(out, filepath.Join(snaps, "s2")) {
+		t.Fatalf("--dry-run: %q %v", out, err)
+	}
+	if _, _, err := runConfig(t, newCleanCmd, "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	left, _ := os.ReadDir(snaps)
+	if len(left) != 1 || left[0].Name() != "s2" {
+		t.Errorf("left %v", left)
+	}
+}
