@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"bufio"
 	"compress/gzip"
 	"errors"
 	"fmt"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"lodev/internal/compress"
 	"lodev/internal/config"
 	"lodev/internal/docker"
 )
@@ -181,19 +181,15 @@ func dumpTo(t dbTarget, w io.Writer, gz bool, extra []string) error {
 	return zw.Close()
 }
 
-// restoreFrom loads a plain or gzipped dump into t, creating the SQL database first. Shared by
+// restoreFrom loads a plain, gzip or zstd dump into t, creating the SQL database first. Shared by
 // db-import and snapshot.
 func restoreFrom(t dbTarget, r io.Reader, extra []string) error {
-	br := bufio.NewReader(r)
-	r = br
-	if magic, _ := br.Peek(2); len(magic) == 2 && magic[0] == 0x1f && magic[1] == 0x8b {
-		zr, err := gzip.NewReader(br)
-		if err != nil {
-			return err
-		}
-		defer zr.Close()
-		r = zr
+	zr, err := compress.Reader(r)
+	if err != nil {
+		return err
 	}
+	defer zr.Close()
+	r = zr
 	if t.service != "mongodb" {
 		if err := dbExec(t.service, fmt.Sprintf("CREATE DATABASE IF NOT EXISTS `%s`", t.db)); err != nil {
 			return err
@@ -246,7 +242,7 @@ func dbCmd(use, short string, run func(c *cobra.Command, t dbTarget, gz bool, fi
 	}
 	c.Flags().StringP("service", "s", "", "mysql | mariadb | mongodb (default: the project's database)")
 	c.Flags().StringP("db-name", "n", "", "the database (default: the project's); same as the [database] argument")
-	c.Flags().StringP("compress", "c", "", "gz: gzip the dump (import detects gzip by itself)")
+	c.Flags().StringP("compress", "c", "", "gz: gzip the dump (import detects gzip and zstd by itself)")
 	c.Flags().StringP("file", "f", "", "dump file; - for stdout/stdin")
 	c.Flags().StringArrayP("extra-command", "e", nil, `more options for the dump/restore client, split like a shell (e.g. -e '--skip-add-locks'); repeatable`)
 	return c
@@ -286,7 +282,7 @@ func newDBExportCmd() *cobra.Command {
 }
 
 func newDBImportCmd() *cobra.Command {
-	c := dbCmd("db-import", "Load a dump (plain or gzip) into a database of the shared mysql, mariadb or mongodb",
+	c := dbCmd("db-import", "Load a dump (plain, gzip or zstd) into a database of the shared mysql, mariadb or mongodb",
 		func(c *cobra.Command, t dbTarget, _ bool, file string, extra []string) error {
 			var r io.Reader
 			switch file {
@@ -322,7 +318,7 @@ func newDBImportCmd() *cobra.Command {
 		})
 	c.Flags().Bool("no-hooks", false, "do not run the post-db-import hooks")
 	c.Flags().Bool("no-magento", false, "Magento: keep the dump's base URLs, cookie domain, mail and search settings")
-	_ = c.MarkFlagFilename("file", "sql", "gz", "archive")
+	_ = c.MarkFlagFilename("file", "sql", "gz", "zst", "archive")
 	return c
 }
 

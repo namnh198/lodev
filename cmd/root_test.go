@@ -55,7 +55,7 @@ func TestPathFlagCompletion(t *testing.T) {
 		args []string
 		want string // `lodev __complete` stdout: the candidates, then the directive line
 	}{
-		{[]string{"db-import", "-f", ""}, "sql\ngz\narchive\n:8"},
+		{[]string{"db-import", "-f", ""}, "sql\ngz\nzst\narchive\n:8"},
 		{[]string{"db-export", "-f", ""}, ":0"},
 		{[]string{"create", "--docroot", ""}, ":16"},
 		{[]string{"config", "--docroot", ""}, ":16"},

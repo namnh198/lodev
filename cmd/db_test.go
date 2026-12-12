@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"lodev/internal/compress"
 )
 
 // stubDBStream records docker exec streams: what the "container" got on stdin, and answers dump.
@@ -116,6 +118,31 @@ func TestDBExportImportGzipRoundTrip(t *testing.T) {
 		t.Errorf("export: %q", plain)
 	}
 	// import detects gzip by its magic bytes, no -c needed
+	if _, _, err := runConfig(t, newDBImportCmd, "-f", f); err != nil {
+		t.Fatal(err)
+	}
+	if stdin.String() != "-- dump\nCREATE TABLE t (id int);\n" {
+		t.Errorf("import stdin: %q", stdin.String())
+	}
+}
+
+func TestDBImportZstd(t *testing.T) {
+	newShop(t)
+	_, stdin := stubDBStream(t, "")
+	f := filepath.Join(t.TempDir(), "d.sql.zst")
+	out, err := os.Create(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw, err := compress.Writer(out, "zst")
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.WriteString(zw, "-- dump\nCREATE TABLE t (id int);\n")
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	out.Close()
 	if _, _, err := runConfig(t, newDBImportCmd, "-f", f); err != nil {
 		t.Fatal(err)
 	}

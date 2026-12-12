@@ -138,6 +138,6 @@ The version comes from `git describe`. Override it with `make VERSION=v1.2.3`.
 
 Path flags complete paths:
 
-- `db-import -f` offers `.sql`, `.gz` and `.archive` files and folders.
+- `db-import -f` offers `.sql`, `.gz`, `.zst` and `.archive` files and folders.
 - `db-export -f` offers any file.
 - These offer folders only: `create --docroot`, `config --docroot`, `config-global --data-dir`, and `config-global --<service>-mount-path`.
