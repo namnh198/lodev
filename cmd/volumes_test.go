@@ -11,6 +11,7 @@ import (
 
 	"lodev/internal/config"
 	"lodev/internal/hosts"
+	"lodev/internal/registry"
 	"lodev/internal/templates"
 	"lodev/internal/ui"
 )
@@ -251,6 +252,30 @@ func TestDeleteStopsProjectWithoutComposeFile(t *testing.T) {
 	}
 	if !slices.ContainsFunc(*calls, func(c string) bool { return strings.HasSuffix(c, "-p lodev-shop down") }) {
 		t.Errorf("not stopped: %v", *calls)
+	}
+}
+
+// remove <name> goes by the registered name when the project folder, and its config, is gone.
+func TestRemoveByNameWithFolderGone(t *testing.T) {
+	calls := deleteFixture(t, func(s string) (string, error) {
+		if strings.HasPrefix(s, "network ls -q") {
+			return "net-gone", nil
+		}
+		return "", nil
+	})
+	reg, _ := registry.Load()
+	reg["gone"] = registry.Entry{Path: filepath.Join(t.TempDir(), "deleted"), Domains: []string{"gone.test"}}
+	if err := reg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := runRoot(t, "remove", "gone", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(*calls, func(c string) bool { return strings.HasSuffix(c, "-p lodev-gone down") }) {
+		t.Errorf("not stopped: %v", *calls)
+	}
+	if reg, _ := registry.Load(); slices.Contains(reg.Names(), "gone") {
+		t.Errorf("still registered: %v", reg.Names())
 	}
 }
 

@@ -969,6 +969,17 @@ func init() {
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			p, err := projectArg(args)
+			if len(args) > 0 && errors.Is(err, fs.ErrNotExist) {
+				// Its folder is gone: remove by the registered name, as lodev clean does.
+				reg, rerr := registry.Load()
+				if rerr != nil {
+					return rerr
+				}
+				p, err = &config.Project{Name: args[0], Root: reg[args[0]].Path}, nil
+				if dropDB {
+					ui.Warn("%s's config is gone, so its database is kept; to drop it (lodev-mariadb and mariadb for MariaDB): docker exec lodev-mysql mysql -uroot -proot -e '%s'", p.Name, dropDBSQL(p.DBName()))
+				}
+			}
 			if err != nil {
 				return err
 			}
