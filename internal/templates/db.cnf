@@ -1,19 +1,13 @@
 # lodev-generated: delete this line to manage this file yourself
-# lodev's MySQL/MariaDB settings, mounted as /etc/mysql/conf.d/zz-lodev.cnf. Nothing is set: the
-# server's defaults apply. While the line above is there, lodev rewrites this file.
+# lodev's MySQL/MariaDB settings, mounted as /etc/mysql/conf.d/zz-lodev.cnf.
 [mysqld]
-# Examples, lodev's defaults before it left them to the server:
-# Without ONLY_FULL_GROUP_BY (on by default in MySQL), for older apps whose GROUP BY queries fail on it.
+# No ONLY_FULL_GROUP_BY, for older apps.
 # sql_mode="STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION"
-# Old clients that cannot do caching_sha2_password. loose-: only MySQL 8.0 has this option;
-# MySQL 8.4+ and MariaDB would refuse to start on it.
-# loose-default_authentication_plugin=mysql_native_password
-# Large rows in imports (default: 64M on MySQL 8.0, 16M on MariaDB 11.4).
+# Bigger rows in imports.
 # max_allowed_packet=500M
 # Keep idle connections 8 hours.
 # wait_timeout=28800
 # interactive_timeout=28800
-# Binary logs: rotate at 100M, keep 10 days (default: 1G, 30 days). binlog_expire_logs_seconds,
-# not expire_logs_days: MySQL 8.4 removed that one and refuses to start on it.
+# Binary logs: keep 10 days, rotate at 100M.
 # binlog_expire_logs_seconds=864000
 # max_binlog_size=100M
