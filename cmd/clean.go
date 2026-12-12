@@ -26,20 +26,21 @@ type goneProject struct {
 	dirs, vols []string
 }
 
-// unreachable says why path cannot be taken for a deleted folder, or "" when it can: a missing
-// or empty parent is a disk that is not mounted (anywhere; Linux leaves the mount point empty), not
-// a deleted project.
+// unreachable is why path cannot be a deleted folder ("" if it can): Linux leaves an unmounted mount point empty.
 func unreachable(path string) string {
 	if !filepath.IsAbs(path) {
 		return "its path is empty or relative"
 	}
 	parent := filepath.Dir(path)
 	siblings, err := os.ReadDir(parent)
-	if err != nil {
+	if errors.Is(err, fs.ErrNotExist) {
 		return "its parent folder " + parent + " is missing (a disk that is not mounted?)"
 	}
+	if err != nil {
+		return "its parent folder " + parent + " cannot be read: " + err.Error()
+	}
 	if len(siblings) == 0 {
-		return "its parent folder " + parent + " is empty (a disk that is not mounted?)"
+		return "its parent folder " + parent + " is empty (a disk that is not mounted?); if you deleted it, add any file to " + parent + " and run lodev clean again"
 	}
 	return ""
 }
@@ -97,7 +98,7 @@ func orphanData(g *config.Global, reg registry.Registry) (dirs, vols []string, e
 		}
 	}
 	if len(reg) == 0 && len(dirs)+len(vols) > 0 {
-		ui.Warn("no project is registered in %s, so lodev cannot tell its data from a live project's; left alone", config.Home())
+		ui.Warn("no project is registered in %s, so lodev cannot tell its data from a live project's; left alone. Run lodev create in each project folder to register it", config.Home())
 		return nil, nil, nil
 	}
 	return dirs, vols, nil

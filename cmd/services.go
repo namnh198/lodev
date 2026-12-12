@@ -67,8 +67,8 @@ var shippedOldDBConfigs = []string{
 
 // ensureDBConfig writes ~/.lodev/services/<db>/lodev.cnf for mysql and mariadb while it is missing
 // or still generated; one without the marker is the user's (moved from the older ~/.lodev/<db>/).
-// One an older lodev wrote is backed up first, unless the user edited it. Created here, not by Docker, which would make
-// a root-owned folder.
+// An untouched one an older lodev wrote is backed up and replaced. Created here, not by Docker,
+// which would make a root-owned folder.
 func ensureDBConfig() error {
 	data, err := templates.FS.ReadFile("db.cnf")
 	if err != nil {

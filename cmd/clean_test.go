@@ -243,7 +243,7 @@ func TestCleanSkipsProjectUnderEmptyParent(t *testing.T) {
 	if err != nil || strings.Contains(out, "Removed") || len(*hostsCalls) != 0 || slices.Contains(*calls, "volume rm lodev-gone-var") {
 		t.Fatalf("out %q calls %q hosts %q %v", out, *calls, *hostsCalls, err)
 	}
-	for _, want := range []string{"gone", filepath.Join(mount, "gone"), mount + " is empty", "not mounted"} {
+	for _, want := range []string{"gone", filepath.Join(mount, "gone"), mount + " is empty", "not mounted", "if you deleted it, add any file to " + mount + " and run lodev clean again"} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("skip message lacks %q: %q", want, stderr)
 		}
