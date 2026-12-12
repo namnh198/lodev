@@ -7,39 +7,55 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"lodev/internal/config"
 	"lodev/internal/dotenv"
+	"lodev/internal/ui"
 )
 
 // dotenvPath is the project's local env file, managed by `lodev dotenv`.
 func dotenvPath(p *config.Project) string { return filepath.Join(p.Root, ".lodev", ".env") }
 
-// projectEnv is environment: from config.yaml overlaid with .lodev/.env (which wins).
+// projectEnv is the user's layers over lodev's own variables, later winning: ~/.lodev/.env,
+// environment: from config.yaml, then .lodev/.env.
 func projectEnv(p *config.Project) (map[string]string, error) {
-	env := maps.Clone(p.Environment)
-	if env == nil {
-		env = map[string]string{}
+	env := map[string]string{}
+	global := filepath.Join(config.Home(), ".env")
+	if fi, err := os.Stat(global); err == nil && fi.Mode().Perm()&0o077 != 0 && runtime.GOOS != "windows" {
+		ui.Warn("~/.lodev/.env can be read by other users; run chmod 600 ~/.lodev/.env")
 	}
-	data, err := os.ReadFile(dotenvPath(p))
+	if err := readEnvFile(env, global, "~/.lodev/.env"); err != nil {
+		return nil, err
+	}
+	maps.Copy(env, p.Environment)
+	if err := readEnvFile(env, dotenvPath(p), ".lodev/.env"); err != nil {
+		return nil, err
+	}
+	return env, nil
+}
+
+// readEnvFile adds path's variables to env; a missing file adds none. label names it in errors.
+func readEnvFile(env map[string]string, path, label string) error {
+	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return env, nil
+		return nil
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
 	entries, err := dotenv.Parse(data)
 	if err != nil {
-		return nil, fmt.Errorf(".lodev/.env: %w", err)
+		return fmt.Errorf("%s: %w", label, err)
 	}
 	for _, e := range entries {
 		if err := config.CheckEnvKey(e.Key); err != nil {
-			return nil, fmt.Errorf(".lodev/.env:%d: %w", e.Line, err)
+			return fmt.Errorf("%s:%d: %w", label, e.Line, err)
 		}
 		env[e.Key] = e.Value
 	}
-	return env, nil
+	return nil
 }
 
 // writeCrontab writes .lodev/crontab while cron is on and removes it otherwise.

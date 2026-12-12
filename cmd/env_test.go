@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"lodev/internal/config"
+	"lodev/internal/ui"
 )
 
 func writeDotenv(t *testing.T, root, body string) {
@@ -30,6 +31,51 @@ func TestProjectEnvPrecedence(t *testing.T) {
 	}
 	if p.Environment["B"] != "cfg" {
 		t.Error("projectEnv changed p.Environment")
+	}
+}
+
+// ~/.lodev/.env is the lowest user layer: environment: and .lodev/.env override it.
+func TestProjectEnvGlobalFile(t *testing.T) {
+	t.Setenv("LODEV_HOME", t.TempDir())
+	p := confProject(t, "nginx")
+	p.Environment = map[string]string{"A": "cfg", "B": "cfg"}
+	writeDotenv(t, p.Root, "B=env\n")
+	global := filepath.Join(config.Home(), ".env")
+	write := func(body string, mode os.FileMode) {
+		t.Helper()
+		if err := os.WriteFile(global, []byte(body), mode); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(global, mode); err != nil { // WriteFile keeps an existing file's mode
+			t.Fatal(err)
+		}
+	}
+	write("A=global\nG=global\nB=global\n", 0o600)
+	_, stderr, restore := ui.Capture(false)
+	got, err := projectEnv(p)
+	restore()
+	if want := map[string]string{"A": "cfg", "B": "env", "G": "global"}; err != nil || !maps.Equal(got, want) {
+		t.Fatalf("%v, %v", got, err)
+	}
+	if stderr.Len() > 0 {
+		t.Errorf("0600 warned: %q", stderr.String())
+	}
+
+	write("A=global\n", 0o644)
+	_, stderr, restore = ui.Capture(false)
+	_, err = projectEnv(p)
+	restore()
+	if want := "warning: ~/.lodev/.env can be read by other users; run chmod 600 ~/.lodev/.env\n"; err != nil || stderr.String() != want {
+		t.Errorf("0644: err %v stderr %q", err, stderr.String())
+	}
+
+	write("A=1\nLODEV_UID=2\n", 0o600)
+	if _, err := projectEnv(p); err == nil || err.Error() != "~/.lodev/.env:2: environment: LODEV_UID is reserved for lodev" {
+		t.Errorf("reserved: %v", err)
+	}
+	write("nope\n", 0o600)
+	if _, err := projectEnv(p); err == nil || err.Error() != "~/.lodev/.env: line 1: want KEY=value" {
+		t.Errorf("parse: %v", err)
 	}
 }
 
