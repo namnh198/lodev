@@ -36,6 +36,21 @@ func ContainerImages() ([]string, error) {
 	return fields(output("ps", "-a", "--format", "{{.Image}}"))
 }
 
+// ServiceStates maps each shared-stack (lodev-services) compose service with a container to its state.
+func ServiceStates() (map[string]string, error) {
+	out, err := output("ps", "-a", "--filter", "label=com.docker.compose.project=lodev-services", "--format", `{{.Label "com.docker.compose.service"}}\t{{.State}}`)
+	if err != nil {
+		return nil, err
+	}
+	states := map[string]string{}
+	for _, l := range strings.Split(out, "\n") {
+		if svc, st, ok := strings.Cut(l, "\t"); ok {
+			states[svc] = st
+		}
+	}
+	return states, nil
+}
+
 // ExecSQL runs sql as root in the shared database db ("mysql" or "mariadb"; MariaDB 11 has no mysql client).
 func ExecSQL(db, sql string) error {
 	_, err := output("exec", config.ServiceContainer(db), db, "-uroot", "-proot", "-e", sql)

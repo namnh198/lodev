@@ -393,6 +393,7 @@ var (
 	lodevContainers      = docker.LodevContainers
 	containerImages      = docker.ContainerImages
 	dbExec               = docker.ExecSQL
+	serviceStates        = docker.ServiceStates
 	composeDownByName    = docker.ComposeDown
 	servicesUpFn         = servicesUp
 )
@@ -994,6 +995,10 @@ func init() {
 				rows = append(rows, []string{name, paintStatus(status(name)), typ, domains, commands.ShortPath(e.Path)})
 			}
 			printTable(c.OutOrStdout(), []string{"NAME", "STATUS", "TYPE", "DOMAINS", "PATH"}, rows)
+			fmt.Fprintln(c.OutOrStdout())
+			if err := printServices(c.OutOrStdout()); err != nil { // the projects are listed; a broken global config only hides the services
+				ui.Warn("shared services not listed: %v", err)
+			}
 			return nil
 		},
 	}

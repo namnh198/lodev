@@ -41,6 +41,7 @@ Change the shared services' settings, add services, and give them HTTPS routes.
 - The result is `services.compose-full.yaml`. Every `lodev service` command uses it.
 - If a file does not merge, `service start` fails. It keeps the last good `services.compose-full.yaml`.
 - `service start` writes `example.compose.yml.example` there. It never overwrites it.
+- Services your files add show in `lodev list` and `lodev service status` once `service start` has merged them.
 
 Example, `~/.lodev/services/opensearch.compose.yml`:
 

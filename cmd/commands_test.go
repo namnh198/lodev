@@ -364,6 +364,7 @@ func TestSyncOnRun(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(config.Home(), "commands")); err == nil {
 		t.Error("version synced the shipped commands")
 	}
+	stubServiceStates(t, nil)
 	if err := runRoot(t, "list"); err != nil {
 		t.Fatal(err)
 	}

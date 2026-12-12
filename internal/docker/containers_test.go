@@ -99,3 +99,16 @@ func TestComposeDown(t *testing.T) {
 		}
 	}
 }
+
+func TestServiceStates(t *testing.T) {
+	got := stubOutput(t, "traefik\trunning\nmysql\texited\n")
+	states, err := ServiceStates()
+	if err != nil || len(states) != 2 || states["traefik"] != "running" || states["mysql"] != "exited" ||
+		*got != `ps -a --filter label=com.docker.compose.project=lodev-services --format {{.Label "com.docker.compose.service"}}\t{{.State}}` {
+		t.Errorf("%v %v, argv %q", states, err, *got)
+	}
+	output = func(...string) (string, error) { return "", errors.New("Cannot connect to the Docker daemon") }
+	if _, err := ServiceStates(); err == nil {
+		t.Error("docker error dropped")
+	}
+}

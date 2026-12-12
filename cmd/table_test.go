@@ -2,12 +2,15 @@ package cmd
 
 import (
 	"bytes"
+	"errors"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"lodev/internal/config"
 	"lodev/internal/registry"
+	"lodev/internal/ui"
 )
 
 func TestRenderTable(t *testing.T) {
@@ -45,6 +48,7 @@ func TestListTable(t *testing.T) {
 	registry.Registry{"shop": {Path: dir, Domains: []string{"shop.test", "en.test"}}}.Save()
 	defer func(o func(string) string) { containerState = o }(containerState)
 	containerState = func(string) string { return "running" }
+	stubServiceStates(t, map[string]string{"traefik": "running", "mysql": "exited"})
 
 	var buf bytes.Buffer
 	rootCmd.SetOut(&buf)
@@ -68,6 +72,39 @@ func TestListTable(t *testing.T) {
 	if !strings.Contains(out, "shop.test") || !strings.Contains(out, "en.test") {
 		t.Errorf("domains missing:\n%s", out)
 	}
+	if strings.Index(out, "URL/PORT") < strings.Index(out, "shop.test") {
+		t.Errorf("shared-service table not under the projects:\n%s", out)
+	}
+	mustContain(t, out, "traefik", "exited")
+}
+
+// stubServiceStates answers the shared services' states; nil acts as Docker down.
+func stubServiceStates(t *testing.T, states map[string]string) {
+	t.Helper()
+	old := serviceStates
+	t.Cleanup(func() { serviceStates = old })
+	serviceStates = func() (map[string]string, error) {
+		if states == nil {
+			return nil, errors.New("Cannot connect to the Docker daemon")
+		}
+		return states, nil
+	}
+}
+
+// service status, alias list, prints the shared-service table alone; with Docker down all show stopped.
+func TestServiceStatus(t *testing.T) {
+	t.Setenv("LODEV_HOME", t.TempDir())
+	stubServiceStates(t, nil)
+	for _, args := range [][]string{{"service", "status"}, {"svc", "list"}} {
+		var buf bytes.Buffer
+		rootCmd.SetOut(&buf)
+		err := runRoot(t, args...)
+		rootCmd.SetOut(nil)
+		if err != nil || strings.Contains(buf.String(), "PATH") {
+			t.Errorf("%v: %v\n%s", args, err, buf.String())
+		}
+		mustContain(t, buf.String(), "URL/PORT", "traefik", "stopped")
+	}
 }
 
 // list shows a running project in green and a stopped one in red; printTable drops the color off a terminal.
@@ -80,4 +117,38 @@ func TestPaintStatus(t *testing.T) {
 	if got := paintStatus("paused"); got != "paused" {
 		t.Errorf("paused: %q", got)
 	}
+}
+
+// The shared-service table: traefik, the enabled services, a disabled one while a project's start
+// keeps it up (running, or crash-looping), then the custom ones; a service with no container is stopped.
+func TestServiceRows(t *testing.T) {
+	g := &config.Global{TLD: "test", Services: map[string]bool{"mysql": true, "redis": true, "mailpit": true, "mongo-express": true, "mongodb": true}}
+	g.Ports.Dashboard, g.Ports.MySQL = 10999, "3306"
+	states := map[string]string{"traefik": "running", "mysql": "running", "redis": "exited", "mariadb": "running", "rabbitmq": "exited", "elasticsearch": "restarting", "solr": "running"}
+	want := [][]string{
+		{"traefik", "running", "http://localhost:10999"},
+		{"mysql", "running", "127.0.0.1:3306"},
+		{"redis", "exited", ""},
+		{"mailpit", "stopped", "https://mailpit.test"},
+		{"mariadb", "running", ""},
+		{"elasticsearch", "restarting", ""},
+		{"mongodb", "stopped", ""},
+		{"mongo-express", "stopped", "https://mongo.test"},
+		{"solr", "running", ""},
+	}
+	if got := serviceRows(g, states, []string{"solr"}); !reflect.DeepEqual(got, want) {
+		t.Errorf("rows:\n%q\nwant\n%q", got, want)
+	}
+}
+
+// list reads the global config only for the shared services: a broken one hides them, with a warning.
+func TestListBrokenGlobalConfig(t *testing.T) {
+	t.Setenv("LODEV_HOME", t.TempDir())
+	writeFile(t, config.GlobalPath(), "ports:\n  mysql: [\n")
+	_, stderr, restore := ui.Capture(false)
+	defer restore()
+	if err := runRoot(t, "list"); err != nil {
+		t.Fatalf("list failed: %v", err)
+	}
+	mustContain(t, stderr.String(), "shared services not listed")
 }

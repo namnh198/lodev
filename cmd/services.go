@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"os"
@@ -242,6 +243,59 @@ func printServiceURLs() error {
 	if g.Services["mongo-express"] {
 		ui.Success("Mongo Express:     https://mongo.%s", g.TLD)
 	}
+	return nil
+}
+
+// serviceRows are the shared-service rows of lodev list and service status; states maps a compose service to its Docker state.
+func serviceRows(g *config.Global, states map[string]string, custom []string) [][]string {
+	var rows [][]string
+	add := func(svc, url string) {
+		st := states[svc]
+		if st == "" {
+			st = "stopped"
+		}
+		rows = append(rows, []string{svc, st, url})
+	}
+	add("traefik", fmt.Sprintf("http://localhost:%d", g.Ports.Dashboard))
+	for _, svc := range config.SharedServices {
+		if st := states[svc]; !g.Services[svc] && (st == "" || st == "exited") { // a disabled one shows while a project keeps it up
+			continue
+		}
+		url := ""
+		if h, ok := serviceHosts[svc]; ok {
+			url = "https://" + h + "." + g.TLD
+		}
+		port := g.DBPort(svc)
+		if svc == "mongodb" {
+			port = g.Ports.MongoDB
+		}
+		if port != "" {
+			url = "127.0.0.1:" + port
+		}
+		add(svc, url)
+	}
+	for _, svc := range custom {
+		add(svc, "")
+	}
+	return rows
+}
+
+// printServices prints the shared-service table; with Docker down every service shows stopped.
+func printServices(w io.Writer) error {
+	g, err := config.LoadGlobal()
+	if err != nil {
+		return err
+	}
+	states, _ := serviceStates() // Docker down: nil, so every service shows stopped
+	custom, err := customServices(servicesFullFile())
+	if err != nil && !errors.Is(err, fs.ErrNotExist) { // no merged file before the first service start
+		ui.Warn("custom services not listed: %v", err)
+	}
+	rows := serviceRows(g, states, custom)
+	for _, r := range rows {
+		r[1] = paintStatus(r[1])
+	}
+	printTable(w, []string{"NAME", "STATUS", "URL/PORT"}, rows)
 	return nil
 }
 
@@ -586,10 +640,11 @@ func init() {
 	down.Flags().BoolVar(&yes, "yes", false, "skip confirmation")
 
 	status := &cobra.Command{
-		Use:   "status",
-		Short: "Show shared service containers",
-		Args:  cobra.NoArgs,
-		RunE:  func(*cobra.Command, []string) error { return servicesCompose("ps") },
+		Use:     "status",
+		Aliases: []string{"list"},
+		Short:   "Show the shared services: status and URL or host port",
+		Args:    cobra.NoArgs,
+		RunE:    func(c *cobra.Command, _ []string) error { return printServices(c.OutOrStdout()) },
 	}
 
 	logs := &cobra.Command{
