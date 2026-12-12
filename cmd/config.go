@@ -518,7 +518,7 @@ func globalValues(g *config.Global) [][2]string {
 	for _, s := range config.VersionedServices {
 		rows = append(rows, [2]string{"versions." + s, g.Versions[s]})
 	}
-	rows = append(rows, [2]string{"memory.opensearch", g.Memory.OpenSearch}, [2]string{"update_check", strconv.FormatBool(g.UpdateCheck)},
+	rows = append(rows, [2]string{"memory.opensearch", g.Memory.OpenSearch}, [2]string{"memory.elasticsearch", g.Memory.Elasticsearch}, [2]string{"update_check", strconv.FormatBool(g.UpdateCheck)},
 		[2]string{"auto_create_db", strconv.FormatBool(g.AutoCreateDB)},
 		[2]string{"node_version", g.NodeVersion}, [2]string{"container_timeout", g.ContainerTimeout}, [2]string{"tld", g.TLD},
 		[2]string{"use_docker_compose_system", strconv.FormatBool(g.UseDockerComposeSystem)},
@@ -651,9 +651,11 @@ func globalChanges(c *cobra.Command) ([]change, error) {
 		v, _ := fl.GetString("performance-mode")
 		set([]string{"performance_mode"}, "performance-mode", v)
 	}
-	if fl.Changed("opensearch-memory") {
-		v, _ := fl.GetString("opensearch-memory")
-		set([]string{"memory", "opensearch"}, "opensearch-memory", v)
+	for _, s := range []string{"opensearch", "elasticsearch"} {
+		if flag := s + "-memory"; fl.Changed(flag) {
+			v, _ := fl.GetString(flag)
+			set([]string{"memory", s}, flag, v)
+		}
 	}
 	for _, k := range []string{"update_check", "auto_create_db", "use_docker_compose_system", "use_docker_buildx_system"} {
 		flag := strings.ReplaceAll(k, "_", "-")
@@ -750,6 +752,7 @@ func newConfigGlobalCmd() *cobra.Command {
 	f.String("container-timeout", "", `how long lodev waits for containers to turn healthy, e.g. 120s or 3m ("" = 120s)`)
 	f.String("node-version", "", `Node.js in the web image: lts | latest | current | 24 | 22.11 ("" = 24)`)
 	f.String("opensearch-memory", "", `OpenSearch memory limit: 1g | 2g | 3g | 4g ("" = 2g)`)
+	f.String("elasticsearch-memory", "", `Elasticsearch memory limit: 1g | 2g | 3g | 4g ("" = 2g)`)
 	f.String("update-check", "", `check for new lodev versions: true | false ("" = true)`)
 	f.String("auto-create-db", "", `lodev start/restart create the project's database: true | false ("" = true)`)
 	f.String("use-docker-compose-system", "", `run the system docker compose instead of lodev's pinned one: true | false ("" = false)`)

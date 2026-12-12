@@ -21,16 +21,20 @@ func TestMagentoSQL(t *testing.T) {
 		"DELETE FROM `shop`.`core_config_data` WHERE path IN ('catalog/search/opensearch_server_hostname','catalog/search/opensearch_server_port','catalog/search/opensearch_enable_auth','catalog/search/opensearch_index_prefix')",
 		"INSERT INTO `shop`.`core_config_data` (scope,scope_id,path,value) VALUES ('default',0,'catalog/search/opensearch_server_hostname','opensearch'),('default',0,'catalog/search/opensearch_server_port','9200'),('default',0,'catalog/search/opensearch_enable_auth','0'),('default',0,'catalog/search/opensearch_index_prefix','shop')",
 	}
-	if got := magentoSQL("shop", "", "https://shop.test/", "opensearch", "shop"); !slices.Equal(got, want) {
+	if got := magentoSQL("shop", "", "https://shop.test/", "opensearch", "opensearch", "shop"); !slices.Equal(got, want) {
 		t.Errorf("got\n%s", strings.Join(got, "\n"))
 	}
-	if got := magentoSQL("shop", "m2_", "https://shop.test/", "opensearch", "shop"); !strings.Contains(got[0], "`shop`.`m2_core_config_data`") {
+	if got := magentoSQL("shop", "m2_", "https://shop.test/", "opensearch", "opensearch", "shop"); !strings.Contains(got[0], "`shop`.`m2_core_config_data`") {
 		t.Errorf("prefix: %s", got[0])
 	}
-	if got := magentoSQL("shop", "", "https://shop.test/", "elasticsearch8", "shop"); !strings.Contains(got[len(got)-1], "'catalog/search/elasticsearch8_server_hostname','opensearch'") {
+	if got := magentoSQL("shop", "", "https://shop.test/", "elasticsearch8", "opensearch", "shop"); !strings.Contains(got[len(got)-1], "'catalog/search/elasticsearch8_server_hostname','opensearch'") {
 		t.Errorf("elasticsearch8: %s", got[len(got)-1])
 	}
-	if got := magentoSQL("shop", "", "https://shop.test/", "", "shop"); len(got) != 5 {
+	// A project on the elasticsearch service points the engine there.
+	if got := magentoSQL("shop", "", "https://shop.test/", "elasticsearch7", "elasticsearch", "shop"); !strings.Contains(got[len(got)-1], "'catalog/search/elasticsearch7_server_hostname','elasticsearch'") {
+		t.Errorf("elasticsearch host: %q", got[len(got)-1])
+	}
+	if got := magentoSQL("shop", "", "https://shop.test/", "", "opensearch", "shop"); len(got) != 5 {
 		t.Errorf("no engine must leave search alone: %q", got)
 	}
 }

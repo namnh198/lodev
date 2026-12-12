@@ -27,7 +27,8 @@ type Global struct {
 	Services map[string]bool   `yaml:"services"`
 	Versions map[string]string `yaml:"versions"`
 	Memory   struct {
-		OpenSearch string `yaml:"opensearch"`
+		OpenSearch    string `yaml:"opensearch"`
+		Elasticsearch string `yaml:"elasticsearch"`
 	} `yaml:"memory"`
 	UpdateCheck bool `yaml:"update_check"`
 	// AutoCreateDB makes lodev start/restart create the project's database (CREATE DATABASE IF NOT EXISTS).
@@ -53,12 +54,13 @@ type Global struct {
 }
 
 var (
-	VersionedServices = []string{"mysql", "mariadb", "redis", "opensearch", "rabbitmq", "mongodb"}
-	DefaultVersions   = map[string]string{"mysql": "8.0", "mariadb": "11.4", "redis": "7", "opensearch": "2", "rabbitmq": "4", "mongodb": "8"}
+	VersionedServices = []string{"mysql", "mariadb", "redis", "opensearch", "elasticsearch", "rabbitmq", "mongodb"}
+	// elasticsearch: Docker Hub has no 7 or 7.17 tag, only full versions.
+	DefaultVersions = map[string]string{"mysql": "8.0", "mariadb": "11.4", "redis": "7", "opensearch": "2", "elasticsearch": "7.17.28", "rabbitmq": "4", "mongodb": "8"}
 	// DataServices keep data in a volume (or, with mount_paths, a folder).
-	DataServices = []string{"mysql", "mariadb", "redis", "opensearch", "rabbitmq", "mongodb"}
+	DataServices = []string{"mysql", "mariadb", "redis", "opensearch", "elasticsearch", "rabbitmq", "mongodb"}
 	dataTargets  = map[string]string{"mysql": "/var/lib/mysql", "mariadb": "/var/lib/mysql", "redis": "/data",
-		"opensearch": "/usr/share/opensearch/data", "rabbitmq": "/var/lib/rabbitmq", "mongodb": "/data/db"}
+		"opensearch": "/usr/share/opensearch/data", "elasticsearch": "/usr/share/elasticsearch/data", "rabbitmq": "/var/lib/rabbitmq", "mongodb": "/data/db"}
 	versionRe = regexp.MustCompile(`^[0-9]+(\.[0-9]+){0,2}$`)
 )
 
@@ -128,6 +130,7 @@ func defaultGlobal() *Global {
 	g := &Global{Services: map[string]bool{}, Versions: maps.Clone(DefaultVersions)}
 	g.Ports.HTTP, g.Ports.HTTPS, g.Ports.Dashboard = 80, 443, 10999
 	g.Memory.OpenSearch = "2g"
+	g.Memory.Elasticsearch = "2g"
 	g.UpdateCheck = true
 	g.AutoCreateDB = true
 	g.NodeVersion = DefaultNodeVersion
@@ -269,6 +272,9 @@ func (g *Global) Validate() error {
 	if !nodeRe.MatchString(g.NodeVersion) {
 		return fmt.Errorf("node_version %q is invalid (allowed: lts, latest, current, or a version like 24 or 22.11.0)", g.NodeVersion)
 	}
+	if _, err := HeapSize(g.Memory.Elasticsearch); err != nil {
+		return fmt.Errorf("memory.elasticsearch %q is invalid (allowed: 1g, 2g, 3g, 4g)", g.Memory.Elasticsearch)
+	}
 	_, err := HeapSize(g.Memory.OpenSearch)
 	return err
 }
@@ -332,7 +338,7 @@ func (g *Global) ContainerWait() time.Duration {
 	return d
 }
 
-// HeapSize returns the OpenSearch JVM heap (half of the container limit).
+// HeapSize returns the OpenSearch or Elasticsearch JVM heap (half of the container limit).
 func HeapSize(limit string) (string, error) {
 	heaps := map[string]string{"1g": "512m", "2g": "1g", "3g": "1536m", "4g": "2g"}
 	if h, ok := heaps[limit]; ok {

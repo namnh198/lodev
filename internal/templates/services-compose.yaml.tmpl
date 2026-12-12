@@ -17,6 +17,8 @@ volumes:
     name: lodev-mysql
   lodev-opensearch:
     name: lodev-opensearch
+  lodev-elasticsearch:
+    name: lodev-elasticsearch
   lodev-redis:
     name: lodev-redis
   lodev-rabbitmq:
@@ -143,6 +145,33 @@ services:
       - {{dataMount .G "opensearch"}}
     healthcheck:
       # One node: yellow (replicas unassigned) is as healthy as it gets.
+      test: ["CMD-SHELL", "curl -fsS 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=5s' >/dev/null"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 2m
+      start_interval: 1s
+    networks: [lodev]
+
+  elasticsearch:
+    # For apps whose client sends typed mappings (include_type_name), which OpenSearch 2 rejects:
+    # Magento 2.4.4's elasticsearch7 and opensearch engines do. Same plugins as opensearch.
+    image: lodev/elasticsearch:{{index .G.Versions "elasticsearch"}}
+    pull_policy: never
+    build:
+      dockerfile_inline: |
+        FROM {{.G.Image "elasticsearch"}}
+        RUN for plugin in analysis-icu analysis-phonetic; do elasticsearch-plugin install --batch $$plugin; done
+    container_name: lodev-elasticsearch
+    restart: unless-stopped
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms{{.HeapES}} -Xmx{{.HeapES}}
+    mem_limit: {{.G.Memory.Elasticsearch}}
+    volumes:
+      - {{dataMount .G "elasticsearch"}}
+    healthcheck:
       test: ["CMD-SHELL", "curl -fsS 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=5s' >/dev/null"]
       interval: 30s
       timeout: 10s

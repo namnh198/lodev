@@ -24,9 +24,9 @@ var (
 	BundledPHP     = []string{"8.2", "8.3", "8.4", "8.5", "8.6"} // in the base image; others get a legacy image
 	Types          = []string{"laravel", "wordpress", "magento", "nextjs", "php"}
 	Webservers     = []string{"nginx", "apache", "none"}
-	SharedServices = []string{"mysql", "redis", "opensearch", "mailpit", "phpmyadmin", "rabbitmq", "mariadb", "mongodb", "mongo-express"}
+	SharedServices = []string{"mysql", "redis", "opensearch", "mailpit", "phpmyadmin", "rabbitmq", "mariadb", "elasticsearch", "mongodb", "mongo-express"}
 	// DefaultOff lists shared services that stay off until enabled (or a project needs them).
-	DefaultOff = []string{"rabbitmq", "mariadb", "mongodb", "mongo-express"}
+	DefaultOff = []string{"rabbitmq", "mariadb", "elasticsearch", "mongodb", "mongo-express"}
 )
 
 var (
@@ -481,6 +481,9 @@ func (p *Project) ValidateTLD(tld string) error {
 	}
 	if p.Uses("mysql") && p.Uses("mariadb") {
 		return errors.New("use either mysql or mariadb, not both")
+	}
+	if p.Uses("opensearch") && p.Uses("elasticsearch") {
+		return errors.New("use either opensearch or elasticsearch, not both")
 	}
 	if p.NodeJS != "" && !nodeRe.MatchString(p.NodeJS) {
 		return fmt.Errorf("nodejs %q is invalid (allowed: lts, latest, current, or a version like 20 or 18.19.0)", p.NodeJS)

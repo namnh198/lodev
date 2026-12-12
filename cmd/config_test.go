@@ -753,3 +753,13 @@ func TestConfigContainerPort(t *testing.T) {
 		t.Errorf("php project changed:\n%s", readShop(t, root))
 	}
 }
+
+func TestConfigGlobalElasticsearchMemory(t *testing.T) {
+	newGlobalHome(t, "")
+	if _, _, err := runConfig(t, newConfigGlobalCmd, "--elasticsearch-memory=3g"); err != nil {
+		t.Fatal(err)
+	}
+	if g, err := config.LoadGlobal(); err != nil || g.Memory.Elasticsearch != "3g" {
+		t.Fatalf("%v %+v", err, g)
+	}
+}

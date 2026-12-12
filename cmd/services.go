@@ -302,9 +302,9 @@ func prepareServiceData(g *config.Global, svcs []string) error {
 		if err := os.MkdirAll(path, 0o755); err != nil {
 			return err
 		}
-		if svc == "opensearch" && errors.Is(statErr, fs.ErrNotExist) {
-			// It runs as UID 1000 and never chowns its data dir (the others do). Only a folder lodev
-			// just made: chmod fails on one opensearch already owns.
+		if (svc == "opensearch" || svc == "elasticsearch") && errors.Is(statErr, fs.ErrNotExist) {
+			// They run as UID 1000 and never chown their data dir (the others do). Only a folder lodev
+			// just made: chmod fails on one the service already owns.
 			if err := os.Chmod(path, 0o777); err != nil {
 				return err
 			}
@@ -379,7 +379,7 @@ func checkDisable(svcs []string, g *config.Global) error {
 	return nil
 }
 
-const volumesWarning = "This deletes all shared service data: MySQL, MariaDB, Redis, OpenSearch, RabbitMQ and MongoDB."
+const volumesWarning = "This deletes all shared service data: MySQL, MariaDB, Redis, OpenSearch, Elasticsearch, RabbitMQ and MongoDB."
 
 // startService starts one shared service from the existing compose file.
 func startService(svc string) error {
@@ -554,7 +554,7 @@ func init() {
 			return servicesCompose(sub...)
 		},
 	}
-	down.Flags().BoolVar(&volumes, "volumes", false, "also delete all shared service data (MySQL, MariaDB, Redis, OpenSearch, RabbitMQ, MongoDB)")
+	down.Flags().BoolVar(&volumes, "volumes", false, "also delete all shared service data (MySQL, MariaDB, Redis, OpenSearch, Elasticsearch, RabbitMQ, MongoDB)")
 	down.Flags().BoolVar(&yes, "yes", false, "skip confirmation")
 
 	status := &cobra.Command{

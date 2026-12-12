@@ -26,7 +26,7 @@ func withTag(ref string) string {
 // the registered projects' images, plus the registry image a stable release pulled. Nightly and dev
 // builds build the base image here, so no registry image is theirs.
 func cleanKeep(g *config.Global, reg registry.Registry) map[string]bool {
-	keep := map[string]bool{"lodev/opensearch:" + g.Versions["opensearch"]: true, "lodev/mkcert:latest": true}
+	keep := map[string]bool{"lodev/opensearch:" + g.Versions["opensearch"]: true, "lodev/elasticsearch:" + g.Versions["elasticsearch"]: true, "lodev/mkcert:latest": true}
 	if update.Stable(config.ImageTag) {
 		keep[config.RegistryImage()] = true
 	}

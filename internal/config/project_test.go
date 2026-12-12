@@ -738,3 +738,11 @@ func TestOpcacheValidateTimestamps(t *testing.T) {
 		t.Fatalf("unset: %v %v", p.OpcacheValidateTimestamps, err)
 	}
 }
+
+func TestProjectOneSearchEngine(t *testing.T) {
+	p := &Project{Name: "shop", Type: "php", PHP: "8.3", Webserver: "nginx", Services: []string{"opensearch", "elasticsearch"}}
+	p.ApplyDefaults()
+	if err := p.Validate(); err == nil || err.Error() != "use either opensearch or elasticsearch, not both" {
+		t.Fatal(err)
+	}
+}

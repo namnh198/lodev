@@ -321,8 +321,8 @@ func TestParseGlobalLegacyMountVolume(t *testing.T) {
 
 func TestValidateDataPaths(t *testing.T) {
 	for want, mutate := range map[string]func(g *Global){
-		`data_dir "data" must be an absolute path or start with ~/`:                                              func(g *Global) { g.DataDir = "data" },
-		`mount_paths: unknown service "mailpit" (allowed: mysql, mariadb, redis, opensearch, rabbitmq, mongodb)`: func(g *Global) { g.MountPaths = map[string]string{"mailpit": "/x"} },
+		`data_dir "data" must be an absolute path or start with ~/`:                                                             func(g *Global) { g.DataDir = "data" },
+		`mount_paths: unknown service "mailpit" (allowed: mysql, mariadb, redis, opensearch, elasticsearch, rabbitmq, mongodb)`: func(g *Global) { g.MountPaths = map[string]string{"mailpit": "/x"} },
 	} {
 		g := defaultGlobal()
 		mutate(g)
@@ -453,5 +453,22 @@ func TestDataTargets(t *testing.T) {
 	}
 	if DataTarget("mysql") != "/var/lib/mysql" || DataTarget("mailpit") != "" || DataVolume("redis") != "lodev-redis" {
 		t.Errorf("mysql %q, mailpit %q, redis volume %q", DataTarget("mysql"), DataTarget("mailpit"), DataVolume("redis"))
+	}
+}
+
+// Elasticsearch is opt-in, configured like OpenSearch: a pinned 7.17 image and its own memory limit.
+func TestGlobalElasticsearchDefaults(t *testing.T) {
+	writeGlobal(t, "")
+	g, err := LoadGlobal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.Services["elasticsearch"] || g.Versions["elasticsearch"] != "7.17.28" || g.Memory.Elasticsearch != "2g" ||
+		g.Image("elasticsearch") != "elasticsearch:7.17.28" || DataTarget("elasticsearch") != "/usr/share/elasticsearch/data" {
+		t.Fatalf("services %v, versions %v, memory %+v, image %s", g.Services, g.Versions, g.Memory, g.Image("elasticsearch"))
+	}
+	g.Memory.Elasticsearch = "8g"
+	if err := g.Validate(); err == nil || err.Error() != `memory.elasticsearch "8g" is invalid (allowed: 1g, 2g, 3g, 4g)` {
+		t.Fatal(err)
 	}
 }

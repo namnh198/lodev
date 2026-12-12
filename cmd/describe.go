@@ -16,7 +16,7 @@ import (
 type serviceInfo struct{ Name, State, Ports, Image string }
 
 // sharedPorts are the in-network ports of the shared services describe lists for a project.
-var sharedPorts = map[string]string{"mysql": "3306", "mariadb": "3306", "redis": "6379", "opensearch": "9200", "rabbitmq": "5672", "mongodb": "27017"}
+var sharedPorts = map[string]string{"mysql": "3306", "mariadb": "3306", "redis": "6379", "opensearch": "9200", "elasticsearch": "9200", "rabbitmq": "5672", "mongodb": "27017"}
 
 func stat(state string) string {
 	switch state {
@@ -75,7 +75,7 @@ func describeRows(p *config.Project, g *config.Global, state func(string) string
 		}
 		rows = append(rows, []string{"mongodb", stat(state("lodev-mongodb")), port, g.Image("mongodb") + "\nUser/Pass: 'root/root'"})
 	}
-	for _, svc := range []string{"redis", "opensearch", "rabbitmq"} {
+	for _, svc := range []string{"redis", "opensearch", "elasticsearch", "rabbitmq"} {
 		if !p.Uses(svc) {
 			continue
 		}

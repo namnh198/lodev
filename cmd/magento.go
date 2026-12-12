@@ -14,13 +14,14 @@ var magentoPrefixRe = regexp.MustCompile(`^[A-Za-z0-9_]*$`)
 
 const magentoPrefixPHP = `$e = include "app/etc/env.php"; echo $e["db"]["table_prefix"] ?? "";`
 
-// magentoEngineRe is the search engines whose catalog/search/<engine>_* settings lodev's OpenSearch answers.
+// magentoEngineRe is the search engines whose catalog/search/<engine>_* settings lodev's search service answers.
 var magentoEngineRe = regexp.MustCompile(`^(opensearch|elasticsearch[0-9]*)$`)
 
 // magentoSQL points a production dump at url: base URLs on every scope, no CDN static/media URLs,
-// no cookie domain, mail to Mailpit, and (engine not "") search on the shared OpenSearch under
-// index. db, prefix, engine and index are checked identifiers; url comes from the validated config.
-func magentoSQL(db, prefix, url, engine, index string) []string {
+// no cookie domain, mail to Mailpit, and (engine not "") search on the shared host (opensearch or
+// elasticsearch) under index. db, prefix, engine and index are checked identifiers; url comes from
+// the validated config.
+func magentoSQL(db, prefix, url, engine, host, index string) []string {
 	table := fmt.Sprintf("`%s`.`%score_config_data`", db, prefix)
 	insert := func(kv ...string) string {
 		var rows []string
@@ -43,7 +44,7 @@ func magentoSQL(db, prefix, url, engine, index string) []string {
 	s := "catalog/search/" + engine
 	return append(sql,
 		fmt.Sprintf("DELETE FROM %s WHERE path IN ('%s_server_hostname','%[2]s_server_port','%[2]s_enable_auth','%[2]s_index_prefix')", table, s),
-		insert(s+"_server_hostname", "opensearch", s+"_server_port", "9200", s+"_enable_auth", "0", s+"_index_prefix", index))
+		insert(s+"_server_hostname", host, s+"_server_port", "9200", s+"_enable_auth", "0", s+"_index_prefix", index))
 }
 
 // magentoAfterImport runs after db-import into a Magento project's own database.
@@ -78,15 +79,19 @@ func magentoAfterImport(p *config.Project, t dbTarget) error {
 		ui.Info("Magento: search engine %q: set its host yourself", engine)
 		engine = ""
 	}
+	host := "opensearch"
+	if p.Uses("elasticsearch") {
+		host = "elasticsearch"
+	}
 	url := "https://" + p.Domains[0] + "/"
-	for _, sql := range magentoSQL(t.db, prefix, url, engine, p.Name) {
+	for _, sql := range magentoSQL(t.db, prefix, url, engine, host, p.Name) {
 		if err := dbExec(t.service, sql); err != nil {
 			return fmt.Errorf("Magento: %w", err)
 		}
 	}
 	ui.Info("Magento: base URLs → %s, mail → Mailpit", url)
 	if engine != "" {
-		ui.Info("Magento: %s → opensearch:9200, index prefix %s", engine, p.Name)
+		ui.Info("Magento: %s → %s:9200, index prefix %s", engine, host, p.Name)
 	}
 	if !webUp {
 		ui.Info("Magento: run php bin/magento cache:flush after lodev start")

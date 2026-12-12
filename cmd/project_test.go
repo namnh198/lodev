@@ -1222,3 +1222,16 @@ func TestEnsureServicesOtherDBOn(t *testing.T) {
 		t.Errorf("servicesUp calls %d", ups)
 	}
 }
+
+// The search pair follows the global config like the database pair: elasticsearch when opensearch is off.
+func TestNewProjectConfigFollowsGlobalSearch(t *testing.T) {
+	t.Setenv("LODEV_HOME", t.TempDir())
+	writeGlobalFile(t, "services:\n  opensearch: false\n  elasticsearch: true\n")
+	p, err := newProjectConfig(t.TempDir(), "shop", "magento", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(p.Services, []string{"mysql", "redis", "elasticsearch"}) {
+		t.Errorf("services %v", p.Services)
+	}
+}

@@ -222,8 +222,8 @@ func parse(t *testing.T, b []byte) map[string]service {
 
 func TestSharedComposeStructure(t *testing.T) {
 	def := parse(t, must(t)(SharedCompose(defaultGlobal(t), home)))
-	if len(def) != 10 {
-		t.Fatalf("want 10 services, got %d", len(def))
+	if len(def) != 11 {
+		t.Fatalf("want 11 services, got %d", len(def))
 	}
 	if m := def["mariadb"]; m.Image != "mariadb:11.4" || !slices.Contains(m.Volumes, "lodev-mariadb:/var/lib/mysql") || m.Ports != nil {
 		t.Errorf("mariadb %+v", m)
@@ -540,13 +540,13 @@ func TestSharedComposeMountPaths(t *testing.T) {
 	g := defaultGlobal(t)
 	g.DataDir = "/data dir"
 	g.MountPaths = map[string]string{"mysql": "/ssd/mysql", "mariadb": "mariadb", "redis": "redis", "opensearch": "opensearch",
-		"rabbitmq": "rabbitmq", "mongodb": "mongodb"}
+		"elasticsearch": "elasticsearch", "rabbitmq": "rabbitmq", "mongodb": "mongodb"}
 	b := must(t)(SharedCompose(g, home))
 	svcs := parse(t, b)
 	for svc, want := range map[string]string{
 		"mysql": "/ssd/mysql:/var/lib/mysql", "mariadb": "/data dir/mariadb:/var/lib/mysql",
 		"redis": "/data dir/redis:/data", "opensearch": "/data dir/opensearch:/usr/share/opensearch/data",
-		"rabbitmq": "/data dir/rabbitmq:/var/lib/rabbitmq", "mongodb": "/data dir/mongodb:/data/db",
+		"elasticsearch": "/data dir/elasticsearch:/usr/share/elasticsearch/data", "rabbitmq": "/data dir/rabbitmq:/var/lib/rabbitmq", "mongodb": "/data dir/mongodb:/data/db",
 	} {
 		v := svcs[svc].Volumes
 		if !slices.Contains(v, want) {
@@ -890,5 +890,47 @@ func TestProjectComposeOpcacheOffGolden(t *testing.T) {
 	in.Project.OpcacheValidateTimestamps = &on
 	if b := string(must(t)(ProjectCompose(in))); strings.Contains(b, "LODEV_OPCACHE_VALIDATE") {
 		t.Errorf("validate on, yet:\n%s", b)
+	}
+}
+
+// Elasticsearch is built like OpenSearch (same analysis plugins), with security off and its own memory limit.
+func TestSharedComposeElasticsearch(t *testing.T) {
+	g := defaultGlobal(t)
+	g.Memory.Elasticsearch = "1g"
+	b := must(t)(SharedCompose(g, home))
+	var doc struct {
+		Services map[string]struct {
+			Image      string `yaml:"image"`
+			PullPolicy string `yaml:"pull_policy"`
+			Build      struct {
+				DockerfileInline string `yaml:"dockerfile_inline"`
+			} `yaml:"build"`
+			Container   string   `yaml:"container_name"`
+			Environment []string `yaml:"environment"`
+			MemLimit    string   `yaml:"mem_limit"`
+			Volumes     []string `yaml:"volumes"`
+		} `yaml:"services"`
+	}
+	if err := yaml.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	es := doc.Services["elasticsearch"]
+	if es.Image != "lodev/elasticsearch:7.17.28" || es.PullPolicy != "never" || es.Container != "lodev-elasticsearch" ||
+		!strings.Contains(es.Build.DockerfileInline, "FROM elasticsearch:7.17.28\n") ||
+		!strings.Contains(es.Build.DockerfileInline, "for plugin in analysis-icu analysis-phonetic; do elasticsearch-plugin install --batch $$plugin; done") ||
+		!slices.Contains(es.Environment, "xpack.security.enabled=false") || !slices.Contains(es.Environment, "discovery.type=single-node") ||
+		!slices.Contains(es.Environment, "ES_JAVA_OPTS=-Xms512m -Xmx512m") || es.MemLimit != "1g" ||
+		!slices.Equal(es.Volumes, []string{"lodev-elasticsearch:/usr/share/elasticsearch/data"}) {
+		t.Errorf("elasticsearch %+v", es)
+	}
+}
+
+// OPENSEARCH_HOST names the search service the project uses, as DB_HOST does for its database.
+func TestProjectComposeElasticsearch(t *testing.T) {
+	in := projectInput("nginx")
+	in.Project.Services = []string{"mysql", "elasticsearch"}
+	web := parse(t, must(t)(ProjectCompose(in)))["web"]
+	if !slices.Contains(web.Environment, "OPENSEARCH_HOST=elasticsearch") {
+		t.Errorf("env %v", web.Environment)
 	}
 }

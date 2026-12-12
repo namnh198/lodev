@@ -32,14 +32,18 @@ var defaultServices = map[string][]string{
 	"php":       {"mysql"},
 }
 
-// typeServices is defaultServices[typ] with mysql swapped for mariadb when the global config has
-// mysql off and mariadb on, so start does not turn mysql back on. A global config that fails to
-// load keeps mysql: start reports that error.
+// typeServices is defaultServices[typ] with mysql swapped for mariadb, and opensearch for
+// elasticsearch, when the global config has the first off and the second on, so start does not
+// turn the first back on. A global config that fails to load keeps the defaults: start reports it.
 func typeServices(typ string) []string {
 	svcs := slices.Clone(defaultServices[typ])
-	if g, err := config.LoadGlobal(); err == nil && !g.Services["mysql"] && g.Services["mariadb"] {
-		if i := slices.Index(svcs, "mysql"); i >= 0 {
-			svcs[i] = "mariadb"
+	g, err := config.LoadGlobal()
+	if err != nil {
+		return svcs
+	}
+	for _, pair := range [][2]string{{"mysql", "mariadb"}, {"opensearch", "elasticsearch"}} {
+		if i := slices.Index(svcs, pair[0]); i >= 0 && !g.Services[pair[0]] && g.Services[pair[1]] {
+			svcs[i] = pair[1]
 		}
 	}
 	return svcs
