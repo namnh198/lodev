@@ -209,3 +209,32 @@ func TestUnmounted(t *testing.T) {
 		t.Error("unmounted")
 	}
 }
+
+// Data of a name lodev no longer knows (kept by remove --keep-data, or an older lodev) is deleted:
+// its home and snapshot folders, and the volumes labelled with it.
+func TestCleanOrphans(t *testing.T) {
+	calls, _, g := cleanFixture(t)
+	orphans := []string{filepath.Join(g.DataPath(), "web", "old-web"), filepath.Join(config.Home(), "snapshots", "old")}
+	for _, d := range orphans {
+		writeFile(t, filepath.Join(d, "x"), "x")
+	}
+	out, _, err := runConfig(t, newCleanCmd, "--dry-run")
+	if err != nil || !strings.Contains(out, orphans[0]) || !strings.Contains(out, "lodev-old-var") {
+		t.Fatalf("--dry-run: %q %v", out, err)
+	}
+	if _, _, err := runConfig(t, newCleanCmd, "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range orphans {
+		if _, err := os.Stat(d); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s kept: %v", d, err)
+		}
+	}
+	got := strings.Join(*calls, "\n")
+	if !strings.Contains(got, "volume rm lodev-old-var") || strings.Contains(got, "volume rm lodev-shop-var") {
+		t.Errorf("calls %s", got)
+	}
+	if _, err := os.Stat(filepath.Join(g.DataPath(), "web", "shop-web")); err != nil {
+		t.Errorf("shop's home deleted: %v", err)
+	}
+}

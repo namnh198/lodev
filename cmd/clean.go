@@ -6,6 +6,8 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -54,6 +56,35 @@ func goneProjects(g *config.Global, reg registry.Registry) ([]goneProject, error
 		out = append(out, goneProject{name, path, dirs, vols})
 	}
 	return out, nil
+}
+
+// orphanData is lodev's data for names it no longer knows: <data>/web/<x>-web and snapshots/<x>
+// folders, and volumes labelled lodev.project=<x> (shared services' volumes carry no such label).
+func orphanData(g *config.Global, reg registry.Registry) (dirs, vols []string, err error) {
+	known := func(name string) bool { _, ok := reg[name]; return ok }
+	webDir, snapDir := filepath.Join(g.DataPath(), "web"), filepath.Join(config.Home(), "snapshots")
+	for dir, suffix := range map[string]string{webDir: "-web", snapDir: ""} {
+		entries, err := os.ReadDir(dir)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, nil, err
+		}
+		for _, e := range entries {
+			if name, ok := strings.CutSuffix(e.Name(), suffix); e.IsDir() && ok && !known(name) {
+				dirs = append(dirs, filepath.Join(dir, e.Name()))
+			}
+		}
+	}
+	slices.Sort(dirs)
+	ls, err := dockerOutput("volume", "ls", "-f", "label=lodev.project", "--format", `{{.Name}}\t{{.Label "lodev.project"}}`)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, l := range strings.Split(ls, "\n") {
+		if v, name, ok := strings.Cut(l, "\t"); ok && name != "" && !known(name) {
+			vols = append(vols, v)
+		}
+	}
+	return dirs, vols, nil
 }
 
 // removeGone tears gp down as lodev remove would, from its name alone (its config is gone with
@@ -164,7 +195,22 @@ func newCleanCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			orphanDirs, orphanVols, err := orphanData(g, reg)
+			if err != nil {
+				return err
+			}
 			out := c.OutOrStdout()
+			if len(orphanDirs)+len(orphanVols) > 0 {
+				var rows [][]string
+				for _, d := range orphanDirs {
+					rows = append(rows, []string{d})
+				}
+				for _, v := range orphanVols {
+					rows = append(rows, []string{"volume " + v})
+				}
+				fmt.Fprintln(out, "Data of projects lodev no longer knows:")
+				printTable(out, []string{"DATA"}, rows)
+			}
 			if len(gone) > 0 {
 				rows := make([][]string, len(gone))
 				for i, gp := range gone {
@@ -190,7 +236,7 @@ func newCleanCmd() *cobra.Command {
 				}
 				fmt.Fprintf(out, "Build cache older than 7 days (of %s reclaimable): Docker's build cache, shared by every project on this machine\n", cache)
 			}
-			if len(cands) == 0 && len(gone) == 0 && keepCache {
+			if len(cands) == 0 && len(gone) == 0 && len(orphanDirs)+len(orphanVols) == 0 && keepCache {
 				fmt.Fprintln(out, "Nothing to clean.")
 				return nil
 			}
@@ -201,6 +247,9 @@ func newCleanCmd() *cobra.Command {
 				if err := removeGone(reg, gp, out); err != nil {
 					return err
 				}
+			}
+			if err := deleteData(orphanDirs, orphanVols); err != nil {
+				return err
 			}
 			removed := 0
 			for _, img := range cands {
