@@ -36,8 +36,8 @@ COPY --from=composer:2.11.2 /usr/bin/composer /usr/local/bin/composer
 COPY --from=axllent/mailpit:v1.33.1 /mailpit /usr/local/bin/mailpit
 RUN curl -fsSL -o /usr/local/bin/wp https://github.com/wp-cli/wp-cli/releases/download/v2.12.0/wp-cli-2.12.0.phar \
     && echo "ce34ddd838f7351d6759068d09793f26755463b4a4610a5a5c0a97b68220d85c  /usr/local/bin/wp" | sha256sum -c - \
-    && curl -fsSL -o /usr/local/bin/n98-magerun2 https://files.magerun.net/n98-magerun2-10.1.0.phar \
-    && echo "76c931312f3ab6a5a5e1dbd40544cf43f9ecab176bca6a3597ebf4a3413fe270  /usr/local/bin/n98-magerun2" | sha256sum -c - \
+    && curl -fsSL -o /usr/local/bin/n98-magerun2 https://files.magerun.net/n98-magerun2-10.2.0.phar \
+    && echo "113b3acf0b801f262657904a07f4ae6051b8d4f8e77c3b7fc327741e71bd6d7d  /usr/local/bin/n98-magerun2" | sha256sum -c - \
     && chmod +x /usr/local/bin/wp /usr/local/bin/n98-magerun2
 
 # supercronic runs the project's cron jobs (cron: true): as the project user, with the container env.
