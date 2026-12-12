@@ -16,8 +16,8 @@ import (
 // stubDBStream records docker exec streams: what the "container" got on stdin, and answers dump.
 func stubDBStream(t *testing.T, dump string) (calls *[][]string, stdin *bytes.Buffer) {
 	t.Helper()
-	os, or, oo := dockerStream, containerRunning, dockerOutput
-	t.Cleanup(func() { dockerStream, containerRunning, dockerOutput = os, or, oo })
+	os, or, oo, oe := dockerStream, containerRunning, dockerOutput, dbExec
+	t.Cleanup(func() { dockerStream, containerRunning, dockerOutput, dbExec = os, or, oo, oe })
 	var c [][]string
 	in := &bytes.Buffer{}
 	dockerStream = func(args []string, r io.Reader, w io.Writer) error {
@@ -32,6 +32,7 @@ func stubDBStream(t *testing.T, dump string) (calls *[][]string, stdin *bytes.Bu
 	}
 	containerRunning = func(string) bool { return true }
 	dockerOutput = func(a ...string) (string, error) { c = append(c, a); return "", nil }
+	dbExec = func(db, sql string) error { c = append(c, []string{db + ": " + sql}); return nil }
 	return &c, in
 }
 
@@ -134,7 +135,7 @@ func TestDBImportPlainCreatesDatabase(t *testing.T) {
 	if stdin.String() != "SELECT 1;\n" {
 		t.Errorf("stdin %q", stdin.String())
 	}
-	if got := strings.Join((*calls)[0], " "); got != "exec lodev-mysql mysql -uroot -proot -e CREATE DATABASE IF NOT EXISTS `other`" {
+	if got := strings.Join((*calls)[0], " "); got != "mysql: CREATE DATABASE IF NOT EXISTS `other`" {
 		t.Errorf("first call %q", got)
 	}
 }

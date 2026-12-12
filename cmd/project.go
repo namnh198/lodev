@@ -247,12 +247,6 @@ func composeDownByName(project string) error {
 	return dockerRun("compose", "--env-file", os.DevNull, "--project-directory", dir, "-p", project, "down")
 }
 
-// dbExec runs sql as root in the shared database db ("mysql" or "mariadb"; MariaDB 11 has no mysql client).
-func dbExec(db, sql string) error {
-	_, err := dockerOutput("exec", config.ServiceContainer(db), db, "-uroot", "-proot", "-e", sql)
-	return err
-}
-
 // newProjectConfig fills unset values from what is detected in root.
 func newProjectConfig(root, name, typ, php, webserver, docroot string) (*config.Project, error) {
 	if name == "" {
@@ -421,6 +415,7 @@ var (
 	runningWebContainers = docker.RunningWebContainers
 	lodevContainers      = docker.LodevContainers
 	containerImages      = docker.ContainerImages
+	dbExec               = docker.ExecSQL
 	servicesUpFn         = servicesUp
 )
 

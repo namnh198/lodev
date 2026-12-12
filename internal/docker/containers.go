@@ -1,6 +1,10 @@
 package docker
 
-import "strings"
+import (
+	"strings"
+
+	"lodev/internal/config"
+)
 
 // output is Output, swapped in tests.
 var output = Output
@@ -29,6 +33,12 @@ func LodevContainers() ([]string, error) {
 // ContainerImages is the image of every container, running or not, as docker ps names it.
 func ContainerImages() ([]string, error) {
 	return fields(output("ps", "-a", "--format", "{{.Image}}"))
+}
+
+// ExecSQL runs sql as root in the shared database db ("mysql" or "mariadb"; MariaDB 11 has no mysql client).
+func ExecSQL(db, sql string) error {
+	_, err := output("exec", config.ServiceContainer(db), db, "-uroot", "-proot", "-e", sql)
+	return err
 }
 
 func fields(out string, err error) ([]string, error) {

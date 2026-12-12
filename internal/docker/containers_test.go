@@ -50,3 +50,20 @@ func TestContainerState(t *testing.T) {
 		t.Errorf("docker down: state %q", s)
 	}
 }
+
+// MariaDB 11 has no mysql client: each database runs its own.
+func TestExecSQL(t *testing.T) {
+	for db, want := range map[string]string{
+		"mysql":   "exec lodev-mysql mysql -uroot -proot -e SELECT 1",
+		"mariadb": "exec lodev-mariadb mariadb -uroot -proot -e SELECT 1",
+	} {
+		got := stubOutput(t, "")
+		if err := ExecSQL(db, "SELECT 1"); err != nil || *got != want {
+			t.Errorf("%s: argv %q %v", db, *got, err)
+		}
+	}
+	output = func(...string) (string, error) { return "", errors.New("access denied") }
+	if err := ExecSQL("mysql", "SELECT 1"); err == nil || err.Error() != "access denied" {
+		t.Errorf("err %v", err)
+	}
+}

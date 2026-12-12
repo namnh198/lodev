@@ -42,20 +42,26 @@ func TestMagentoSQL(t *testing.T) {
 // stubMagento answers the prefix read with prefix, the search engine read with engine, and records SQL and web-container commands.
 func stubMagento(t *testing.T, webUp bool, prefix, engine string) (sql, web *[]string) {
 	t.Helper()
-	oldOut, oldRun, oldUp, oldReady := dockerOutput, dockerRun, containerRunning, userReady
-	t.Cleanup(func() { dockerOutput, dockerRun, containerRunning, userReady = oldOut, oldRun, oldUp, oldReady })
+	oldOut, oldRun, oldUp, oldReady, oldExec := dockerOutput, dockerRun, containerRunning, userReady, dbExec
+	t.Cleanup(func() {
+		dockerOutput, dockerRun, containerRunning, userReady, dbExec = oldOut, oldRun, oldUp, oldReady, oldExec
+	})
 	userReady = func(*config.Project, string) bool { return true }
 	containerRunning = func(c string) bool { return webUp || !strings.HasSuffix(c, "-web") }
 	var s, w []string
+	dbExec = func(_, sql string) error {
+		if strings.HasPrefix(sql, "UPDATE") || strings.HasPrefix(sql, "DELETE") || strings.HasPrefix(sql, "INSERT") {
+			s = append(s, sql)
+		}
+		return nil
+	}
 	dockerOutput = func(a ...string) (string, error) {
 		if slices.Contains(a, "-r") {
 			w = append(w, a[len(a)-1])
 			return prefix, nil
 		}
-		if q := a[len(a)-1]; strings.HasPrefix(q, "SELECT") {
+		if strings.HasPrefix(a[len(a)-1], "SELECT") {
 			return engine, nil
-		} else if strings.HasPrefix(q, "UPDATE") || strings.HasPrefix(q, "DELETE") || strings.HasPrefix(q, "INSERT") {
-			s = append(s, q)
 		}
 		return "", nil
 	}
@@ -143,11 +149,14 @@ func TestDBImportMagento(t *testing.T) {
 
 // lodev's PHP shows errors on stdout; a missing env.php must not end up as the "prefix".
 func TestMagentoPrefixReadSendsErrorsToStderr(t *testing.T) {
-	oldOut, oldUp, oldRun, oldReady := dockerOutput, containerRunning, dockerRun, userReady
-	t.Cleanup(func() { dockerOutput, containerRunning, dockerRun, userReady = oldOut, oldUp, oldRun, oldReady })
+	oldOut, oldUp, oldRun, oldReady, oldExec := dockerOutput, containerRunning, dockerRun, userReady, dbExec
+	t.Cleanup(func() {
+		dockerOutput, containerRunning, dockerRun, userReady, dbExec = oldOut, oldUp, oldRun, oldReady, oldExec
+	})
 	userReady = func(*config.Project, string) bool { return true }
 	containerRunning = func(string) bool { return true }
 	dockerRun = func(...string) error { return nil }
+	dbExec = func(string, string) error { return nil }
 	var phpArgs []string
 	dockerOutput = func(a ...string) (string, error) {
 		if slices.Contains(a, "-r") {

@@ -579,18 +579,6 @@ func TestStartAllOutsideProject(t *testing.T) {
 	}
 }
 
-func TestDBExec(t *testing.T) {
-	defer func(o func(...string) (string, error)) { dockerOutput = o }(dockerOutput)
-	var got []string
-	dockerOutput = func(a ...string) (string, error) { got = append(got, strings.Join(a, " ")); return "", nil }
-	dbExec("mariadb", "SELECT 1")
-	dbExec("mysql", "SELECT 1")
-	want := []string{"exec lodev-mariadb mariadb -uroot -proot -e SELECT 1", "exec lodev-mysql mysql -uroot -proot -e SELECT 1"}
-	if !slices.Equal(got, want) {
-		t.Errorf("got %v", got)
-	}
-}
-
 func TestEnsureServices(t *testing.T) {
 	t.Setenv("LODEV_HOME", t.TempDir())
 	stubDocker(t, "")
@@ -838,11 +826,11 @@ func TestStartRebuildFlags(t *testing.T) {
 // TestEnsureProjectDB: start waits for the project's database and creates it, unless
 // auto_create_db is off; a project without a SQL database has nothing to do.
 func TestEnsureProjectDB(t *testing.T) {
-	oldWait, oldOut := waitHealthyFn, dockerOutput
-	t.Cleanup(func() { waitHealthyFn, dockerOutput = oldWait, oldOut })
+	oldWait, oldExec := waitHealthyFn, dbExec
+	t.Cleanup(func() { waitHealthyFn, dbExec = oldWait, oldExec })
 	var calls []string
 	waitHealthyFn = func(c string, _ time.Duration, _ string) error { calls = append(calls, "wait "+c); return nil }
-	dockerOutput = func(a ...string) (string, error) { calls = append(calls, a[len(a)-1]); return "", nil }
+	dbExec = func(_, sql string) error { calls = append(calls, sql); return nil }
 	shop := &config.Project{Name: "shop", Services: []string{"mysql"}}
 	for _, c := range []struct {
 		p    *config.Project
