@@ -1183,3 +1183,22 @@ func TestPublishRetiresRenamedProject(t *testing.T) {
 		t.Errorf("old name still registered: %v", reg.Names())
 	}
 }
+
+// A new project uses the shared database the global config has on: mariadb when mysql is off.
+func TestNewProjectConfigFollowsGlobalDB(t *testing.T) {
+	t.Setenv("LODEV_HOME", t.TempDir())
+	if err := os.WriteFile(config.GlobalPath(), []byte("services:\n  mysql: false\n  mariadb: true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p, err := newProjectConfig(t.TempDir(), "shop", "magento", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(p.Services, []string{"mariadb", "redis", "opensearch"}) {
+		t.Errorf("services %v", p.Services)
+	}
+	if !slices.Equal(defaultServices["magento"], []string{"mysql", "redis", "opensearch"}) {
+		t.Errorf("defaultServices changed: %v", defaultServices["magento"])
+	}
+}
+

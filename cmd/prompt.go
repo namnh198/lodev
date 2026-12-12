@@ -112,7 +112,7 @@ func settleAnswers(p *config.Project, oldName, oldType string, docrootSet bool) 
 		p.Domains = nil
 	}
 	if p.Type != oldType {
-		p.Services = defaultServices[p.Type]
+		p.Services = typeServices(p.Type)
 		if !docrootSet {
 			p.Docroot = config.DefaultDocroot(p.Type)
 		}

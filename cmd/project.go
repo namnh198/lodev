@@ -32,6 +32,19 @@ var defaultServices = map[string][]string{
 	"php":       {"mysql"},
 }
 
+// typeServices is defaultServices[typ] with mysql swapped for mariadb when the global config has
+// mysql off and mariadb on, so start does not turn mysql back on. A global config that fails to
+// load keeps mysql: start reports that error.
+func typeServices(typ string) []string {
+	svcs := slices.Clone(defaultServices[typ])
+	if g, err := config.LoadGlobal(); err == nil && !g.Services["mysql"] && g.Services["mariadb"] {
+		if i := slices.Index(svcs, "mysql"); i >= 0 {
+			svcs[i] = "mariadb"
+		}
+	}
+	return svcs
+}
+
 func currentProject() (*config.Project, error) {
 	wd, err := os.Getwd()
 	if err != nil {
@@ -258,7 +271,7 @@ func newProjectConfig(root, name, typ, php, webserver, docroot string) (*config.
 	}
 	p := &config.Project{
 		Name: name, Type: typ, PHP: php, Webserver: webserver,
-		Docroot: docroot, Services: defaultServices[typ], Root: root,
+		Docroot: docroot, Services: typeServices(typ), Root: root,
 	}
 	p.ApplyDefaults()
 	return p, p.Validate()
