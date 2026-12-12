@@ -39,12 +39,12 @@ services:
       - {{q .}}
 {{- end}}
     networks: [lodev, default]
-{{- if .ExtraHosts}}
-    # Every project's domains reach traefik, so one project can call another over https.
     extra_hosts:
+      # Xdebug's client_host; native Docker Engine on Linux does not resolve it by itself.
+      - "host.docker.internal:host-gateway"
+      # Every project's domains reach traefik, so one project can call another over https.
 {{- range .ExtraHosts}}
       - "{{.}}:172.30.0.2"
-{{- end}}
 {{- end}}
     volumes:
       - {{q (print .P.Root ":" .P.WorkDir)}}

@@ -54,8 +54,10 @@ services:
       - "LODEV_CRON=1"
       - "MAGE_RUN_CODE=default"
     networks: [lodev, default]
-    # Every project's domains reach traefik, so one project can call another over https.
     extra_hosts:
+      # Xdebug's client_host; native Docker Engine on Linux does not resolve it by itself.
+      - "host.docker.internal:host-gateway"
+      # Every project's domains reach traefik, so one project can call another over https.
       - "en.test:172.30.0.2"
       - "shop.test:172.30.0.2"
       - "mailpit.test:172.30.0.2"

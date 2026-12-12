@@ -53,8 +53,10 @@ services:
       - "pnpm_config_store_dir=/var/lib/lodev/home/.local/share/pnpm/store"
       - "LODEV_DAEMONS=1"
     networks: [lodev, default]
-    # Every project's domains reach traefik, so one project can call another over https.
     extra_hosts:
+      # Xdebug's client_host; native Docker Engine on Linux does not resolve it by itself.
+      - "host.docker.internal:host-gateway"
+      # Every project's domains reach traefik, so one project can call another over https.
       - "en.test:172.30.0.2"
       - "shop.test:172.30.0.2"
       - "mailpit.test:172.30.0.2"

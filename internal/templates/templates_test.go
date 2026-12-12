@@ -281,7 +281,7 @@ func TestProjectComposeStructure(t *testing.T) {
 		t.Fatalf("%+v", web)
 	}
 	none := parse(t, must(t)(ProjectCompose(projectInput("none"))))["web"]
-	if len(none.ExtraHosts) != 4 {
+	if len(none.ExtraHosts) != 5 { // host-gateway + 4 domains
 		t.Fatalf("%+v", none)
 	}
 	for _, v := range none.Volumes {
@@ -808,12 +808,13 @@ func TestSharedComposeTLD(t *testing.T) {
 	golden(t, "services-tld-local", b)
 }
 
-func TestProjectComposeNoExtraHosts(t *testing.T) {
+// Native Docker Engine on Linux does not resolve host.docker.internal by itself, so Xdebug needs the mapping.
+func TestProjectComposeHostGateway(t *testing.T) {
 	in := projectInput("none")
 	in.ExtraHosts = nil
-	b, err := ProjectCompose(in)
-	if strings.Contains(string(must(t)(b, err)), "extra_hosts") {
-		t.Errorf("empty extra_hosts rendered (compose rejects it):\n%s", b)
+	web := parse(t, must(t)(ProjectCompose(in)))["web"]
+	if !slices.Equal(web.ExtraHosts, []string{"host.docker.internal:host-gateway"}) {
+		t.Errorf("extra_hosts = %v, want only host.docker.internal:host-gateway", web.ExtraHosts)
 	}
 }
 
