@@ -13,7 +13,7 @@ Runs steps in the web container at four moments in a project's life.
 | `post-start` | after `lodev start` / `restart`, once the web container is healthy |
 | `pre-stop` | before `lodev stop` / `restart` stops the project (a failure keeps it running) |
 | `post-db-import` | after `lodev db-import` into the project's own database |
-| `post-snapshot-restore` | after `lodev snapshot restore` |
+| `post-snapshot-restore` | after `lodev snapshot restore`, and after `lodev start` / `restart` loads the `seed` snapshot (before `post-start`) |
 
 ## Defining steps
 
@@ -46,7 +46,7 @@ hooks:
 
 `--no-hooks` skips them:
 
-- `start`: `post-start`
+- `start`: `post-start` (and `post-snapshot-restore` first when it loaded the `seed` snapshot)
 - `stop`: `pre-stop`
 - `restart`: both
 - `db-import`: `post-db-import`

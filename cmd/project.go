@@ -393,6 +393,7 @@ var (
 	lodevContainers      = docker.LodevContainers
 	containerImages      = docker.ContainerImages
 	dbExec               = docker.ExecSQL
+	dbEmpty              = docker.DBEmpty
 	serviceStates        = docker.ServiceStates
 	composeDownByName    = docker.ComposeDown
 	servicesUpFn         = servicesUp
@@ -435,8 +436,8 @@ func ensureServices(p *config.Project) error {
 }
 
 // startOpts picks the images start rebuilds without the layer cache, whether hooks run, and
-// whether the commands from the project's repo are approved without asking.
-type startOpts struct{ project, base, noHooks bool }
+// whether start drops the project's databases and loads the seed (resetDB).
+type startOpts struct{ project, base, noHooks, resetDB bool }
 
 func start(p *config.Project, rebuild startOpts) error {
 	if err := checkLodevVersion(p); err != nil {
@@ -475,6 +476,17 @@ func start(p *config.Project, rebuild startOpts) error {
 	if err := ensureProjectDB(p, g); err != nil {
 		return err
 	}
+	if g.AutoCreateDB || rebuild.resetDB {
+		if err := waitSeedDBs(p, g, rebuild.resetDB); err != nil {
+			return err
+		}
+	}
+	if rebuild.resetDB {
+		if err := resetDBs(p); err != nil {
+			return err
+		}
+	}
+	seeded := (g.AutoCreateDB || rebuild.resetDB) && seedEmptyDBs(p)
 	if p.Webserver != "none" {
 		if err := writeWebserverConf(p); err != nil {
 			return err
@@ -554,6 +566,11 @@ func start(p *config.Project, rebuild startOpts) error {
 	announceStarted(p)
 	if rebuild.noHooks {
 		return nil
+	}
+	if seeded {
+		if err := runHooks(p, "post-snapshot-restore"); err != nil {
+			return err
+		}
 	}
 	return runHooks(p, "post-start")
 }
@@ -858,13 +875,21 @@ func init() {
 	createCmd.Flags().BoolVar(&noAsk, "no-ask", false, "do not prompt; use flags and detected values")
 	createCmd.Flags().BoolVar(&createYes, "yes", false, "approve the commands the project's repo runs")
 
-	var rebuild, rebuildBase, startAll, startNoHooks bool
+	var rebuild, rebuildBase, startAll, startNoHooks, resetDB, startYes bool
 	startCmd := &cobra.Command{
 		Use:     "start [name]",
 		Aliases: []string{"up"},
 		Short:   "Start the project (current folder or [name]), or every project with --all (and the shared services if needed)",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
+			if resetDB && !startYes {
+				if !stdinTTY() {
+					return errors.New("--reset-db drops the project's databases: confirm it in a terminal, or pass --yes")
+				}
+				if !confirmTyped("Drop and recreate the project's databases (a pre-reset snapshot is taken first)? Type 'yes':", "yes") {
+					return errors.New("aborted")
+				}
+			}
 			if startAll {
 				if len(args) > 0 {
 					return errNameWithAll
@@ -878,7 +903,7 @@ func init() {
 				return err
 			}
 			// --rebuild-base cleans the project image too: it is built on the base.
-			opts := startOpts{project: rebuild || rebuildBase, base: rebuildBase, noHooks: startNoHooks}
+			opts := startOpts{project: rebuild || rebuildBase, base: rebuildBase, noHooks: startNoHooks, resetDB: resetDB}
 			return withLock(func() error { return startFn(p, opts) })
 		},
 	}
@@ -886,7 +911,10 @@ func init() {
 	startCmd.Flags().BoolVar(&rebuildBase, "rebuild-base", false, "also rebuild the shared PHP image(s) without the cache (fresh PHP packages; slow)")
 	startCmd.Flags().BoolVar(&startAll, "all", false, "start every project lodev knows")
 	startCmd.Flags().BoolVar(&startNoHooks, "no-hooks", false, "do not run the post-start hooks")
+	startCmd.Flags().BoolVar(&resetDB, "reset-db", false, "snapshot the project's databases to pre-reset-<time>, drop them and load the seed snapshot")
+	startCmd.Flags().BoolVar(&startYes, "yes", false, "do not ask before --reset-db drops the databases")
 	startCmd.MarkFlagsMutuallyExclusive("all", "rebuild")
+	startCmd.MarkFlagsMutuallyExclusive("all", "reset-db")
 	startCmd.MarkFlagsMutuallyExclusive("all", "rebuild-base")
 
 	var stopNoHooks bool

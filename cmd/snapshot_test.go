@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"lodev/internal/config"
+	"lodev/internal/ui"
 )
 
 func TestSnapshotTargets(t *testing.T) {
@@ -288,5 +289,140 @@ func TestSnapshotForceRenameFails(t *testing.T) {
 	}
 	if _, err := os.Stat(snapshotDir("shop", ".before.old")); !os.IsNotExist(err) {
 		t.Errorf(".before.old left: %v", err)
+	}
+}
+
+// seedStart is a startable shop on mysql and mongodb with a seed snapshot of both; empty says which
+// databases have no tables. It returns the dumps restored, the SQL run and the hooks run.
+func seedStart(t *testing.T, empty map[string]bool) (p *config.Project, restored, sql *[]string, hooks *[][]string) {
+	t.Helper()
+	p, _ = startStubs(t, "services:\n  web:\n    networks: {lodev: {}, default: {}}\n")
+	p.Services = []string{"mysql", "mongodb"}
+	p.Hooks = map[string][]config.HookStep{"post-snapshot-restore": {{Run: "seeded"}}, "post-start": {{Run: "started"}}}
+	writeSnapshot(t, "seed", time.Now(), "mysql", "mongodb")
+	hooks = stubHookExec(t, true, nil)
+	stubDBStream(t, "")
+	var got, ran []string
+	dockerStream = func(args []string, r io.Reader, _ io.Writer) error {
+		if r != nil {
+			b, _ := io.ReadAll(r)
+			got = append(got, string(b))
+		}
+		return nil
+	}
+	dbExec = func(_, s string) error { ran = append(ran, s); return nil }
+	old := dbEmpty
+	t.Cleanup(func() { dbEmpty = old })
+	dbEmpty = func(service, _ string) (bool, error) { return empty[service], nil }
+	return p, &got, &ran, hooks
+}
+
+// Only a database with no tables gets the seed: one with data is never dropped.
+func TestStartSeedsEmptyDatabases(t *testing.T) {
+	p, restored, sql, hooks := seedStart(t, map[string]bool{"mysql": true})
+	if err := start(p, startOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(*restored, []string{"dump of mysql"}) {
+		t.Errorf("restored %q", *restored)
+	}
+	if all := strings.Join(*sql, "\n"); !strings.Contains(all, "DROP DATABASE IF EXISTS `shop`") {
+		t.Errorf("sql %s", all)
+	}
+	var steps []string
+	for _, h := range *hooks {
+		steps = append(steps, h[len(h)-1])
+	}
+	if !slices.Equal(steps, []string{"seeded", "started"}) {
+		t.Errorf("hooks %q", steps)
+	}
+}
+
+// With auto_create_db off the user manages the databases: start seeds nothing.
+func TestStartSeedsNothingWithoutAutoCreateDB(t *testing.T) {
+	p, restored, _, hooks := seedStart(t, map[string]bool{"mysql": true, "mongodb": true})
+	writeGlobalFile(t, "auto_create_db: false\n")
+	if err := start(p, startOpts{}); err != nil || len(*restored) != 0 || len(*hooks) != 1 {
+		t.Errorf("restored %q, hooks %q, %v", *restored, *hooks, err)
+	}
+}
+
+// A damaged seed warns and the site still starts; the empty database gets the seed on the next start.
+func TestStartDamagedSeedWarns(t *testing.T) {
+	p, restored, sql, _ := seedStart(t, map[string]bool{"mysql": true})
+	f := filepath.Join(snapshotDir("shop", "seed"), "mysql.sql.gz")
+	b, _ := os.ReadFile(f)
+	os.WriteFile(f, b[:len(b)-8], 0o644)
+	_, stderr, restore := ui.Capture(false)
+	defer restore()
+	if err := start(p, startOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, stderr.String(), "seed: snapshot seed: mysql.sql.gz is damaged (unexpected EOF); nothing was changed; run lodev snapshot restore seed to try again")
+	if len(*restored) != 0 || strings.Contains(strings.Join(*sql, "\n"), "DROP") {
+		t.Errorf("restored %q, sql %q", *restored, *sql)
+	}
+}
+
+// --reset-db keeps the old data in a pre-reset snapshot before the first drop, then seeds the
+// emptied databases.
+func TestStartResetDB(t *testing.T) {
+	p, restored, events, hooks := seedStart(t, map[string]bool{"mysql": true, "mongodb": true})
+	writeGlobalFile(t, "auto_create_db: false\n") // an explicit reset still runs
+	dockerStream = func(args []string, r io.Reader, w io.Writer) error {
+		if w != nil {
+			*events = append(*events, "dump "+args[len(args)-1])
+		}
+		if r != nil {
+			b, _ := io.ReadAll(r)
+			*restored = append(*restored, string(b))
+		}
+		return nil
+	}
+	var waited []string
+	waitHealthyFn = func(c string, _ time.Duration, _ string) error { waited = append(waited, c); return nil }
+	if err := start(p, startOpts{resetDB: true}); err != nil {
+		t.Fatal(err)
+	}
+	// auto_create_db off: nothing else waited for the databases before the dump.
+	if !slices.Contains(waited, "lodev-mysql") || !slices.Contains(waited, "lodev-mongodb") {
+		t.Errorf("waited %q", waited)
+	}
+	all := strings.Join(*events, "\n")
+	if i, j := strings.Index(all, "dump shop"), strings.Index(all, "DROP DATABASE IF EXISTS `shop`"); i < 0 || j < i || !strings.Contains(all, "CREATE DATABASE IF NOT EXISTS `shop`") {
+		t.Errorf("events:\n%s", all)
+	}
+	snaps, _ := snapshotsOf("shop")
+	if !slices.ContainsFunc(snaps, func(s snapshotEntry) bool { return strings.HasPrefix(s.name, "pre-reset-") }) {
+		t.Errorf("no pre-reset snapshot: %v", snaps)
+	}
+	if !slices.Equal(*restored, []string{"dump of mysql", "dump of mongodb"}) || len(*hooks) != 2 {
+		t.Errorf("restored %q, hooks %q", *restored, *hooks)
+	}
+}
+
+// Without a seed snapshot a reset leaves the databases empty, and says so.
+func TestStartResetDBWithoutSeed(t *testing.T) {
+	p, restored, _, _ := seedStart(t, map[string]bool{"mysql": true, "mongodb": true})
+	os.RemoveAll(snapshotDir("shop", "seed"))
+	out, _, restore := ui.Capture(false)
+	defer restore()
+	if err := start(p, startOpts{resetDB: true, noHooks: true}); err != nil || len(*restored) != 0 {
+		t.Fatalf("restored %q %v", *restored, err)
+	}
+	mustContain(t, out.String(), "no seed snapshot: the databases of shop are empty (lodev snapshot create seed makes one)")
+}
+
+func TestStartResetDBFlags(t *testing.T) {
+	stubStart(t)
+	for args, want := range map[string]string{
+		"start --reset-db":       "--reset-db drops the project's databases: confirm it in a terminal, or pass --yes",
+		"start --reset-db --all": "if any flags in the group [all reset-db] are set none of the others can be; [all reset-db] were all set",
+	} {
+		t.Run(args, func(t *testing.T) {
+			if err := runRoot(t, strings.Fields(args)...); err == nil || err.Error() != want {
+				t.Errorf("%v", err)
+			}
+		})
 	}
 }

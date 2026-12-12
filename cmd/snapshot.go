@@ -17,6 +17,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"lodev/internal/config"
+	"lodev/internal/docker"
 	"lodev/internal/ui"
 )
 
@@ -140,6 +141,12 @@ func snapshotCreate(c *cobra.Command, args []string) error {
 	if len(args) > 0 {
 		name = args[0]
 	}
+	force, _ := c.Flags().GetBool("force")
+	return createSnapshot(p, name, force)
+}
+
+// createSnapshot dumps p's databases into snapshot name; force replaces one of the same name.
+func createSnapshot(p *config.Project, name string, force bool) error {
 	if !snapshotNameRe.MatchString(name) {
 		return fmt.Errorf("snapshot name %q: use A-Z a-z 0-9 . _ -", name)
 	}
@@ -155,7 +162,7 @@ func snapshotCreate(c *cobra.Command, args []string) error {
 	dir := snapshotDir(p.Name, name)
 	_, statErr := os.Stat(dir)
 	if statErr == nil {
-		if force, _ := c.Flags().GetBool("force"); !force {
+		if !force {
 			return fmt.Errorf("snapshot %s exists (--force replaces it)", name)
 		}
 	}
@@ -212,10 +219,121 @@ func swapSnapshot(project, name, tmp string, replace bool) error {
 	return os.RemoveAll(old)
 }
 
+// restoreSnapshot loads services' dumps from snapshot name over p's databases. Every file is
+// checked before the first drop, so a damaged snapshot changes nothing.
+func restoreSnapshot(p *config.Project, name string, services []string) error {
+	for _, svc := range services {
+		if err := checkSnapshotFile(filepath.Join(snapshotDir(p.Name, name), snapshotFile(svc))); err != nil {
+			return fmt.Errorf("snapshot %s: %s is damaged (%w); nothing was changed", name, snapshotFile(svc), err)
+		}
+	}
+	for _, svc := range services {
+		t := dbTarget{svc, p.DBName()}
+		f, err := os.Open(filepath.Join(snapshotDir(p.Name, name), snapshotFile(svc)))
+		if err != nil {
+			return err
+		}
+		err = dropDB(t) // a restore gives back the snapshot's database, not a merge with it
+		if err == nil {
+			err = restoreFrom(t, f, nil)
+		}
+		f.Close()
+		if err != nil {
+			return fmt.Errorf("restore %s: %s: %w", name, svc, err)
+		}
+	}
+	return nil
+}
+
+// resetDBs keeps p's databases in a pre-reset snapshot, then drops them and creates the SQL one
+// empty again, ready for the seed.
+func resetDBs(p *config.Project) error {
+	if err := createSnapshot(p, "pre-reset-"+time.Now().Format("20060102-150405"), false); err != nil {
+		return err
+	}
+	for _, t := range snapshotTargets(p) {
+		if err := dropDB(t); err != nil {
+			return err
+		}
+		if t.service != "mongodb" {
+			if err := dbExec(t.service, fmt.Sprintf("CREATE DATABASE IF NOT EXISTS `%s`", t.db)); err != nil {
+				return err
+			}
+		}
+	}
+	if _, ok := seedOf(p.Name); !ok {
+		ui.Info("no seed snapshot: the databases of %s are empty (lodev snapshot create %s makes one)", p.Name, seedSnapshot)
+	}
+	return nil
+}
+
+// seedSnapshot is the snapshot start loads into a project database that has no tables.
+const seedSnapshot = "seed"
+
+// seedOf is project's seed snapshot, if it has one.
+func seedOf(project string) (snapshotEntry, bool) {
+	snaps, _ := snapshotsOf(project)
+	i := slices.IndexFunc(snaps, func(s snapshotEntry) bool { return s.name == seedSnapshot })
+	if i < 0 {
+		return snapshotEntry{}, false
+	}
+	return snaps[i], true
+}
+
+// waitSeedDBs waits for the databases a reset or the seed will touch. With auto_create_db on,
+// ensureProjectDB has already waited for the SQL one.
+func waitSeedDBs(p *config.Project, g *config.Global, reset bool) error {
+	if _, ok := seedOf(p.Name); !ok && !reset {
+		return nil
+	}
+	for _, t := range snapshotTargets(p) {
+		if t.service != "mongodb" && g.AutoCreateDB {
+			continue
+		}
+		if err := waitDB(t.service, g); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// seedEmptyDBs restores the seed snapshot into each of p's databases that is empty, and reports
+// whether it restored any. A failure only warns: the site still starts, and an empty database
+// gets the seed again on the next start.
+func seedEmptyDBs(p *config.Project) bool {
+	seed, ok := seedOf(p.Name)
+	if !ok {
+		return false
+	}
+	var empty []string
+	for _, t := range snapshotTargets(p) {
+		if !slices.Contains(seed.meta.Services, t.service) {
+			continue
+		}
+		ok, err := dbEmpty(t.service, t.db)
+		if err != nil {
+			ui.Warn("seed: %v", err)
+			continue
+		}
+		if ok {
+			empty = append(empty, t.service)
+		}
+	}
+	if len(empty) == 0 {
+		return false
+	}
+	if err := restoreSnapshot(p, seedSnapshot, empty); err != nil {
+		ui.Warn("seed: %v; run lodev snapshot restore %s to try again", err, seedSnapshot)
+		return false
+	}
+	ui.Success("Seeded %s (%s) from snapshot %s", p.DBName(), strings.Join(empty, ", "), seedSnapshot)
+	return true
+}
+
 // dropDB removes t's database, so tables or collections created after the snapshot go too.
 func dropDB(t dbTarget) error {
 	if t.service == "mongodb" {
-		_, err := dockerOutput(dbExecArgs(t, "mongosh", mongoURI[len("--uri="):], "--quiet", "--eval",
+		_, err := dockerOutput(dbExecArgs(t, "mongosh", docker.MongoURI, "--quiet", "--eval",
 			fmt.Sprintf("db.getSiblingDB('%s').dropDatabase()", t.db))...)
 		return err
 	}
@@ -299,25 +417,8 @@ func newSnapshotCmd() *cobra.Command {
 			if yes, _ := c.Flags().GetBool("yes"); !yes && !confirmTyped(fmt.Sprintf("Restore %s over %s? Type 'yes':", s.name, strings.Join(over, ", ")), "yes") {
 				return errors.New("aborted")
 			}
-			for _, svc := range s.meta.Services {
-				if err := checkSnapshotFile(filepath.Join(snapshotDir(p.Name, s.name), snapshotFile(svc))); err != nil {
-					return fmt.Errorf("snapshot %s: %s is damaged (%w); nothing was changed", s.name, snapshotFile(svc), err)
-				}
-			}
-			for _, svc := range s.meta.Services {
-				t := dbTarget{svc, p.DBName()}
-				f, err := os.Open(filepath.Join(snapshotDir(p.Name, s.name), snapshotFile(svc)))
-				if err != nil {
-					return err
-				}
-				err = dropDB(t) // a restore gives back the snapshot's database, not a merge with it
-				if err == nil {
-					err = restoreFrom(t, f, nil)
-				}
-				f.Close()
-				if err != nil {
-					return fmt.Errorf("restore %s: %s: %w", s.name, svc, err)
-				}
+			if err := restoreSnapshot(p, s.name, s.meta.Services); err != nil {
+				return err
 			}
 			ui.Success("Restored %s into %s", s.name, strings.Join(over, ", "))
 			if noHooks, _ := c.Flags().GetBool("no-hooks"); noHooks {

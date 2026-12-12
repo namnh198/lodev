@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"lodev/internal/config"
+	"lodev/internal/docker"
 )
 
 var dbServices = []string{"mysql", "mariadb", "mongodb"}
@@ -23,8 +24,7 @@ var dbServices = []string{"mysql", "mariadb", "mongodb"}
 // no leading - (mysqldump would read -A as an option), no $ (invalid in MongoDB).
 var dbNameRe = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]*$`)
 
-// mongoURI is the shared MongoDB's root login (MONGO_INITDB_ROOT_* in the services compose).
-const mongoURI = "--uri=mongodb://root:root@localhost:27017/?authSource=admin"
+const mongoURI = "--uri=" + docker.MongoURI
 
 type dbTarget struct{ service, db string }
 

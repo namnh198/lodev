@@ -69,6 +69,32 @@ func TestExecSQL(t *testing.T) {
 	}
 }
 
+// A database is empty when it has no tables (SQL) or no collections (MongoDB); a missing one counts 0 too.
+func TestDBEmpty(t *testing.T) {
+	for _, c := range []struct {
+		service, reply, argv string
+		empty                bool
+	}{
+		{"mysql", "0", "exec lodev-mysql mysql -uroot -proot -N -e SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='shop'", true},
+		{"mariadb", "12", "exec lodev-mariadb mariadb -uroot -proot -N -e SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='shop'", false},
+		{"mongodb", "0", "exec lodev-mongodb mongosh mongodb://root:root@localhost:27017/?authSource=admin --quiet --eval db.getSiblingDB('shop').getCollectionNames().length", true},
+		{"mongodb", "3", "exec lodev-mongodb mongosh mongodb://root:root@localhost:27017/?authSource=admin --quiet --eval db.getSiblingDB('shop').getCollectionNames().length", false},
+	} {
+		got := stubOutput(t, c.reply)
+		if empty, err := DBEmpty(c.service, "shop"); err != nil || empty != c.empty || *got != c.argv {
+			t.Errorf("%s %s: %v %v, argv %q", c.service, c.reply, empty, err, *got)
+		}
+	}
+	stubOutput(t, "Warning: something")
+	if _, err := DBEmpty("mysql", "shop"); err == nil {
+		t.Error("a reply that is not a count must be an error, not a guess")
+	}
+	output = func(...string) (string, error) { return "", errors.New("access denied") }
+	if _, err := DBEmpty("mysql", "shop"); err == nil || err.Error() != "access denied" {
+		t.Errorf("err %v", err)
+	}
+}
+
 // Down needs no compose file: an empty project directory and no .env keep the cwd's out of it.
 // A stack with neither containers nor networks left is skipped: compose would only warn.
 func TestComposeDown(t *testing.T) {

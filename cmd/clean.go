@@ -65,8 +65,8 @@ func goneProjects(g *config.Global, reg registry.Registry) ([]goneProject, error
 	return out, nil
 }
 
-// oldSnapshots are the snapshots of the projects whose folder exists, all but each one's newest,
-// as rows of folder and size.
+// oldSnapshots are the snapshots of the projects whose folder exists, all but each one's newest
+// and its seed (start loads that one), as rows of folder and size.
 func oldSnapshots(reg registry.Registry) ([][]string, error) {
 	var rows [][]string
 	for _, name := range reg.Names() {
@@ -78,6 +78,9 @@ func oldSnapshots(reg registry.Registry) ([][]string, error) {
 			return nil, err
 		}
 		for _, e := range snaps[min(1, len(snaps)):] {
+			if e.name == seedSnapshot {
+				continue
+			}
 			rows = append(rows, []string{snapshotDir(name, e.name), humanSize(e.size)})
 		}
 	}
@@ -212,7 +215,7 @@ func runClean(c *cobra.Command) error {
 		printTable(out, []string{"DATA"}, rows)
 	}
 	if len(oldSnaps) > 0 {
-		fmt.Fprintln(out, "Older snapshots (each project keeps its newest):")
+		fmt.Fprintln(out, "Older snapshots (each project keeps its newest and its seed):")
 		printTable(out, []string{"SNAPSHOT", "SIZE"}, oldSnaps)
 	}
 	if len(cands) > 0 {
