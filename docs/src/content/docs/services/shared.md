@@ -9,13 +9,18 @@ Change the shared services' settings, add services, and give them HTTPS routes.
 
 - The files are `~/.lodev/services/mysql/lodev.cnf` and `~/.lodev/services/mariadb/lodev.cnf`.
 - They are mounted as `/etc/mysql/conf.d/zz-lodev.cnf`.
-- `lodev service start` writes each one when it is missing. The defaults:
-  - `sql_mode` without `ONLY_FULL_GROUP_BY`
-  - `max_allowed_packet=500M`
-  - 8-hour timeouts
-  - `mysql_native_password` on MySQL 8.0
-- After that it leaves your edits alone.
-- To apply an edit: `docker restart lodev-mysql` (or `lodev-mariadb`).
+- Nothing is set in them: the server's defaults apply. They hold commented-out examples. Defaults worth knowing:
+  - MySQL 8.0: `sql_mode` includes `ONLY_FULL_GROUP_BY`, `max_allowed_packet` is 64M, `caching_sha2_password`, binary logs rotate at 1G and are kept 30 days.
+  - MariaDB 11.4: `sql_mode` without `ONLY_FULL_GROUP_BY`, `max_allowed_packet` is 16M.
+- The first line, `# lodev-generated: delete this line to manage this file yourself`, lets lodev rewrite the file on every `lodev service start`.
+- To change a setting:
+  1. Delete that first line, or lodev overwrites your edit.
+  2. Uncomment an example, or add your own under `[mysqld]`.
+  3. Run `docker restart lodev-mysql` (or `lodev-mariadb`).
+- A file an older lodev wrote, with its settings (`sql_mode` without `ONLY_FULL_GROUP_BY`, `max_allowed_packet=500M`, 8-hour timeouts, `mysql_native_password`, 10-day binlogs), is replaced on the next `lodev service start`.
+  - It is kept as `lodev.cnf.bak-<time>` next to it, and lodev prints a warning naming it.
+  - To keep those settings, copy them into the new file and delete its first line.
+  - The database keeps the old settings until its container restarts.
 
 ## Elasticsearch for older apps
 
