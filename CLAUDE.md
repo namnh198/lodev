@@ -37,7 +37,7 @@ fails that build, so it is not deployed; setup is in `docs/src/content/docs/cont
 1. `docker ps` first; pick a scratch project name no container uses.
 2. Back up `~/.lodev/projects.json`, `~/.lodev/config.yaml`, `/etc/hosts` to the scratchpad.
 3. Build the branch binary into the scratchpad and run it from a scratch project folder.
-4. Clean up: `lodev remove --yes --volumes`, delete the scratch data folder, restore the
+4. Clean up: `lodev remove --yes`, delete the scratch data folder, restore the
    backups, run `~/.local/bin/lodev service start` (the installed lodev), then `cmp` each backup.
 
 Done means every backup compares equal and the user's real sites answer as before.
