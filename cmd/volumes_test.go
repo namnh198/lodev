@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -202,7 +203,7 @@ func TestEnsureVolumesListsUnused(t *testing.T) {
 	if _, err := ensureVolumes(p, g, "img"); err != nil {
 		t.Fatal(err)
 	}
-	mustContain(t, out.String(), "unused volumes: lodev-shop-old (lodev remove --volumes, or docker volume rm …)")
+	mustContain(t, out.String(), "unused volumes: lodev-shop-old (docker volume rm …)")
 }
 
 func TestEnsureVolumesNoneListsUnused(t *testing.T) {
@@ -239,26 +240,69 @@ func labelled(s string) (string, error) {
 	return "", nil
 }
 
-func TestDeleteKeepsVolumes(t *testing.T) {
+// shopData makes the project data remove deals with: its home folder and a snapshot.
+func shopData(t *testing.T) (home, snaps string) {
+	t.Helper()
+	g, err := config.LoadGlobal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	home = filepath.Join(g.DataPath(), "web", "shop-web")
+	snaps = filepath.Join(config.Home(), "snapshots", "shop")
+	writeFile(t, filepath.Join(home, ".bash_history"), "ls\n")
+	writeFile(t, filepath.Join(snaps, "s1", "meta.json"), "{}")
+	return home, snaps
+}
+
+// remove deletes the project's data (home folder, snapshots, volumes) once confirmed.
+func TestDeleteRemovesData(t *testing.T) {
 	calls := deleteFixture(t, labelled)
+	home, snaps := shopData(t)
 	p, _ := newProjectConfig(t.TempDir(), "shop", "php", "8.3", "", "")
-	out, _, restore := ui.Capture(false)
-	defer restore()
 	if err := deleteProject(p, false, false, true); err != nil {
 		t.Fatal(err)
 	}
-	mustContain(t, out.String(), "kept volumes: lodev-shop-var, lodev-shop-pub-media (lodev remove --volumes deletes them)")
-	if strings.Contains(strings.Join(*calls, "\n"), "volume rm") {
-		t.Errorf("volumes removed without --volumes: %v", *calls)
+	for _, d := range []string{home, snaps} {
+		if _, err := os.Stat(d); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s kept: %v", d, err)
+		}
 	}
+	mustContain(t, strings.Join(*calls, "\n"), "volume ls -q -f label=lodev.project=shop", "volume rm lodev-shop-var", "volume rm lodev-shop-pub-media")
 }
 
-func TestDeleteDropsVolumesAfterConfirm(t *testing.T) {
+// --keep-data keeps all of it without asking.
+func TestDeleteKeepData(t *testing.T) {
 	calls := deleteFixture(t, labelled)
+	home, snaps := shopData(t)
 	p, _ := newProjectConfig(t.TempDir(), "shop", "php", "8.3", "", "")
-	if err := deleteProject(p, false, true, true); err != nil {
+	out, _, restore := ui.Capture(false)
+	defer restore()
+	if err := deleteProject(p, false, true, false); err != nil {
 		t.Fatal(err)
 	}
-	got := strings.Join(*calls, "\n")
-	mustContain(t, got, "volume ls -q -f label=lodev.project=shop", "volume rm lodev-shop-var", "volume rm lodev-shop-pub-media")
+	for _, d := range []string{home, snaps} {
+		if _, err := os.Stat(d); err != nil {
+			t.Errorf("%s deleted: %v", d, err)
+		}
+	}
+	if strings.Contains(strings.Join(*calls, "\n"), "volume rm") {
+		t.Errorf("volumes removed: %v", *calls)
+	}
+	mustContain(t, out.String(), "Kept "+home+", "+snaps+", volumes lodev-shop-var, lodev-shop-pub-media (lodev clean deletes them)")
+}
+
+// Without an answer (no terminal, no --yes) nothing is deleted.
+func TestDeleteUnconfirmedKeepsData(t *testing.T) {
+	calls := deleteFixture(t, labelled)
+	home, _ := shopData(t)
+	p, _ := newProjectConfig(t.TempDir(), "shop", "php", "8.3", "", "")
+	out, _, restore := ui.Capture(false)
+	defer restore()
+	if err := deleteProject(p, false, false, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(home); err != nil || strings.Contains(strings.Join(*calls, "\n"), "volume rm") {
+		t.Errorf("deleted without an answer: %v %v", err, *calls)
+	}
+	mustContain(t, out.String(), "(lodev clean deletes them)")
 }

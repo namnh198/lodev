@@ -726,7 +726,7 @@ func retire(name string) error {
 	return certs.SyncTraefik()
 }
 
-func deleteProject(p *config.Project, dropDB, dropVolumes, yes bool) error {
+func deleteProject(p *config.Project, dropDB, keepData, yes bool) error {
 	reg, err := registry.Load()
 	if err != nil {
 		return err
@@ -748,16 +748,7 @@ func deleteProject(p *config.Project, dropDB, dropVolumes, yes bool) error {
 	if err := reg.Save(); err != nil {
 		return err
 	}
-	if err := removeMounts(p, dropVolumes, yes); err != nil {
-		return err
-	}
-	if dropDB && p.DB() != "" && confirm(fmt.Sprintf("Drop database %s?", p.DBName()), yes) {
-		if err := dbExec(p.DB(), fmt.Sprintf("DROP DATABASE IF EXISTS `%s`", p.DBName())); err != nil {
-			return err
-		}
-		ui.Success("Dropped database %s", p.DBName())
-	}
-	return nil
+	return removeData(p, dropDB, keepData, yes)
 }
 
 var errNameWithAll = errors.New("cannot use a project name with --all")
@@ -1002,22 +993,24 @@ func init() {
 	restartCmd.Flags().BoolVar(&restartAll, "all", false, "restart every project lodev knows")
 	restartCmd.Flags().BoolVar(&restartNoHooks, "no-hooks", false, "do not run the pre-stop and post-start hooks")
 
-	var dropDB, dropVolumes, yes bool
+	var dropDB, keepData, dropVolumes, yes bool
 	removeCmd := &cobra.Command{
 		Use:     "remove [name]",
 		Aliases: []string{"down"},
-		Short:   "Remove the project container, hosts entries and certificate (current folder or [name])",
+		Short:   "Remove the project (current folder or [name]): its container, hosts entries, certificate and, once confirmed, its data",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			p, err := projectArg(args)
 			if err != nil {
 				return err
 			}
-			return withLock(func() error { return deleteProject(p, dropDB, dropVolumes, yes) })
+			return withLock(func() error { return deleteProject(p, dropDB, keepData, yes) })
 		},
 	}
 	removeCmd.Flags().BoolVar(&dropDB, "db", false, "also drop the project database")
-	removeCmd.Flags().BoolVar(&dropVolumes, "volumes", false, "also delete the project's performance_mode volumes (asks first)")
+	removeCmd.Flags().BoolVar(&keepData, "keep-data", false, "keep the project's data folders, snapshots and volumes, without asking")
+	removeCmd.Flags().BoolVar(&dropVolumes, "volumes", false, "")
+	_ = removeCmd.Flags().MarkDeprecated("volumes", "deleting the volumes is now the default; --keep-data keeps them")
 	removeCmd.Flags().BoolVar(&yes, "yes", false, "skip confirmation")
 
 	listCmd := &cobra.Command{

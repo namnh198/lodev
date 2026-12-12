@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -46,19 +47,93 @@ func prepareMounts(g *config.Global, p *config.Project, img string) (templates.M
 
 // removeMounts drops p's web mounts when the project is removed: the copies go, the home (caches
 // and histories) stays, and the volumes go only with dropVolumes, after asking.
-func removeMounts(p *config.Project, dropVolumes, yes bool) error {
-	if g, err := config.LoadGlobal(); err == nil {
-		h := projectHome(g, p)
-		if _, err := os.Stat(h); err == nil {
-			ui.Info("Kept %s (caches and histories)", h)
-		}
-		for _, snap := range []string{projectHomeAdditional(g, p), projectApacheSnapshot(g, p)} {
-			if err := os.RemoveAll(snap); err != nil {
-				return err
-			}
+// projectData is what lodev keeps for project name outside its folder: the home and snapshot
+// folders that exist, and its performance_mode volumes.
+func projectData(g *config.Global, name string) (dirs, vols []string, err error) {
+	for _, d := range []string{filepath.Join(g.DataPath(), "web", name+"-web"), filepath.Join(config.Home(), "snapshots", name)} {
+		if _, err := os.Stat(d); err == nil {
+			dirs = append(dirs, d)
 		}
 	}
-	return removeVolumes(p.Name, dropVolumes, yes)
+	vols, err = projectVolumes(name)
+	return dirs, vols, err
+}
+
+// dataList names dirs and vols for a prompt or a message.
+func dataList(dirs, vols []string) string {
+	items := slices.Clone(dirs)
+	if len(vols) > 0 {
+		items = append(items, "volumes "+strings.Join(vols, ", "))
+	}
+	return strings.Join(items, ", ")
+}
+
+func deleteData(dirs, vols []string) error {
+	for _, d := range dirs {
+		if err := os.RemoveAll(d); err != nil {
+			return err
+		}
+	}
+	for _, v := range vols {
+		if _, err := dockerOutput("volume", "rm", v); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// removeData deletes p's data (projectData) and, with dropDB, its database, after one question;
+// keepData keeps the data without asking. Kept data is what lodev clean later deletes.
+func removeData(p *config.Project, dropDB, keepData, yes bool) error {
+	g, err := config.LoadGlobal()
+	if err != nil {
+		return err
+	}
+	// Copies start retakes, never data.
+	for _, snap := range []string{projectHomeAdditional(g, p), projectApacheSnapshot(g, p)} {
+		if err := os.RemoveAll(snap); err != nil {
+			return err
+		}
+	}
+	dirs, vols, err := projectData(g, p.Name)
+	if err != nil {
+		return err
+	}
+	data := dataList(dirs, vols)
+	kept := func() {
+		if data != "" {
+			ui.Info("Kept %s (lodev clean deletes them)", data)
+		}
+	}
+	if keepData {
+		kept()
+		data, dirs, vols = "", nil, nil
+	}
+	dropDB = dropDB && p.DB() != ""
+	ask := data
+	if dropDB {
+		ask = strings.TrimPrefix(ask+", database "+p.DBName(), ", ")
+	}
+	if ask == "" {
+		return nil
+	}
+	if !confirm("Delete "+ask+"?", yes) {
+		kept()
+		return nil
+	}
+	if err := deleteData(dirs, vols); err != nil {
+		return err
+	}
+	if data != "" {
+		ui.Success("Deleted %s", data)
+	}
+	if dropDB {
+		if err := dbExec(p.DB(), fmt.Sprintf("DROP DATABASE IF EXISTS `%s`", p.DBName())); err != nil {
+			return err
+		}
+		ui.Success("Dropped database %s", p.DBName())
+	}
+	return nil
 }
 
 // projectHome is p's data folder, mounted at /var/lib/lodev/home: the container's caches and

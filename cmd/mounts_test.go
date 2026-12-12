@@ -134,7 +134,8 @@ func TestPrepareMountsSnapshotsApacheConfig(t *testing.T) {
 	}
 }
 
-func TestRemoveMountsKeepsHome(t *testing.T) {
+// --keep-data keeps the home; the copies start retakes go either way.
+func TestRemoveDataKeepsHome(t *testing.T) {
 	_, p := mountsFixture(t)
 	out, _, restore := ui.Capture(false)
 	defer restore()
@@ -143,10 +144,10 @@ func TestRemoveMountsKeepsHome(t *testing.T) {
 	writeFile(t, filepath.Join(home, "homeadditional", ".gitconfig"), "x")
 	writeFile(t, filepath.Join(home, "apache", "webserver.conf"), "x")
 
-	if err := removeMounts(p, false, true); err != nil {
+	if err := removeData(p, false, true, true); err != nil {
 		t.Fatal(err)
 	}
-	mustContain(t, out.String(), "Kept "+home+" (caches and histories)")
+	mustContain(t, out.String(), "Kept "+home+" (lodev clean deletes them)")
 	if _, err := os.Stat(filepath.Join(home, ".bash_history")); err != nil {
 		t.Errorf("home removed: %v", err)
 	}

@@ -91,31 +91,8 @@ func ensureVolumes(p *config.Project, g *config.Global, img string) ([]templates
 		}
 	}
 	if len(unused) > 0 {
-		ui.Info("unused volumes: %s (lodev remove --volumes, or docker volume rm …)", strings.Join(unused, ", "))
+		ui.Info("unused volumes: %s (docker volume rm …)", strings.Join(unused, ", "))
 	}
 	return vols, nil
 }
 
-// removeVolumes keeps the project's labelled volumes and says how to drop them, or, with drop, deletes them after asking.
-func removeVolumes(name string, drop, yes bool) error {
-	vols, err := projectVolumes(name)
-	if err != nil || len(vols) == 0 {
-		return err
-	}
-	list := strings.Join(vols, ", ")
-	if !drop {
-		ui.Info("kept volumes: %s (lodev remove --volumes deletes them)", list)
-		return nil
-	}
-	if !confirm(fmt.Sprintf("Delete volumes %s?", list), yes) {
-		ui.Info("kept volumes: %s", list)
-		return nil
-	}
-	for _, v := range vols {
-		if _, err := dockerOutput("volume", "rm", v); err != nil {
-			return err
-		}
-	}
-	ui.Success("Deleted volumes %s", list)
-	return nil
-}
