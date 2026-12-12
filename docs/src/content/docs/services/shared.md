@@ -26,6 +26,7 @@ Change the shared services' settings, add services, and give them HTTPS routes.
 - They run side by side: projects on OpenSearch are unaffected.
 - `lodev create` picks `elasticsearch` for a Magento project when the global config has `opensearch` off and `elasticsearch` on.
 - Settings: `versions.elasticsearch` (a full version, Docker Hub has no `7` tag), `memory.elasticsearch`, `mount_paths.elasticsearch`.
+- Keep it on 7.x: Elasticsearch 8 rejects typed mappings too. `lodev service enable`, and `lodev start` when it starts the service for a project, warn when `versions.elasticsearch` is 8 or newer, or `versions.opensearch` is 2 or newer.
 
 ## Extra compose files
 
