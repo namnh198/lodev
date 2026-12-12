@@ -95,4 +95,3 @@ func ensureVolumes(p *config.Project, g *config.Global, img string) ([]templates
 	}
 	return vols, nil
 }
-

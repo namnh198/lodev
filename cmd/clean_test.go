@@ -2,6 +2,9 @@ package cmd
 
 import (
 	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -119,5 +122,90 @@ func TestCleanCommand(t *testing.T) {
 	out, _, err = runConfig(t, newCleanCmd, "--yes")
 	if err != nil || !slices.Contains(*calls, "rmi lodev/webserver:v0.0.1") {
 		t.Errorf("failing rmi stopped the rest: %q %v", *calls, err)
+	}
+}
+
+// cleanFixture registers shop (its folder exists) and gone (its folder does not), with data folders
+// for both, and stubs Docker: calls records what clean runs, hostsCalls the projects /etc/hosts drops.
+func cleanFixture(t *testing.T) (calls, hostsCalls *[]string, g *config.Global) {
+	t.Helper()
+	calls = stubClean(t, "")
+	reply := dockerOutput
+	dockerOutput = func(a ...string) (string, error) {
+		s := strings.Join(a, " ")
+		switch {
+		case s == "volume ls -q -f label=lodev.project=gone":
+			return "lodev-gone-var", nil
+		case strings.HasPrefix(s, "volume ls -f label=lodev.project --format"):
+			return "lodev-old-var\told\nlodev-shop-var\tshop\nlodev-gone-var\tgone", nil
+		case strings.HasPrefix(s, "volume "):
+			*calls = append(*calls, s)
+			return "", nil
+		}
+		return reply(a...)
+	}
+	hostsCalls = &[]string{}
+	old := applyHosts
+	t.Cleanup(func() { applyHosts = old })
+	applyHosts = func(name string, d []string) error { *hostsCalls = append(*hostsCalls, name); return nil }
+	if err := (registry.Registry{"shop": {Path: t.TempDir()}, "gone": {Path: filepath.Join(t.TempDir(), "gone")}}).Save(); err != nil {
+		t.Fatal(err)
+	}
+	g, err := config.LoadGlobal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"shop", "gone"} {
+		writeFile(t, filepath.Join(g.DataPath(), "web", name+"-web", ".bash_history"), "ls\n")
+		writeFile(t, filepath.Join(config.Home(), "snapshots", name, "s1", "meta.json"), `{"created":"2026-12-01T00:00:00Z"}`)
+	}
+	return calls, hostsCalls, g
+}
+
+// A registered project whose folder is gone is removed with everything lodev keeps for it, except
+// its database, which clean only names.
+func TestCleanGoneProject(t *testing.T) {
+	calls, hostsCalls, g := cleanFixture(t)
+	goneData := []string{filepath.Join(g.DataPath(), "web", "gone-web"), filepath.Join(config.Home(), "snapshots", "gone")}
+
+	out, _, err := runConfig(t, newCleanCmd, "--dry-run")
+	if err != nil || !strings.Contains(out, "gone") || len(*hostsCalls) != 0 || slices.ContainsFunc(*calls, func(s string) bool { return strings.Contains(s, "gone") }) {
+		t.Fatalf("--dry-run: %q %q %v", out, *calls, err)
+	}
+
+	out, _, err = runConfig(t, newCleanCmd, "--yes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg, _ := registry.Load()
+	if _, ok := reg["gone"]; ok || reg["shop"].Path == "" {
+		t.Errorf("registry %v", reg)
+	}
+	for _, d := range goneData {
+		if _, err := os.Stat(d); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s kept: %v", d, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(g.DataPath(), "web", "shop-web")); err != nil {
+		t.Errorf("shop's home deleted: %v", err)
+	}
+	got := strings.Join(*calls, "\n")
+	for _, want := range []string{"-p lodev-gone down", "rmi lodev/gone-web", "volume rm lodev-gone-var"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in %s", want, got)
+		}
+	}
+	if !slices.Equal(*hostsCalls, []string{"gone"}) {
+		t.Errorf("hosts %v", *hostsCalls)
+	}
+	if !strings.Contains(out, "database gone, if it had one, is kept") {
+		t.Errorf("no database note: %q", out)
+	}
+}
+
+// A folder on a disk that is not mounted is unreachable, not gone.
+func TestUnmounted(t *testing.T) {
+	if !unmounted("/Volumes/lodev-no-such-disk/shop") || unmounted(t.TempDir()) || unmounted("/Volumes") {
+		t.Error("unmounted")
 	}
 }

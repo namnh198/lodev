@@ -1,7 +1,11 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
+	"io"
+	"io/fs"
+	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -13,6 +17,65 @@ import (
 )
 
 type imageInfo struct{ Ref, ID, Size string }
+
+// goneProject is a registered project whose folder no longer exists, with the data lodev keeps for it.
+type goneProject struct {
+	name, path string
+	dirs, vols []string
+}
+
+// unmounted reports whether path is on a /Volumes/<disk> that is not mounted: unreachable, not gone.
+func unmounted(path string) bool {
+	rest, ok := strings.CutPrefix(path, "/Volumes/")
+	if !ok {
+		return false
+	}
+	disk, _, _ := strings.Cut(rest, "/")
+	_, err := os.Stat("/Volumes/" + disk)
+	return err != nil
+}
+
+// goneProjects are the registered projects whose folder does not exist.
+func goneProjects(g *config.Global, reg registry.Registry) ([]goneProject, error) {
+	var out []goneProject
+	for _, name := range reg.Names() {
+		path := reg[name].Path
+		if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if unmounted(path) {
+			ui.Info("%s: %s is on a disk that is not mounted; skipped", name, path)
+			continue
+		}
+		dirs, vols, err := projectData(g, name)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, goneProject{name, path, dirs, vols})
+	}
+	return out, nil
+}
+
+// removeGone tears gp down as lodev remove would, from its name alone (its config is gone with
+// its folder). Its database stays: without the config lodev cannot tell which one it was.
+func removeGone(reg registry.Registry, gp goneProject, out io.Writer) error {
+	p := &config.Project{Name: gp.name}
+	if err := composeDownByName(p.ComposeProject()); err != nil {
+		return err
+	}
+	if err := retire(gp.name); err != nil {
+		return err
+	}
+	if err := deleteData(gp.dirs, gp.vols); err != nil {
+		return err
+	}
+	delete(reg, gp.name)
+	if err := reg.Save(); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "Removed %s; database %s, if it had one, is kept (DROP DATABASE `%[2]s` in mysql or mariadb)\n", gp.name, p.DBName())
+	return nil
+}
 
 // withTag gives a bare image name docker's implied :latest, so refs compare as docker images lists them.
 func withTag(ref string) string {
@@ -97,7 +160,19 @@ func newCleanCmd() *cobra.Command {
 				used[u] = true
 			}
 			cands := cleanCandidates(imgs, used, cleanKeep(g, reg))
+			gone, err := goneProjects(g, reg)
+			if err != nil {
+				return err
+			}
 			out := c.OutOrStdout()
+			if len(gone) > 0 {
+				rows := make([][]string, len(gone))
+				for i, gp := range gone {
+					rows[i] = []string{gp.name, gp.path, strings.TrimPrefix(dataList(gp.dirs, gp.vols)+", image "+config.ProjectImage(gp.name), ", ")}
+				}
+				fmt.Fprintln(out, "Projects whose folder is gone (container, hosts entries, certificate and route go too):")
+				printTable(out, []string{"PROJECT", "PATH", "DATA"}, rows)
+			}
 			if len(cands) > 0 {
 				rows := make([][]string, len(cands))
 				for i, img := range cands {
@@ -115,12 +190,17 @@ func newCleanCmd() *cobra.Command {
 				}
 				fmt.Fprintf(out, "Build cache older than 7 days (of %s reclaimable): Docker's build cache, shared by every project on this machine\n", cache)
 			}
-			if len(cands) == 0 && keepCache {
+			if len(cands) == 0 && len(gone) == 0 && keepCache {
 				fmt.Fprintln(out, "Nothing to clean.")
 				return nil
 			}
 			if dry || !confirm("Delete these?", yes) {
 				return nil
+			}
+			for _, gp := range gone {
+				if err := removeGone(reg, gp, out); err != nil {
+					return err
+				}
 			}
 			removed := 0
 			for _, img := range cands {
