@@ -345,7 +345,7 @@ func dumpFile(t dbTarget, path string) error {
 	if err != nil {
 		return err
 	}
-	if err := dumpTo(t, f, true, nil); err != nil {
+	if err := dumpTo(t, f, "gz", nil); err != nil {
 		f.Close()
 		return err
 	}

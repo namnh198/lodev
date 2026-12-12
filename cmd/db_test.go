@@ -87,16 +87,17 @@ func TestDBCommands(t *testing.T) {
 func TestDBDefaultFile(t *testing.T) {
 	at := time.Date(2026, 11, 7, 14, 5, 9, 0, time.UTC)
 	for _, c := range []struct {
-		tg   dbTarget
-		gz   bool
-		want string
+		tg     dbTarget
+		format string
+		want   string
 	}{
-		{dbTarget{"mysql", "shop"}, false, "shop-20261107-140509.sql"},
-		{dbTarget{"mariadb", "shop"}, true, "shop-20261107-140509.sql.gz"},
-		{dbTarget{"mongodb", "shop"}, true, "shop-20261107-140509.archive.gz"},
+		{dbTarget{"mysql", "shop"}, "", "shop-20261107-140509.sql"},
+		{dbTarget{"mariadb", "shop"}, "gz", "shop-20261107-140509.sql.gz"},
+		{dbTarget{"mongodb", "shop"}, "gz", "shop-20261107-140509.archive.gz"},
+		{dbTarget{"mysql", "shop"}, "zst", "shop-20261107-140509.sql.zst"},
 	} {
-		if got := dbDefaultFile(c.tg, c.gz, at); got != c.want {
-			t.Errorf("%+v gz=%v: %s", c.tg, c.gz, got)
+		if got := dbDefaultFile(c.tg, c.format, at); got != c.want {
+			t.Errorf("%+v %q: %s", c.tg, c.format, got)
 		}
 	}
 }
@@ -123,6 +124,23 @@ func TestDBExportImportGzipRoundTrip(t *testing.T) {
 	}
 	if stdin.String() != "-- dump\nCREATE TABLE t (id int);\n" {
 		t.Errorf("import stdin: %q", stdin.String())
+	}
+}
+
+func TestDBExportZstd(t *testing.T) {
+	newShop(t)
+	stubDBStream(t, "-- dump\nCREATE TABLE t (id int);\n")
+	f := filepath.Join(t.TempDir(), "d.sql.zst")
+	if _, _, err := runConfig(t, newDBExportCmd, "-f", f, "-c", "zst"); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(f)
+	zr, err := compress.Reader(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain, err := io.ReadAll(zr); err != nil || string(plain) != "-- dump\nCREATE TABLE t (id int);\n" || !bytes.HasPrefix(raw, []byte{0x28, 0xb5, 0x2f, 0xfd}) {
+		t.Errorf("export: %q %v (raw %q)", plain, err, raw)
 	}
 }
 
@@ -186,7 +204,7 @@ func TestDBExportDefaultFileAndStdout(t *testing.T) {
 func TestDBErrors(t *testing.T) {
 	newShop(t)
 	stubDBStream(t, "")
-	if _, _, err := runConfig(t, newDBExportCmd, "-c", "zip"); err == nil || err.Error() != `--compress "zip": only gz is supported` {
+	if _, _, err := runConfig(t, newDBExportCmd, "-c", "bz2"); err == nil || err.Error() != `--compress "bz2": use gz or zst` {
 		t.Errorf("zip: %v", err)
 	}
 	if _, _, err := runConfig(t, newDBImportCmd); err == nil || err.Error() != "give the dump with -f <file> (or -f - for stdin)" {

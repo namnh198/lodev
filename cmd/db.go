@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"compress/gzip"
 	"errors"
 	"fmt"
 	"io"
@@ -158,23 +157,23 @@ func splitArgs(s string) ([]string, error) {
 	return out, nil
 }
 
-func dbDefaultFile(t dbTarget, gz bool, now time.Time) string {
+func dbDefaultFile(t dbTarget, format string, now time.Time) string {
 	ext := ".sql"
 	if t.service == "mongodb" {
 		ext = ".archive"
 	}
-	if gz {
-		ext += ".gz"
+	if format != "" {
+		ext += "." + format
 	}
 	return t.db + "-" + now.Format("20060102-150405") + ext
 }
 
-// dumpTo streams t's dump to w, gzipped when gz. Shared by db-export and snapshot.
-func dumpTo(t dbTarget, w io.Writer, gz bool, extra []string) error {
-	if !gz {
-		return dockerStream(dbDumpArgs(t, extra), nil, w)
+// dumpTo streams t's dump to w, compressed as format ("", "gz" or "zst"). Shared by db-export and snapshot.
+func dumpTo(t dbTarget, w io.Writer, format string, extra []string) error {
+	zw, err := compress.Writer(w, format)
+	if err != nil {
+		return err
 	}
-	zw := gzip.NewWriter(w)
 	if err := dockerStream(dbDumpArgs(t, extra), nil, zw); err != nil {
 		return err
 	}
@@ -199,24 +198,24 @@ func restoreFrom(t dbTarget, r io.Reader, extra []string) error {
 }
 
 // dbFlags reads -s and -c and resolves the target, checking its container runs.
-func dbFlags(c *cobra.Command, args []string) (dbTarget, bool, error) {
+func dbFlags(c *cobra.Command, args []string) (dbTarget, string, error) {
 	service, _ := c.Flags().GetString("service")
-	compress, _ := c.Flags().GetString("compress")
-	if compress != "" && compress != "gz" {
-		return dbTarget{}, false, fmt.Errorf("--compress %q: only gz is supported", compress)
+	format, _ := c.Flags().GetString("compress")
+	if format != "" && !slices.Contains(compress.Formats, format) { // before db-export creates the file
+		return dbTarget{}, "", fmt.Errorf("--compress %q: use gz or zst", format)
 	}
 	name, _ := c.Flags().GetString("db-name")
 	t, err := dbTargetFor(args, service, name)
 	if err != nil {
-		return dbTarget{}, false, err
+		return dbTarget{}, "", err
 	}
 	if !containerRunning(config.ServiceContainer(t.service)) {
-		return dbTarget{}, false, fmt.Errorf("%s is not running (lodev service enable %s)", config.ServiceContainer(t.service), t.service)
+		return dbTarget{}, "", fmt.Errorf("%s is not running (lodev service enable %s)", config.ServiceContainer(t.service), t.service)
 	}
-	return t, compress == "gz", nil
+	return t, format, nil
 }
 
-func dbCmd(use, short string, run func(c *cobra.Command, t dbTarget, gz bool, file string, extra []string) error) *cobra.Command {
+func dbCmd(use, short string, run func(c *cobra.Command, t dbTarget, format string, file string, extra []string) error) *cobra.Command {
 	c := &cobra.Command{
 		Use:   use + " [database]",
 		Short: short,
@@ -232,17 +231,17 @@ func dbCmd(use, short string, run func(c *cobra.Command, t dbTarget, gz bool, fi
 				}
 				extra = append(extra, words...)
 			}
-			t, gz, err := dbFlags(c, args)
+			t, format, err := dbFlags(c, args)
 			if err != nil {
 				return err
 			}
 			file, _ := c.Flags().GetString("file")
-			return run(c, t, gz, file, extra)
+			return run(c, t, format, file, extra)
 		},
 	}
 	c.Flags().StringP("service", "s", "", "mysql | mariadb | mongodb (default: the project's database)")
 	c.Flags().StringP("db-name", "n", "", "the database (default: the project's); same as the [database] argument")
-	c.Flags().StringP("compress", "c", "", "gz: gzip the dump (import detects gzip and zstd by itself)")
+	c.Flags().StringP("compress", "c", "", "gz or zst: compress the dump with gzip or zstd (import detects either by itself)")
 	c.Flags().StringP("file", "f", "", "dump file; - for stdout/stdin")
 	c.Flags().StringArrayP("extra-command", "e", nil, `more options for the dump/restore client, split like a shell (e.g. -e '--skip-add-locks'); repeatable`)
 	return c
@@ -250,9 +249,9 @@ func dbCmd(use, short string, run func(c *cobra.Command, t dbTarget, gz bool, fi
 
 func newDBExportCmd() *cobra.Command {
 	return dbCmd("db-export", "Dump a database of the shared mysql, mariadb or mongodb (default: the project's)",
-		func(c *cobra.Command, t dbTarget, gz bool, file string, extra []string) error {
+		func(c *cobra.Command, t dbTarget, format string, file string, extra []string) error {
 			if file == "" {
-				file = dbDefaultFile(t, gz, time.Now())
+				file = dbDefaultFile(t, format, time.Now())
 			}
 			var w io.Writer = c.OutOrStdout()
 			var f *os.File
@@ -264,7 +263,7 @@ func newDBExportCmd() *cobra.Command {
 				defer f.Close()
 				w = f
 			}
-			err := dumpTo(t, w, gz, extra)
+			err := dumpTo(t, w, format, extra)
 			if err == nil && f != nil {
 				err = f.Close()
 			}
@@ -283,7 +282,7 @@ func newDBExportCmd() *cobra.Command {
 
 func newDBImportCmd() *cobra.Command {
 	c := dbCmd("db-import", "Load a dump (plain, gzip or zstd) into a database of the shared mysql, mariadb or mongodb",
-		func(c *cobra.Command, t dbTarget, _ bool, file string, extra []string) error {
+		func(c *cobra.Command, t dbTarget, _ string, file string, extra []string) error {
 			var r io.Reader
 			switch file {
 			case "":
