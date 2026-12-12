@@ -147,6 +147,7 @@ func xdebugScript(action string) string {
 		"off":    off,
 		"toggle": "if php -m | grep -qi xdebug; then " + off + "; else " + on + "; fi",
 		"status": "php -m | grep -qi xdebug && echo on || echo off",
+		"info":   `if php -m | grep -qi xdebug; then php -r 'xdebug_info();'; else echo "xdebug is off (lodev xdebug on)"; fi`,
 	}[action]
 }
 
@@ -230,16 +231,16 @@ func init() {
 	rootCmd.AddCommand(sshCmd, execCmd, logsCmd)
 
 	xdebugCmd := &cobra.Command{
-		Use:       "xdebug on|off|toggle|status",
-		Short:     "Toggle Xdebug in the web container",
+		Use:       "xdebug on|off|toggle|status|info",
+		Short:     "Toggle Xdebug in the web container, or show its xdebug_info()",
 		Args:      cobra.ExactArgs(1),
-		ValidArgs: []string{"on", "off", "toggle", "status"},
+		ValidArgs: []string{"on", "off", "toggle", "status", "info"},
 		RunE: func(_ *cobra.Command, args []string) error {
 			if xdebugScript(args[0]) == "" {
-				return errors.New("usage: lodev xdebug on|off|toggle|status")
+				return errors.New("usage: lodev xdebug on|off|toggle|status|info")
 			}
-			if args[0] == "status" {
-				return runInService("web", "root", []string{"sh", "-c", xdebugScript("status")})
+			if args[0] == "status" || args[0] == "info" {
+				return runInService("web", "root", []string{"sh", "-c", xdebugScript(args[0])})
 			}
 			p, err := currentProject()
 			if err != nil {

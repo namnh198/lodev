@@ -243,6 +243,7 @@ func TestExecNeedsRunningProject(t *testing.T) {
 		{"ssh"},
 		{"ssh", "shop"},
 		{"xdebug", "status"},
+		{"xdebug", "info"},
 		{"ssh", "-s", "redis-commander"}, // last: runRoot resets -s only at cleanup
 	} {
 		if err := runRoot(t, args...); err == nil || err.Error() != "project is not running. run 'lodev start'" {

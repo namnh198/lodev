@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -179,5 +180,31 @@ func TestXdebugPHP86(t *testing.T) {
 	syncXdebug(&config.Project{Name: "shop", PHP: "8.6", Root: t.TempDir(), EnableXdebug: true})
 	if len(*scripts) != 2 || (*scripts)[0] != xdebugScript("on") || (*scripts)[1] != xdebugScript("on") {
 		t.Errorf("scripts %q", *scripts)
+	}
+}
+
+// TestXdebugInfo runs the info script against a fake php: both ways must exit 0.
+func TestXdebugInfo(t *testing.T) {
+	newShop(t)
+	got := stubExec(t)
+	if err := runRoot(t, "xdebug", "info"); err != nil {
+		t.Fatal(err)
+	}
+	argv := *got
+	if len(argv) < 1 || strings.Join(argv[:len(argv)-1], " ") != "exec -T -u root -w /app web sh -c" {
+		t.Fatalf("argv %q", argv)
+	}
+	bin := t.TempDir()
+	fake := "#!/bin/sh\ncase \"$1\" in -m) [ -z \"$XD\" ] || echo xdebug;; -r) echo \"$2\";; esac\n"
+	if err := os.WriteFile(bin+"/php", []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for xd, want := range map[string]string{"1": "xdebug_info();\n", "": "xdebug is off (lodev xdebug on)\n"} {
+		c := exec.Command("sh", "-c", argv[len(argv)-1])
+		c.Env = append(os.Environ(), "PATH="+bin+":/usr/bin:/bin", "XD="+xd)
+		out, err := c.Output()
+		if err != nil || string(out) != want {
+			t.Errorf("XD=%q: out %q err %v", xd, out, err)
+		}
 	}
 }

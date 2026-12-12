@@ -47,7 +47,7 @@ Which user runs inside the web container, and who owns the files PHP writes.
 
 ## Running project required
 
-The shortcuts (`php`, `composer`, `magento`...) and `xdebug status` need the project running. So do `ssh` and `exec` without a terminal.
+The shortcuts (`php`, `composer`, `magento`...) and `xdebug status` / `info` need the project running. So do `ssh` and `exec` without a terminal.
 
 - At a terminal, `ssh` and `exec` start a stopped project first, with its hooks, as `lodev start` does. The project must be registered (`lodev create`), so a repo you just cloned never runs its hooks unreviewed. They print `<name> is not running; starting it`.
 - Otherwise, when the web container is down, they stop with `project is not running. run 'lodev start'`. A script without a terminal never starts a project.

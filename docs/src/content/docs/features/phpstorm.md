@@ -42,7 +42,7 @@ Every other setting in `.idea/` is kept.
 ## Ports
 
 - PhpStorm listens on ports 9000 and 9003 by default.
-- Xdebug (after `lodev xdebug on`) connects to `host.docker.internal:9003`.
+- Xdebug (after `lodev xdebug on`) connects to `host.docker.internal:9003`. `lodev xdebug info` prints its `xdebug_info()` to check the settings.
 
 ## Docker interpreter
 
