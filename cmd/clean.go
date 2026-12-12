@@ -26,15 +26,16 @@ type goneProject struct {
 	dirs, vols []string
 }
 
-// unmounted reports whether path is on a /Volumes/<disk> that is not mounted: unreachable, not gone.
-func unmounted(path string) bool {
-	rest, ok := strings.CutPrefix(path, "/Volumes/")
-	if !ok {
-		return false
+// unreachable says why path cannot be taken for a deleted folder, or "" when it can: a missing
+// parent is a disk that is not mounted (anywhere), not a deleted project.
+func unreachable(path string) string {
+	if !filepath.IsAbs(path) {
+		return "its path is empty or relative"
 	}
-	disk, _, _ := strings.Cut(rest, "/")
-	_, err := os.Stat("/Volumes/" + disk)
-	return err != nil
+	if _, err := os.Stat(filepath.Dir(path)); err != nil {
+		return "its parent folder " + filepath.Dir(path) + " is missing (a disk that is not mounted?)"
+	}
+	return ""
 }
 
 // goneProjects are the registered projects whose folder does not exist.
@@ -45,8 +46,8 @@ func goneProjects(g *config.Global, reg registry.Registry) ([]goneProject, error
 		if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
-		if unmounted(path) {
-			ui.Info("%s: %s is on a disk that is not mounted; skipped", name, path)
+		if why := unreachable(path); why != "" {
+			ui.Info("%s: %s; skipped", name, why)
 			continue
 		}
 		dirs, vols, err := projectData(g, name)
@@ -78,10 +79,20 @@ func orphanData(g *config.Global, reg registry.Registry) (dirs, vols []string, e
 	if err != nil {
 		return nil, nil, err
 	}
+	// Volumes are global but the registry is per LODEV_HOME: a project with a container is live somewhere.
+	names, err := dockerOutput("ps", "-a", "--filter", "name=^lodev-", "--format", "{{.Names}}")
+	if err != nil {
+		return nil, nil, err
+	}
+	containers := strings.Fields(names)
 	for _, l := range strings.Split(ls, "\n") {
-		if v, name, ok := strings.Cut(l, "\t"); ok && name != "" && !known(name) {
+		if v, name, ok := strings.Cut(l, "\t"); ok && name != "" && !known(name) && !slices.Contains(containers, config.WebContainer(name)) {
 			vols = append(vols, v)
 		}
+	}
+	if len(reg) == 0 && len(dirs)+len(vols) > 0 {
+		ui.Warn("no project is registered in %s, so lodev cannot tell its data from a live project's; left alone", config.Home())
+		return nil, nil, nil
 	}
 	return dirs, vols, nil
 }
@@ -173,151 +184,155 @@ func cleanCandidates(imgs []imageInfo, used, keep map[string]bool) []imageInfo {
 	return out
 }
 
+func runClean(c *cobra.Command) error {
+	dry, _ := c.Flags().GetBool("dry-run")
+	yes, _ := c.Flags().GetBool("yes")
+	keepCache, _ := c.Flags().GetBool("keep-cache")
+	g, err := config.LoadGlobal()
+	if err != nil {
+		return err
+	}
+	reg, err := registry.Load()
+	if err != nil {
+		return err
+	}
+	list, err := dockerOutput("images", "--filter", "reference=lodev/*", "--filter", "reference="+config.RegistryRepo, "--format", "{{.Repository}}:{{.Tag}}\t{{.ID}}\t{{.Size}}")
+	if err != nil {
+		return err
+	}
+	var imgs []imageInfo
+	for _, l := range strings.Split(list, "\n") {
+		if f := strings.Split(l, "\t"); len(f) == 3 {
+			imgs = append(imgs, imageInfo{f[0], f[1], f[2]})
+		}
+	}
+	ps, err := dockerOutput("ps", "-a", "--format", "{{.Image}}")
+	if err != nil {
+		return err
+	}
+	used := map[string]bool{}
+	for _, u := range strings.Fields(ps) {
+		used[u] = true
+	}
+	cands := cleanCandidates(imgs, used, cleanKeep(g, reg))
+	gone, err := goneProjects(g, reg)
+	if err != nil {
+		return err
+	}
+	orphanDirs, orphanVols, err := orphanData(g, reg)
+	if err != nil {
+		return err
+	}
+	oldSnaps, err := oldSnapshots(reg)
+	if err != nil {
+		return err
+	}
+	out := c.OutOrStdout()
+	if len(gone) > 0 {
+		rows := make([][]string, len(gone))
+		for i, gp := range gone {
+			rows[i] = []string{gp.name, gp.path, strings.TrimPrefix(dataList(gp.dirs, gp.vols)+", image "+config.ProjectImage(gp.name), ", ")}
+		}
+		fmt.Fprintln(out, "Projects whose folder is gone (container, hosts entries, certificate and route go too):")
+		printTable(out, []string{"PROJECT", "PATH", "DATA"}, rows)
+		fmt.Fprintln(out, "Their databases, if any, are kept. To drop one (lodev-mariadb and mariadb for MariaDB):")
+		for _, gp := range gone {
+			fmt.Fprintf(out, "  docker exec lodev-mysql mysql -uroot -proot -e 'DROP DATABASE IF EXISTS `%s`'\n", (&config.Project{Name: gp.name}).DBName())
+		}
+	}
+	if len(orphanDirs)+len(orphanVols) > 0 {
+		var rows [][]string
+		for _, d := range orphanDirs {
+			rows = append(rows, []string{d})
+		}
+		for _, v := range orphanVols {
+			rows = append(rows, []string{"volume " + v})
+		}
+		fmt.Fprintln(out, "Data of projects lodev no longer knows:")
+		printTable(out, []string{"DATA"}, rows)
+	}
+	if len(oldSnaps) > 0 {
+		fmt.Fprintln(out, "Older snapshots (each project keeps its newest):")
+		printTable(out, []string{"SNAPSHOT", "SIZE"}, oldSnaps)
+	}
+	if len(cands) > 0 {
+		rows := make([][]string, len(cands))
+		for i, img := range cands {
+			rows[i] = []string{img.Ref, img.Size}
+		}
+		printTable(out, []string{"IMAGE", "SIZE"}, rows)
+	}
+	if !keepCache {
+		df, _ := dockerOutput("system", "df", "--format", "{{.Type}}\t{{.Reclaimable}}")
+		cache := "?"
+		for _, l := range strings.Split(df, "\n") {
+			if t, v, ok := strings.Cut(l, "\t"); ok && t == "Build Cache" {
+				cache = v
+			}
+		}
+		fmt.Fprintf(out, "Build cache older than 7 days (of %s reclaimable): Docker's build cache, shared by every project on this machine\n", cache)
+	}
+	if len(cands) == 0 && len(gone) == 0 && len(orphanDirs)+len(orphanVols) == 0 && len(oldSnaps) == 0 && keepCache {
+		fmt.Fprintln(out, "Nothing to clean.")
+		return nil
+	}
+	if dry || !confirm("Delete these?", yes) {
+		return nil
+	}
+	// One item that fails is reported; the rest still go.
+	failed := 0
+	fail := func(what string, err error) {
+		ui.Warn("%s: %v", what, err)
+		failed++
+	}
+	for _, gp := range gone {
+		if err := removeGone(reg, gp, out); err != nil {
+			fail(gp.name, err)
+		}
+	}
+	for _, d := range orphanDirs {
+		if err := deleteData([]string{d}, nil); err != nil {
+			fail(d, err)
+		}
+	}
+	for _, v := range orphanVols {
+		if err := deleteData(nil, []string{v}); err != nil {
+			fail(v, err)
+		}
+	}
+	for _, row := range oldSnaps {
+		if err := os.RemoveAll(row[0]); err != nil {
+			fail(row[0], err)
+		}
+	}
+	removed := 0
+	for _, img := range cands {
+		if _, err := dockerOutput("rmi", img.Ref); err != nil {
+			ui.Warn("could not remove %s: %v", img.Ref, err)
+			continue
+		}
+		removed++
+	}
+	ui.Success("Removed %d image(s)", removed)
+	if !keepCache {
+		// docker prints the space it reclaimed.
+		if err := dockerRun("builder", "prune", "-f", "--filter", "until=168h"); err != nil {
+			fail("build cache", err)
+		}
+	}
+	if failed > 0 {
+		return fmt.Errorf("clean: %d item(s) could not be removed (see the warnings above)", failed)
+	}
+	return nil
+}
+
 func newCleanCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "clean",
 		Short: "Remove projects whose folder is gone, data of unknown projects, older snapshots, unused lodev images and old build cache",
 		Args:  cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
-			dry, _ := c.Flags().GetBool("dry-run")
-			yes, _ := c.Flags().GetBool("yes")
-			keepCache, _ := c.Flags().GetBool("keep-cache")
-			g, err := config.LoadGlobal()
-			if err != nil {
-				return err
-			}
-			reg, err := registry.Load()
-			if err != nil {
-				return err
-			}
-			list, err := dockerOutput("images", "--filter", "reference=lodev/*", "--filter", "reference="+config.RegistryRepo, "--format", "{{.Repository}}:{{.Tag}}\t{{.ID}}\t{{.Size}}")
-			if err != nil {
-				return err
-			}
-			var imgs []imageInfo
-			for _, l := range strings.Split(list, "\n") {
-				if f := strings.Split(l, "\t"); len(f) == 3 {
-					imgs = append(imgs, imageInfo{f[0], f[1], f[2]})
-				}
-			}
-			ps, err := dockerOutput("ps", "-a", "--format", "{{.Image}}")
-			if err != nil {
-				return err
-			}
-			used := map[string]bool{}
-			for _, u := range strings.Fields(ps) {
-				used[u] = true
-			}
-			cands := cleanCandidates(imgs, used, cleanKeep(g, reg))
-			gone, err := goneProjects(g, reg)
-			if err != nil {
-				return err
-			}
-			orphanDirs, orphanVols, err := orphanData(g, reg)
-			if err != nil {
-				return err
-			}
-			oldSnaps, err := oldSnapshots(reg)
-			if err != nil {
-				return err
-			}
-			out := c.OutOrStdout()
-			if len(gone) > 0 {
-				rows := make([][]string, len(gone))
-				for i, gp := range gone {
-					rows[i] = []string{gp.name, gp.path, strings.TrimPrefix(dataList(gp.dirs, gp.vols)+", image "+config.ProjectImage(gp.name), ", ")}
-				}
-				fmt.Fprintln(out, "Projects whose folder is gone (container, hosts entries, certificate and route go too):")
-				printTable(out, []string{"PROJECT", "PATH", "DATA"}, rows)
-				fmt.Fprintln(out, "Their databases, if any, are kept. To drop one (lodev-mariadb and mariadb for MariaDB):")
-				for _, gp := range gone {
-					fmt.Fprintf(out, "  docker exec lodev-mysql mysql -uroot -proot -e 'DROP DATABASE IF EXISTS `%s`'\n", (&config.Project{Name: gp.name}).DBName())
-				}
-			}
-			if len(orphanDirs)+len(orphanVols) > 0 {
-				var rows [][]string
-				for _, d := range orphanDirs {
-					rows = append(rows, []string{d})
-				}
-				for _, v := range orphanVols {
-					rows = append(rows, []string{"volume " + v})
-				}
-				fmt.Fprintln(out, "Data of projects lodev no longer knows:")
-				printTable(out, []string{"DATA"}, rows)
-			}
-			if len(oldSnaps) > 0 {
-				fmt.Fprintln(out, "Older snapshots (each project keeps its newest):")
-				printTable(out, []string{"SNAPSHOT", "SIZE"}, oldSnaps)
-			}
-			if len(cands) > 0 {
-				rows := make([][]string, len(cands))
-				for i, img := range cands {
-					rows[i] = []string{img.Ref, img.Size}
-				}
-				printTable(out, []string{"IMAGE", "SIZE"}, rows)
-			}
-			if !keepCache {
-				df, _ := dockerOutput("system", "df", "--format", "{{.Type}}\t{{.Reclaimable}}")
-				cache := "?"
-				for _, l := range strings.Split(df, "\n") {
-					if t, v, ok := strings.Cut(l, "\t"); ok && t == "Build Cache" {
-						cache = v
-					}
-				}
-				fmt.Fprintf(out, "Build cache older than 7 days (of %s reclaimable): Docker's build cache, shared by every project on this machine\n", cache)
-			}
-			if len(cands) == 0 && len(gone) == 0 && len(orphanDirs)+len(orphanVols) == 0 && len(oldSnaps) == 0 && keepCache {
-				fmt.Fprintln(out, "Nothing to clean.")
-				return nil
-			}
-			if dry || !confirm("Delete these?", yes) {
-				return nil
-			}
-			// One item that fails is reported; the rest still go.
-			failed := 0
-			fail := func(what string, err error) {
-				ui.Warn("%s: %v", what, err)
-				failed++
-			}
-			for _, gp := range gone {
-				if err := removeGone(reg, gp, out); err != nil {
-					fail(gp.name, err)
-				}
-			}
-			for _, d := range orphanDirs {
-				if err := deleteData([]string{d}, nil); err != nil {
-					fail(d, err)
-				}
-			}
-			for _, v := range orphanVols {
-				if err := deleteData(nil, []string{v}); err != nil {
-					fail(v, err)
-				}
-			}
-			for _, row := range oldSnaps {
-				if err := os.RemoveAll(row[0]); err != nil {
-					fail(row[0], err)
-				}
-			}
-			removed := 0
-			for _, img := range cands {
-				if _, err := dockerOutput("rmi", img.Ref); err != nil {
-					ui.Warn("could not remove %s: %v", img.Ref, err)
-					continue
-				}
-				removed++
-			}
-			ui.Success("Removed %d image(s)", removed)
-			if !keepCache {
-				// docker prints the space it reclaimed.
-				if err := dockerRun("builder", "prune", "-f", "--filter", "until=168h"); err != nil {
-					fail("build cache", err)
-				}
-			}
-			if failed > 0 {
-				return fmt.Errorf("clean: %d item(s) could not be removed (see the warnings above)", failed)
-			}
-			return nil
+			return withLock(func() error { return runClean(c) })
 		},
 	}
 	c.Flags().Bool("dry-run", false, "only list what would be removed")

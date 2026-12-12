@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"lodev/internal/config"
@@ -204,10 +205,26 @@ func TestCleanGoneProject(t *testing.T) {
 	}
 }
 
-// A folder on a disk that is not mounted is unreachable, not gone.
-func TestUnmounted(t *testing.T) {
-	if !unmounted("/Volumes/lodev-no-such-disk/shop") || unmounted(t.TempDir()) || unmounted("/Volumes") {
-		t.Error("unmounted")
+// A folder whose parent is missing too (a disk that is not mounted, anywhere) is unreachable, not
+// gone; an entry with no usable path is never taken for a deleted project.
+func TestCleanSkipsUnreachableProjects(t *testing.T) {
+	calls, hostsCalls, g := cleanFixture(t)
+	reg, _ := registry.Load()
+	reg["gone"] = registry.Entry{Path: filepath.Join(t.TempDir(), "no-such-disk", "gone")}
+	reg["blank"] = registry.Entry{}
+	reg["rel"] = registry.Entry{Path: "sites/rel"}
+	if err := reg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := runConfig(t, newCleanCmd, "--yes")
+	if err != nil || strings.Contains(out, "Removed") || len(*hostsCalls) != 0 || slices.Contains(*calls, "volume rm lodev-gone-var") {
+		t.Fatalf("out %q calls %q hosts %q %v", out, *calls, *hostsCalls, err)
+	}
+	if _, err := os.Stat(filepath.Join(g.DataPath(), "web", "gone-web")); err != nil {
+		t.Errorf("gone's home deleted: %v", err)
+	}
+	if reg, _ := registry.Load(); len(reg) != 4 {
+		t.Errorf("registry %v", reg)
 	}
 }
 
@@ -237,6 +254,88 @@ func TestCleanOrphans(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(g.DataPath(), "web", "shop-web")); err != nil {
 		t.Errorf("shop's home deleted: %v", err)
+	}
+}
+
+// With no project registered (projects.json missing, or another LODEV_HOME), nothing can be told
+// apart from a live project's data, so clean deletes none of it; images still go.
+func TestCleanEmptyRegistryKeepsData(t *testing.T) {
+	calls, _, g := cleanFixture(t)
+	if err := os.Remove(filepath.Join(config.Home(), "projects.json")); err != nil {
+		t.Fatal(err)
+	}
+	data := []string{filepath.Join(g.DataPath(), "web", "shop-web"), filepath.Join(config.Home(), "snapshots", "shop")}
+	out, stderr, err := runConfig(t, newCleanCmd, "--yes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range data {
+		if _, err := os.Stat(d); err != nil {
+			t.Errorf("%s deleted: %v", d, err)
+		}
+	}
+	if slices.ContainsFunc(*calls, func(s string) bool { return strings.HasPrefix(s, "volume rm") }) || !slices.Contains(*calls, "rmi lodev/php:latest") {
+		t.Errorf("calls %q", *calls)
+	}
+	if strings.Contains(out, "no longer knows") || !strings.Contains(stderr, "no project is registered") {
+		t.Errorf("out %q stderr %q", out, stderr)
+	}
+}
+
+// Volumes are global but the registry is per LODEV_HOME: a volume whose project still has a
+// container belongs to a live project somewhere, so it is not orphaned.
+func TestCleanKeepsVolumesOfExistingContainers(t *testing.T) {
+	calls, _, _ := cleanFixture(t)
+	reply := dockerOutput
+	dockerOutput = func(a ...string) (string, error) {
+		if strings.Join(a, " ") == "ps -a --filter name=^lodev- --format {{.Names}}" {
+			return "lodev-old-web\nlodev-mysql", nil
+		}
+		return reply(a...)
+	}
+	out, _, err := runConfig(t, newCleanCmd, "--yes")
+	if err != nil || strings.Contains(out, "lodev-old-var") || slices.Contains(*calls, "volume rm lodev-old-var") {
+		t.Errorf("out %q calls %q %v", out, *calls, err)
+	}
+}
+
+// When lodev cannot list the containers, it cannot tell an orphan from a live project: nothing goes.
+func TestCleanFailsWhenContainersUnknown(t *testing.T) {
+	calls, _, _ := cleanFixture(t)
+	reply := dockerOutput
+	dockerOutput = func(a ...string) (string, error) {
+		if strings.Join(a, " ") == "ps -a --filter name=^lodev- --format {{.Names}}" {
+			return "", errors.New("docker is not running")
+		}
+		return reply(a...)
+	}
+	if _, _, err := runConfig(t, newCleanCmd, "--yes"); err == nil || len(*calls) != 0 {
+		t.Errorf("calls %q %v", *calls, err)
+	}
+}
+
+// clean holds the lock from reading the registry to saving it, so a create or start run meanwhile
+// is not undone by clean's stale copy.
+func TestCleanHoldsTheLock(t *testing.T) {
+	cleanFixture(t)
+	reply := dockerOutput
+	checked := false
+	dockerOutput = func(a ...string) (string, error) {
+		if !checked {
+			checked = true
+			f, err := os.OpenFile(filepath.Join(config.Home(), "lock"), os.O_CREATE|os.O_RDWR, 0o644)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil {
+				t.Error("clean runs without the lock")
+			}
+		}
+		return reply(a...)
+	}
+	if _, _, err := runConfig(t, newCleanCmd, "--dry-run"); err != nil {
+		t.Fatal(err)
 	}
 }
 
