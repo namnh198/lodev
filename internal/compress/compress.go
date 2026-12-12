@@ -26,15 +26,26 @@ func Reader(r io.Reader) (io.ReadCloser, error) {
 	magic, _ := br.Peek(len(zstdMagic))
 	switch {
 	case bytes.HasPrefix(magic, gzipMagic):
-		return gzip.NewReader(br)
+		return ReaderOf(br, "gz")
 	case bytes.Equal(magic, zstdMagic):
-		zr, err := zstd.NewReader(br, zstd.WithDecoderMaxMemory(1<<62)) // the default stops at 64 GiB; gzip has no limit
+		return ReaderOf(br, "zst")
+	}
+	return io.NopCloser(br), nil
+}
+
+// ReaderOf reads r as format ("gz" or "zst") only: a file named compressed must not pass as plain text.
+func ReaderOf(r io.Reader, format string) (io.ReadCloser, error) {
+	switch format {
+	case "gz":
+		return gzip.NewReader(r)
+	case "zst":
+		zr, err := zstd.NewReader(r, zstd.WithDecoderMaxMemory(1<<62)) // the default stops at 64 GiB; gzip has no limit
 		if err != nil {
 			return nil, err
 		}
 		return zr.IOReadCloser(), nil
 	}
-	return io.NopCloser(br), nil
+	return nil, fmt.Errorf("compression %q is not supported: use gz or zst", format)
 }
 
 // Writer compresses what is written to w as format: "gz", "zst", or "" for none. Close

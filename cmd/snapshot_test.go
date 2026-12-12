@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"bytes"
-	"compress/gzip"
 	"encoding/json"
 	"errors"
 	"io"
@@ -14,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"lodev/internal/compress"
 	"lodev/internal/config"
 	"lodev/internal/ui"
 )
@@ -60,8 +60,11 @@ func TestSnapshotCreate(t *testing.T) {
 	}
 	dir := snapshotDir("shop", "before")
 	// The project's data, readable by the user only.
-	if fi, err := os.Stat(filepath.Join(dir, "mysql.sql.gz")); err != nil || fi.Mode().Perm() != 0o600 {
+	if fi, err := os.Stat(filepath.Join(dir, "mysql.sql.zst")); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Errorf("dump: %v %v", fi, err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "mysql.sql.zst")); !bytes.HasPrefix(b, []byte{0x28, 0xb5, 0x2f, 0xfd}) {
+		t.Errorf("not zstd: %q", b)
 	}
 	if fi, _ := os.Stat(dir); fi.Mode().Perm() != 0o700 {
 		t.Errorf("dir mode %v", fi.Mode())
@@ -97,16 +100,25 @@ func TestSnapshotNoDatabase(t *testing.T) {
 	}
 }
 
+// writeSnapshot writes a snapshot as an older lodev did: gzip files (<service>.sql.gz).
 func writeSnapshot(t *testing.T, name string, created time.Time, services ...string) {
+	t.Helper()
+	writeSnapshotAs(t, "gz", name, created, services...)
+}
+
+func writeSnapshotAs(t *testing.T, format, name string, created time.Time, services ...string) {
 	t.Helper()
 	dir := snapshotDir("shop", name)
 	os.MkdirAll(dir, 0o755)
 	for _, s := range services {
 		var buf bytes.Buffer
-		zw := gzip.NewWriter(&buf)
+		zw, err := compress.Writer(&buf, format)
+		if err != nil {
+			t.Fatal(err)
+		}
 		zw.Write([]byte("dump of " + s))
 		zw.Close()
-		os.WriteFile(filepath.Join(dir, snapshotFile(s)), buf.Bytes(), 0o644)
+		os.WriteFile(filepath.Join(dir, strings.TrimSuffix(snapshotFile(s), ".zst")+"."+format), buf.Bytes(), 0o644)
 	}
 	b, _ := json.Marshal(snapshotMeta{Created: created, Services: services, Lodev: "dev"})
 	os.WriteFile(filepath.Join(dir, "meta.json"), b, 0o644)
@@ -142,6 +154,23 @@ func TestSnapshotRestore(t *testing.T) {
 	}
 }
 
+// New snapshots are zstd; the gzip ones an older lodev wrote still restore.
+func TestSnapshotRestoreBothFormats(t *testing.T) {
+	_, restored := snapshotShop(t, "mysql", "")
+	writeSnapshot(t, "old", time.Now().Add(-time.Hour), "mysql")
+	writeSnapshotAs(t, "zst", "new", time.Now(), "mysql")
+	for _, name := range []string{"old", "new"} {
+		*restored = nil
+		if _, _, err := runConfig(t, newSnapshotCmd, "restore", name, "--yes"); err != nil || !slices.Equal(*restored, []string{"dump of mysql"}) {
+			t.Errorf("%s: %q %v", name, *restored, err)
+		}
+	}
+	out, _, err := runConfig(t, newSnapshotCmd, "list")
+	if err != nil || strings.Contains(out, " 0 B") {
+		t.Errorf("list counts both formats:\n%s %v", out, err)
+	}
+}
+
 func TestSnapshotRestorePartialFailure(t *testing.T) {
 	root, _ := snapshotShop(t, "mysql, mongodb", "mongorestore")
 	writeShop(t, root, strings.Replace(shopConf, "services: [mysql]", "services: [mysql, mongodb]", 1)+"hooks:\n  post-snapshot-restore: [\"echo restored\"]\n")
@@ -150,6 +179,29 @@ func TestSnapshotRestorePartialFailure(t *testing.T) {
 	_, _, err := runConfig(t, newSnapshotCmd, "restore", "both", "--yes")
 	if err == nil || !strings.Contains(err.Error(), "mongodb") || len(*ran) != 0 {
 		t.Errorf("err %v, hooks %q", err, *ran)
+	}
+}
+
+func TestSnapshotRestoreDamagedZstdDropsNothing(t *testing.T) {
+	_, restored := snapshotShop(t, "mysql", "")
+	writeSnapshotAs(t, "zst", "bad", time.Now(), "mysql")
+	f := filepath.Join(snapshotDir("shop", "bad"), "mysql.sql.zst")
+	b, _ := os.ReadFile(f)
+	os.WriteFile(f, b[:len(b)-8], 0o644)
+	var out []string
+	dbExec = func(_, sql string) error { out = append(out, sql); return nil }
+	_, _, err := runConfig(t, newSnapshotCmd, "restore", "bad", "--yes")
+	if err == nil || err.Error() != "snapshot bad: mysql.sql.zst is damaged (unexpected EOF); nothing was changed" {
+		t.Errorf("err %v", err)
+	}
+	// An empty file reads as an empty zstd stream: it must not let the restore drop the database.
+	os.WriteFile(f, nil, 0o644)
+	_, _, err = runConfig(t, newSnapshotCmd, "restore", "bad", "--yes")
+	if err == nil || err.Error() != "snapshot bad: mysql.sql.zst is damaged (it is empty); nothing was changed" {
+		t.Errorf("empty: %v", err)
+	}
+	if strings.Contains(strings.Join(out, "\n"), "DROP") || len(*restored) != 0 {
+		t.Errorf("changed something: %q %q", out, *restored)
 	}
 }
 
@@ -241,12 +293,12 @@ func TestSnapshotForceKeepsOldOnFailure(t *testing.T) {
 	if err != nil || len(snaps) != 1 || snaps[0].name != "before" {
 		t.Fatalf("snapshots %+v %v", snaps, err)
 	}
-	f, err := os.Open(filepath.Join(snapshotDir("shop", "before"), "mysql.sql.gz"))
+	f, err := os.Open(filepath.Join(snapshotDir("shop", "before"), "mysql.sql.zst"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	zr, err := gzip.NewReader(f)
+	zr, err := compress.ReaderOf(f, "zst")
 	if err != nil {
 		t.Fatal(err)
 	}

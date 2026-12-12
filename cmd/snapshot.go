@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"compress/gzip"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"lodev/internal/compress"
 	"lodev/internal/config"
 	"lodev/internal/docker"
 	"lodev/internal/ui"
@@ -53,25 +53,42 @@ func projectSnapshots(project string) string { return filepath.Join(snapshotsRoo
 
 func snapshotDir(project, name string) string { return filepath.Join(projectSnapshots(project), name) }
 
+// snapshotFile is the file a new snapshot dumps service to, zstd-compressed.
 func snapshotFile(service string) string {
 	if service == "mongodb" {
-		return "mongodb.archive.gz"
+		return "mongodb.archive.zst"
 	}
-	return service + ".sql.gz"
+	return service + ".sql.zst"
 }
 
-// checkSnapshotFile reads the whole gzip stream, so a truncated or corrupt file is found before a restore drops anything.
+// snapshotPath finds service's dump in dir: the .zst file, else the .gz one an older lodev wrote.
+func snapshotPath(dir, service string) string {
+	zst := filepath.Join(dir, snapshotFile(service))
+	gz := strings.TrimSuffix(zst, ".zst") + ".gz"
+	if _, err := os.Stat(zst); err != nil {
+		if _, err := os.Stat(gz); err == nil {
+			return gz
+		}
+	}
+	return zst
+}
+
+// checkSnapshotFile reads the whole compressed stream, so a truncated or corrupt file is found before a restore drops anything.
 func checkSnapshotFile(path string) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	zr, err := gzip.NewReader(f)
+	zr, err := compress.ReaderOf(f, strings.TrimPrefix(filepath.Ext(path), "."))
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(io.Discard, zr)
+	defer zr.Close()
+	n, err := io.Copy(io.Discard, zr)
+	if err == nil && n == 0 { // an empty zstd file reads cleanly, and no real dump is empty
+		err = errors.New("it is empty")
+	}
 	return err
 }
 
@@ -102,7 +119,7 @@ func snapshotsOf(project string) ([]snapshotEntry, error) {
 			continue
 		}
 		for _, s := range e.meta.Services {
-			if fi, err := os.Stat(filepath.Join(dir, snapshotFile(s))); err == nil {
+			if fi, err := os.Stat(snapshotPath(dir, s)); err == nil {
 				e.size += fi.Size()
 			}
 		}
@@ -222,14 +239,16 @@ func swapSnapshot(project, name, tmp string, replace bool) error {
 // restoreSnapshot loads services' dumps from snapshot name over p's databases. Every file is
 // checked before the first drop, so a damaged snapshot changes nothing.
 func restoreSnapshot(p *config.Project, name string, services []string) error {
+	paths := map[string]string{} // the file checked is the file restored
 	for _, svc := range services {
-		if err := checkSnapshotFile(filepath.Join(snapshotDir(p.Name, name), snapshotFile(svc))); err != nil {
-			return fmt.Errorf("snapshot %s: %s is damaged (%w); nothing was changed", name, snapshotFile(svc), err)
+		paths[svc] = snapshotPath(snapshotDir(p.Name, name), svc)
+		if err := checkSnapshotFile(paths[svc]); err != nil {
+			return fmt.Errorf("snapshot %s: %s is damaged (%w); nothing was changed", name, filepath.Base(paths[svc]), err)
 		}
 	}
 	for _, svc := range services {
 		t := dbTarget{svc, p.DBName()}
-		f, err := os.Open(filepath.Join(snapshotDir(p.Name, name), snapshotFile(svc)))
+		f, err := os.Open(paths[svc])
 		if err != nil {
 			return err
 		}
@@ -345,7 +364,7 @@ func dumpFile(t dbTarget, path string) error {
 	if err != nil {
 		return err
 	}
-	if err := dumpTo(t, f, "gz", nil); err != nil {
+	if err := dumpTo(t, f, "zst", nil); err != nil {
 		f.Close()
 		return err
 	}
