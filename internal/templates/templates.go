@@ -97,16 +97,12 @@ func webEnv(in ProjectInput) []string {
 	if db == "" {
 		db = "mysql"
 	}
-	search := "opensearch"
-	if p.Uses("elasticsearch") {
-		search = "elasticsearch"
-	}
 	kv := [][2]string{
 		{"LODEV_PHP", p.PHP}, {"LODEV_WEBSERVER", p.Webserver}, {"LODEV_USER", in.User},
 		{"LODEV_UID", strconv.Itoa(in.UID)}, {"LODEV_GID", strconv.Itoa(in.GID)}, {"LODEV_WORKDIR", p.WorkDir()},
 		{"PHP_IDE_CONFIG", "serverName=" + p.IDEServerName()},
 		{"DB_HOST", db}, {"DB_PORT", "3306"}, {"DB_DATABASE", p.DBName()}, {"DB_USERNAME", "root"}, {"DB_PASSWORD", "root"},
-		{"REDIS_HOST", "redis"}, {"OPENSEARCH_HOST", search},
+		{"REDIS_HOST", "redis"}, {"OPENSEARCH_HOST", p.SearchHost()},
 		{"MONGODB_URI", "mongodb://root:root@mongodb:27017/?authSource=admin"},
 		{"MAIL_HOST", "mailpit"}, {"MAIL_PORT", "1025"},
 		{"HISTFILE", cacheHome + "/.bash_history"}, {"MYSQL_HISTFILE", cacheHome + "/.mysql_history"},

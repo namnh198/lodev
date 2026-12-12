@@ -479,11 +479,10 @@ func (p *Project) ValidateTLD(tld string) error {
 			return err
 		}
 	}
-	if p.Uses("mysql") && p.Uses("mariadb") {
-		return errors.New("use either mysql or mariadb, not both")
-	}
-	if p.Uses("opensearch") && p.Uses("elasticsearch") {
-		return errors.New("use either opensearch or elasticsearch, not both")
+	for _, pair := range Pairs {
+		if p.Uses(pair[0]) && p.Uses(pair[1]) {
+			return fmt.Errorf("use either %s or %s, not both", pair[0], pair[1])
+		}
 	}
 	if p.NodeJS != "" && !nodeRe.MatchString(p.NodeJS) {
 		return fmt.Errorf("nodejs %q is invalid (allowed: lts, latest, current, or a version like 20 or 18.19.0)", p.NodeJS)

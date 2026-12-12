@@ -25,28 +25,14 @@ import (
 	"lodev/internal/update"
 )
 
-var defaultServices = map[string][]string{
-	"magento":   {"mysql", "redis", "opensearch"},
-	"laravel":   {"mysql", "redis"},
-	"wordpress": {"mysql"},
-	"php":       {"mysql"},
-}
-
-// typeServices is defaultServices[typ] with mysql swapped for mariadb, and opensearch for
-// elasticsearch, when the global config has the first off and the second on, so start does not
-// turn the first back on. A global config that fails to load keeps the defaults: start reports it.
+// typeServices is config.TypeServices, so start does not turn a pair's first member back on. A global
+// config that fails to load keeps the defaults: start reports it.
 func typeServices(typ string) []string {
-	svcs := slices.Clone(defaultServices[typ])
 	g, err := config.LoadGlobal()
 	if err != nil {
-		return svcs
+		return slices.Clone(config.DefaultServices[typ])
 	}
-	for _, pair := range [][2]string{{"mysql", "mariadb"}, {"opensearch", "elasticsearch"}} {
-		if i := slices.Index(svcs, pair[0]); i >= 0 && !g.Services[pair[0]] && g.Services[pair[1]] {
-			svcs[i] = pair[1]
-		}
-	}
-	return svcs
+	return config.TypeServices(typ, g)
 }
 
 func currentProject() (*config.Project, error) {
@@ -428,7 +414,7 @@ func ensureServices(p *config.Project) error {
 		return err
 	}
 	for _, db := range p.Services {
-		if other := otherDB[db]; other != "" && !g.Services[db] && g.Services[other] && dbPortPublished(g) {
+		if other := g.BlockingDB(db); other != "" && !g.Services[db] {
 			return fmt.Errorf("project %s uses %s, which is off while %s is on and a database publishes a host port: switch it with lodev config --remove-services=%s --add-services=%s, or run lodev service enable %s", p.Name, db, other, db, other, db)
 		}
 	}

@@ -62,7 +62,7 @@ func describeRows(p *config.Project, g *config.Global, state func(string) string
 
 	if db := p.DB(); db != "" {
 		port := "InDocker: " + db + ":3306"
-		if host := map[string]string{"mysql": g.Ports.MySQL, "mariadb": g.Ports.MariaDB}[db]; host != "" {
+		if host := g.DBPort(db); host != "" {
 			port += "\nHost: 127.0.0.1:" + host
 		}
 		rows = append(rows, []string{db, stat(state(config.ServiceContainer(db))), port,

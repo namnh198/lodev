@@ -424,7 +424,7 @@ func TestSettleAnswers(t *testing.T) {
 	p, _ = newProjectConfig(t.TempDir(), "x", "php", "", "", "")
 	p.Type = "laravel"
 	settleAnswers(p, "x", "php", false)
-	if p.Docroot != "public" || !slices.Equal(p.Services, defaultServices["laravel"]) {
+	if p.Docroot != "public" || !slices.Equal(p.Services, config.DefaultServices["laravel"]) {
 		t.Fatalf("got %q %v", p.Docroot, p.Services)
 	}
 
@@ -1199,8 +1199,8 @@ func TestNewProjectConfigFollowsGlobalDB(t *testing.T) {
 	if !slices.Equal(p.Services, []string{"mariadb", "redis", "opensearch"}) {
 		t.Errorf("services %v", p.Services)
 	}
-	if !slices.Equal(defaultServices["magento"], []string{"mysql", "redis", "opensearch"}) {
-		t.Errorf("defaultServices changed: %v", defaultServices["magento"])
+	if !slices.Equal(config.DefaultServices["magento"], []string{"mysql", "redis", "opensearch"}) {
+		t.Errorf("DefaultServices changed: %v", config.DefaultServices["magento"])
 	}
 }
 

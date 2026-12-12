@@ -282,14 +282,10 @@ func HostEnv(p *config.Project, g *config.Global, pwd, bin string, running bool)
 		"LODEV_PROJECT_STATUS="+status,
 	)
 	if db := p.DB(); db != "" {
-		port := g.Ports.MySQL
-		if db == "mariadb" {
-			port = g.Ports.MariaDB
-		}
 		env = append(env,
 			"LODEV_DB_TYPE="+db,
 			"LODEV_DB_HOST=127.0.0.1",
-			"LODEV_DB_PORT="+port,
+			"LODEV_DB_PORT="+g.DBPort(db),
 			"LODEV_DB_USER=root",
 			"LODEV_DB_PASSWORD=root",
 			"LODEV_DB_NAME="+p.DBName(),

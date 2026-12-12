@@ -79,10 +79,7 @@ func magentoAfterImport(p *config.Project, t dbTarget) error {
 		ui.Info("Magento: search engine %q: set its host yourself", engine)
 		engine = ""
 	}
-	host := "opensearch"
-	if p.Uses("elasticsearch") {
-		host = "elasticsearch"
-	}
+	host := p.SearchHost()
 	url := "https://" + p.Domains[0] + "/"
 	for _, sql := range magentoSQL(t.db, prefix, url, engine, host, p.Name) {
 		if err := dbExec(t.service, sql); err != nil {

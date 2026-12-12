@@ -498,12 +498,6 @@ func setServices(svcs []string, on bool) error {
 	return err
 }
 
-// otherDB pairs the two shared databases: a project uses one of them, never both.
-var otherDB = map[string]string{"mysql": "mariadb", "mariadb": "mysql"}
-
-// dbPortPublished reports whether mysql or mariadb publishes a host port: then only one may run.
-func dbPortPublished(g *config.Global) bool { return g.Ports.MySQL != "" || g.Ports.MariaDB != "" }
-
 // typedMappingWarning says when svc's configured version rejects typed mappings (include_type_name),
 // which Magento 2.4.4 sends: OpenSearch 2+ and Elasticsearch 8+. "" when it accepts them.
 func typedMappingWarning(g *config.Global, svc string) string {
@@ -527,7 +521,7 @@ func enableServices(svcs []string) error {
 	}
 	var off []string
 	for _, db := range svcs {
-		if other := otherDB[db]; other != "" && g.Services[other] && !slices.Contains(svcs, other) && dbPortPublished(g) {
+		if other := g.BlockingDB(db); other != "" && !slices.Contains(svcs, other) {
 			off = append(off, other)
 		}
 	}
@@ -547,7 +541,7 @@ func enableServices(svcs []string) error {
 			return err
 		}
 		for _, svc := range off {
-			ui.Warn("%s is turned off: it and %s cannot both publish a host port (ports.mysql, ports.mariadb)", svc, otherDB[svc])
+			ui.Warn("%s is turned off: it and %s cannot both publish a host port (ports.mysql, ports.mariadb)", svc, config.OtherDB(svc))
 			if err := warnProjectsUsing(svc); err != nil {
 				return err
 			}
