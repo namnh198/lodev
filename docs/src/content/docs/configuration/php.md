@@ -15,7 +15,7 @@ What it contains:
 - Composer.
 - Node.js (`node_version`, default 24) with pnpm, Yarn 1.x and grunt-cli.
 - wp-cli, n98-magerun2, nano, vim-tiny, sqlite3 and patch.
-- Extensions, for each PHP version: bcmath, curl, gd, imagick, intl, mbstring, mysql, soap, xml and zip. Also redis and xdebug (not on 8.6, which has neither yet), and opcache (built into PHP from 8.5).
+- Extensions, for each PHP version: bcmath, curl, gd, imagick, intl, mbstring, mysql, soap, xml and zip. Also redis and xdebug (on 8.6, Xdebug is the 3.6 alpha, the only release that supports it), and opcache (built into PHP from 8.5).
 - For native extensions and the services: gcc, g++, make, autoconf, pkg-config, `phpize` and `pecl` (`php<ver>-dev` is installed).
 - The `mysql` and `redis-cli` clients.
 - Mailpit: PHP `mail()` goes to it.
@@ -36,12 +36,6 @@ Where the image comes from:
   - 8.2.35, 8.3.36, 8.4.27, 8.5.12, 8.6.0 or newer.
   - deb.sury.org's backports for 7.4, 8.0 and 8.1.
 - The build stops if a version comes out older.
-
-### Xdebug on 8.6
-
-- PHP 8.6 has no Xdebug and no phpredis yet. deb.sury.org does not package them.
-- On 8.6, `lodev xdebug on` says so and changes nothing.
-- On 8.6, `lodev start` ignores `enable_xdebug` with a warning.
 
 ## Changing and rebuilding
 

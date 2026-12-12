@@ -11,13 +11,9 @@ fi
 # php-pear (pecl) with the PHP packages, once the sury source is set up (apt picks the newest of Debian's and sury's).
 pkgs=(php-pear)
 for v in "$@"; do
-  for ext in fpm cli bcmath curl gd intl mbstring mysql soap xml zip imagick dev; do
+  for ext in fpm cli bcmath curl gd intl mbstring mysql soap xml zip imagick redis xdebug dev; do
     pkgs+=("php$v-$ext")
   done
-  # shortcut: sury has no php8.6-xdebug or php8.6-redis yet (Xdebug 3.5 stops at 8.5); drop the check once it does.
-  if dpkg --compare-versions "$v" lt 8.6; then
-    pkgs+=("php$v-redis" "php$v-xdebug")
-  fi
   # OPcache is built into PHP from 8.5; sury ships no php8.5-opcache.
   if dpkg --compare-versions "$v" lt 8.5; then
     pkgs+=("php$v-opcache")
