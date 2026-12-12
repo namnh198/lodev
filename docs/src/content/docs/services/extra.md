@@ -24,6 +24,14 @@ Rules:
 - Do not name an extra service `mysql`, `redis`, `opensearch`, `mailpit` or `phpmyadmin`. It would collide with the shared ones on the `lodev` network.
 - `lodev create` scaffolds `example.compose.yml.example`.
 
+## Restarting a service
+
+- `lodev restart -s redis-commander` recreates only that service, after you change its compose file or image. Web keeps running, and no hooks run.
+- Name several with commas: `lodev restart -s solr,worker`. It works with a project name too: `lodev restart shop -s solr`.
+- A list with `web` in it runs the full `lodev restart`, hooks included.
+- A shared service name (`mysql`, `redis`...) fails: those restart with `lodev service start`. An unknown name fails with the project's service names.
+- `-s` cannot be combined with `--all`.
+
 ## Reaching the web container
 
 - On the `lodev` network, the web container is `lodev-<name>-web`.

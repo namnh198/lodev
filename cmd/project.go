@@ -763,6 +763,30 @@ func restartProject(p *config.Project, o startOpts) error {
 	return startFn(p, o)
 }
 
+// recreateServices merges the compose files again first, so an edited *.compose.yml is what comes up.
+func recreateServices(p *config.Project, svcs []string) error {
+	if err := checkLodevVersion(p); err != nil {
+		return err
+	}
+	if err := mergeCompose(p); err != nil {
+		return fmt.Errorf("%w (run lodev start first)", err)
+	}
+	valid, err := customServices(composeFull(p))
+	if err != nil {
+		return err
+	}
+	for _, s := range svcs {
+		switch {
+		case slices.Contains(valid, s):
+		case s == "traefik" || slices.Contains(config.SharedServices, s):
+			return fmt.Errorf("%s is a shared service, not one of the project's: restart it with lodev service start", s)
+		default:
+			return fmt.Errorf("unknown service %q: the project's services are %s", s, strings.Join(valid, ", "))
+		}
+	}
+	return projectCompose(p, append([]string{"up", "-d", "--force-recreate", "--no-deps"}, svcs...)...)
+}
+
 // stopProject stops p's containers and drops its routes: Traefik answers 404 for a stopped project.
 func stopProject(p *config.Project) error {
 	if err := projectCompose(p, "stop"); err != nil {
@@ -940,6 +964,7 @@ func init() {
 
 	var restartAll bool
 	var restartNoHooks bool
+	var restartServices string
 	restart := func(p *config.Project) error {
 		o := startOpts{noHooks: restartNoHooks}
 		if restartNoHooks {
@@ -962,11 +987,16 @@ func init() {
 			if err != nil {
 				return err
 			}
+			if svcs := strings.Split(restartServices, ","); restartServices != "" && !slices.Contains(svcs, "web") {
+				return withLock(func() error { return recreateServices(p, svcs) })
+			}
 			return withLock(func() error { return restart(p) })
 		},
 	}
 	restartCmd.Flags().BoolVar(&restartAll, "all", false, "restart every project lodev knows")
 	restartCmd.Flags().BoolVar(&restartNoHooks, "no-hooks", false, "do not run the pre-stop and post-start hooks")
+	restartCmd.Flags().StringVarP(&restartServices, "service", "s", "", "recreate only these comma-separated services, without hooks (a list with web restarts everything)")
+	restartCmd.MarkFlagsMutuallyExclusive("all", "service")
 
 	var dropDB, keepData, dropVolumes, yes bool
 	removeCmd := &cobra.Command{
