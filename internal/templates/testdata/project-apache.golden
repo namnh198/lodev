@@ -66,5 +66,6 @@ services:
       - "/work/shop/.lodev/php:/etc/lodev/php.d:ro"
       - "/home/u/.lodev/data/home-shop:/var/lib/lodev/home"
       - "/home/u/.lodev/homeadditional:/etc/lodev/homeadditional/global:ro"
+      - "/home/u/.lodev/hooks:/etc/lodev/hooks/global:ro"
       - "/work/shop/.lodev/apache-webserver.conf:/etc/lodev/webserver.conf:ro"
       - "/work/shop/.lodev/apache:/etc/apache2/custom.d:ro"

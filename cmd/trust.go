@@ -68,11 +68,15 @@ func trustItems(p *config.Project) ([]trustItem, error) {
 			display := fmt.Sprintf("hook %s: %s", ev, s.label)
 			if i < len(p.Hooks[ev]) { // config step; the rest are .d files
 				add(fmt.Sprintf("hooks.%s[%d]", ev, i), display)
-				if s.script == "" {
+				if s.host == "" {
 					continue
 				}
 			}
-			if err := addFile(s.script, display); err != nil {
+			rel, err := filepath.Rel(p.Root, s.host)
+			if err != nil {
+				return nil, err
+			}
+			if err := addFile(filepath.ToSlash(rel), display); err != nil {
 				return nil, err
 			}
 		}

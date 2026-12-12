@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"lodev/internal/config"
+	"lodev/internal/ui"
 )
 
 // exitStatus stands in for *exec.ExitError: a step that exited with a code.
@@ -41,6 +42,7 @@ func stubHookExec(t *testing.T, running bool, fail map[string]error) *[][]string
 
 func hookProject(t *testing.T, hooks map[string][]config.HookStep) *config.Project {
 	t.Helper()
+	t.Setenv("LODEV_HOME", t.TempDir()) // never the real ~/.lodev/hooks
 	return &config.Project{Name: "shop", Type: "php", PHP: "8.4", Webserver: "nginx", Root: t.TempDir(), Hooks: hooks}
 }
 
@@ -79,6 +81,53 @@ func TestHookFolderSteps(t *testing.T) {
 	}
 	if !slices.EqualFunc(*got, want, slices.Equal) {
 		t.Errorf("steps:\n%q\nwant\n%q", *got, want)
+	}
+}
+
+// Global scripts run first, under the project rules: name order, dot and .example files skipped.
+func TestHookGlobalSteps(t *testing.T) {
+	p := hookProject(t, map[string][]config.HookStep{"post-start": {{Run: "composer install"}}})
+	writeHookFile(t, p, ".lodev/hooks/post-start.d/10-p.sh", 0o755)
+	g := filepath.Join(config.Home(), "hooks", "post-start.d")
+	for _, n := range []string{"20-g.sh", "10-g.sh", ".hidden", "x.sh.example"} {
+		writeFile(t, filepath.Join(g, n), "#!/bin/sh\n")
+		os.Chmod(filepath.Join(g, n), 0o755)
+	}
+	got := stubHookExec(t, true, nil)
+	if err := runHooks(p, "post-start"); err != nil {
+		t.Fatal(err)
+	}
+	want := [][]string{
+		env("post-start", "/etc/lodev/hooks/global/post-start.d/10-g.sh"),
+		env("post-start", "/etc/lodev/hooks/global/post-start.d/20-g.sh"),
+		env("post-start", "sh", "-c", "composer install"),
+		env("post-start", "/app/.lodev/hooks/post-start.d/10-p.sh"),
+	}
+	if !slices.EqualFunc(*got, want, slices.Equal) {
+		t.Errorf("steps:\n%q\nwant\n%q", *got, want)
+	}
+
+	os.Chmod(filepath.Join(g, "10-g.sh"), 0o644)
+	f := filepath.Join(g, "10-g.sh")
+	if err := runHooks(p, "post-start"); err == nil || err.Error() != "hook post-start: "+f+" is not executable (chmod +x "+f+")" {
+		t.Errorf("not executable: %v", err)
+	}
+}
+
+// db-import and snapshot restore run on a stopped project: a global script alone must not fail them.
+func TestHookGlobalOnlyWebStopped(t *testing.T) {
+	p := hookProject(t, nil)
+	writeFile(t, filepath.Join(config.Home(), "hooks", "post-db-import.d", "g.sh"), "#!/bin/sh\n")
+	got := stubHookExec(t, false, nil)
+	out, _, restore := ui.Capture(false)
+	err := runHooks(p, "post-db-import")
+	restore()
+	if err != nil || len(*got) != 0 || !strings.Contains(out.String(), "hook post-db-import: lodev-shop-web is not running; skipped the ~/.lodev/hooks scripts") {
+		t.Errorf("err %v ran %q out %q", err, *got, out.String())
+	}
+	p.Hooks = map[string][]config.HookStep{"post-db-import": {{Run: "x"}}}
+	if err := runHooks(p, "post-db-import"); err == nil || err.Error() != "hook post-db-import: lodev-shop-web is not running" {
+		t.Errorf("own steps: %v", err)
 	}
 }
 

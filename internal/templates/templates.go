@@ -68,6 +68,7 @@ type Mounts struct {
 	// GlobalHomeAdditional and ProjectHomeAdditional are copied into the container's home at every start;
 	// the project one is start's copy of .lodev/homeadditional, empty when the project has none.
 	GlobalHomeAdditional, ProjectHomeAdditional string
+	GlobalHooks                                 string // ~/.lodev/hooks: scripts every project runs on its hook events
 	// ApacheSnapshot is start's copy of the apache config (webserver.conf, custom.d/), mounted
 	// instead of the repo files; empty for nginx, whose config stays mounted from .lodev/.
 	ApacheSnapshot string

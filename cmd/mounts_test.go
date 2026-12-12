@@ -64,6 +64,10 @@ func TestPrepareMountsSnapshotsHomeAdditional(t *testing.T) {
 	if fi, err := os.Stat(m.GlobalHomeAdditional); err != nil || !fi.IsDir() {
 		t.Errorf("global homeadditional: %v %v", fi, err)
 	}
+	// Created by lodev, not Docker: Docker would leave a missing bind source owned by root.
+	if fi, err := os.Stat(m.GlobalHooks); m.GlobalHooks != filepath.Join(config.Home(), "hooks") || err != nil || !fi.IsDir() {
+		t.Errorf("global hooks %q: %v %v", m.GlobalHooks, fi, err)
+	}
 	if b, _ := os.ReadFile(filepath.Join(snap, ".gitconfig")); string(b) != "one" {
 		t.Errorf(".gitconfig = %q", b)
 	}

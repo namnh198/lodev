@@ -61,6 +61,9 @@ services:
 {{- end}}
       - {{q (print .HomeDir ":/var/lib/lodev/home")}}
       - {{q (print .GlobalHomeAdditional ":/etc/lodev/homeadditional/global:ro")}}
+{{- if .GlobalHooks}}
+      - {{q (print .GlobalHooks ":/etc/lodev/hooks/global:ro")}}
+{{- end}}
 {{- if .ProjectHomeAdditional}}
       - {{q (print .ProjectHomeAdditional ":/etc/lodev/homeadditional/project:ro")}}
 {{- end}}

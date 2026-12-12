@@ -98,6 +98,17 @@ func TestTrustItemsFindsHookFolderWithoutConfig(t *testing.T) {
 	}
 }
 
+// ~/.lodev/hooks is the user's own: the repo never asks to trust it.
+func TestTrustItemsLeaveGlobalHooksOut(t *testing.T) {
+	p := hookProject(t, map[string][]config.HookStep{"post-start": {{Run: "x"}}})
+	writeRepoFile(t, p, ".lodev/hooks/pre-stop.d/a.sh", "x")
+	writeFile(t, filepath.Join(config.Home(), "hooks", "post-start.d", "g.sh"), "x")
+	writeFile(t, filepath.Join(config.Home(), "hooks", "pre-stop.d", "g.sh"), "x")
+	if got := trustKeys(t, p); !slices.Equal(got, []string{".lodev/hooks/pre-stop.d/a.sh", "hooks.post-start[0]"}) {
+		t.Fatalf("keys = %v", got)
+	}
+}
+
 // asTTY makes the gate a terminal (or not) that answers answer.
 func asTTY(t *testing.T, tty bool, answer string) {
 	t.Helper()

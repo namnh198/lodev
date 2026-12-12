@@ -68,7 +68,7 @@ func projectInput(webserver string) ProjectInput {
 		CAFile:     home + "/rootCA/rootCA.pem",
 		Image:      "lodev/shop-web",
 		User:       "kuroko", UID: 501, GID: 20,
-		Mounts: Mounts{HomeDir: home + "/data/home-shop", GlobalHomeAdditional: home + "/homeadditional"},
+		Mounts: Mounts{HomeDir: home + "/data/home-shop", GlobalHomeAdditional: home + "/homeadditional", GlobalHooks: home + "/hooks"},
 	}
 }
 
@@ -586,7 +586,7 @@ func TestProjectComposeHome(t *testing.T) {
 			t.Errorf("unexpected mount %q in %v", v, web.Volumes)
 		}
 	}
-	for _, want := range []string{home + "/data/home-shop:/var/lib/lodev/home", home + "/homeadditional:/etc/lodev/homeadditional/global:ro"} {
+	for _, want := range []string{home + "/data/home-shop:/var/lib/lodev/home", home + "/homeadditional:/etc/lodev/homeadditional/global:ro", home + "/hooks:/etc/lodev/hooks/global:ro"} {
 		if !slices.Contains(web.Volumes, want) {
 			t.Errorf("web volumes %v lack %s", web.Volumes, want)
 		}

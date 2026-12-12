@@ -70,5 +70,6 @@ services:
       - "/srv/web/.lodev/daemons:/etc/lodev/daemons:ro"
       - "/home/u/.lodev/data/home-shop:/var/lib/lodev/home"
       - "/home/u/.lodev/homeadditional:/etc/lodev/homeadditional/global:ro"
+      - "/home/u/.lodev/hooks:/etc/lodev/hooks/global:ro"
       - "/srv/web/.lodev/nginx-webserver.conf:/etc/lodev/webserver.conf:ro"
       - "/srv/web/.lodev/nginx:/etc/nginx/custom.d:ro"

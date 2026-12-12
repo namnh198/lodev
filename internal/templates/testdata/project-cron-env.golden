@@ -69,5 +69,6 @@ services:
       - "/work/shop/.lodev/crontab:/etc/lodev/crontab:ro"
       - "/home/u/.lodev/data/home-shop:/var/lib/lodev/home"
       - "/home/u/.lodev/homeadditional:/etc/lodev/homeadditional/global:ro"
+      - "/home/u/.lodev/hooks:/etc/lodev/hooks/global:ro"
       - "/work/shop/.lodev/nginx-webserver.conf:/etc/lodev/webserver.conf:ro"
       - "/work/shop/.lodev/nginx:/etc/nginx/custom.d:ro"

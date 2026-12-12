@@ -29,6 +29,9 @@ func prepareMounts(g *config.Global, p *config.Project, img string) (templates.M
 	if err := os.MkdirAll(globalAdd, 0o755); err != nil {
 		return templates.Mounts{}, err
 	}
+	if err := os.MkdirAll(globalHooksDir(), 0o755); err != nil {
+		return templates.Mounts{}, err
+	}
 	projectAdd, err := snapshotHomeAdditional(p, projectHomeAdditional(g, p))
 	if err != nil {
 		return templates.Mounts{}, err
@@ -41,7 +44,7 @@ func prepareMounts(g *config.Global, p *config.Project, img string) (templates.M
 	if err != nil {
 		return templates.Mounts{}, err
 	}
-	return templates.Mounts{HomeDir: home, GlobalHomeAdditional: globalAdd, ProjectHomeAdditional: projectAdd, ApacheSnapshot: apacheSnap, Volumes: vols}, nil
+	return templates.Mounts{HomeDir: home, GlobalHomeAdditional: globalAdd, GlobalHooks: globalHooksDir(), ProjectHomeAdditional: projectAdd, ApacheSnapshot: apacheSnap, Volumes: vols}, nil
 }
 
 // removeData deletes p's data (projectData) and, with dropDB, its database, after one question;

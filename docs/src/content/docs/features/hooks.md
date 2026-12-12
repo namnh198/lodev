@@ -17,10 +17,11 @@ Runs steps in the web container at four moments in a project's life.
 
 ## Defining steps
 
-Steps come from two places, in this order:
+Steps come from three places, in this order:
 
-1. Config steps in `.lodev/config.yaml`.
-2. Every file in `.lodev/hooks/<event>.d/`, in name order.
+1. Every file in `~/.lodev/hooks/<event>.d/`, for every project (see [global hooks](#global-hooks)).
+2. Config steps in `.lodev/config.yaml`.
+3. Every file in `.lodev/hooks/<event>.d/`, in name order.
 
 ```yaml
 hooks:
@@ -34,6 +35,18 @@ hooks:
 - Skipped in `.d/`: dot files and `.example` files.
 - A script must be executable (`chmod +x`). Its shebang picks the interpreter.
 - A command step runs with `sh -c`.
+
+## Global hooks
+
+Scripts in `~/.lodev/hooks/<event>.d/` run for every project on that event, before the project's own steps.
+
+- Same rules as a project's `.d/` folder: name order, dot and `.example` files skipped, executable, shebang picks the interpreter.
+- `lodev start` creates `~/.lodev/hooks` and mounts it read-only in the web container at `/etc/lodev/hooks/global`. A script runs from there, e.g. `/etc/lodev/hooks/global/post-start.d/10-notify.sh`.
+- A script that is not executable stops the hook with its path: `hook post-start: /Users/you/.lodev/hooks/post-start.d/10-notify.sh is not executable (chmod +x …)`.
+- They are yours, not the repo's: `lodev create` does not list them among the commands the repo runs.
+- `--no-hooks` skips them too.
+- On a stopped project (`db-import`, `snapshot restore`), they are skipped with a line saying so, unless the project has hooks of its own for the event: then the hook fails as below.
+- A new script or event folder works at once. A project started by an older lodev lacks the mount: run `lodev restart` once.
 
 ## Running
 
