@@ -224,29 +224,6 @@ func projectCompose(p *config.Project, sub ...string) error {
 	return dockerRun(docker.ComposeArgs(p.ComposeProject(), composeFile(p), sub...)...)
 }
 
-// composeDownByName: without -f, compose reads compose.yaml and .env from the cwd, so it gets an empty dir.
-func composeDownByName(project string) error {
-	// down removes containers and networks; with neither left compose only warns "No resource found to remove".
-	label := "label=com.docker.compose.project=" + project
-	ids, err := projectContainers(project)
-	if err != nil {
-		return err
-	}
-	nets, err := dockerOutput("network", "ls", "-q", "--filter", label)
-	if err != nil {
-		return err
-	}
-	if len(ids) == 0 && strings.TrimSpace(nets) == "" {
-		return nil
-	}
-	dir, err := os.MkdirTemp("", "lodev-down-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(dir)
-	return dockerRun("compose", "--env-file", os.DevNull, "--project-directory", dir, "-p", project, "down")
-}
-
 // newProjectConfig fills unset values from what is detected in root.
 func newProjectConfig(root, name, typ, php, webserver, docroot string) (*config.Project, error) {
 	if name == "" {
@@ -416,6 +393,7 @@ var (
 	lodevContainers      = docker.LodevContainers
 	containerImages      = docker.ContainerImages
 	dbExec               = docker.ExecSQL
+	composeDownByName    = docker.ComposeDown
 	servicesUpFn         = servicesUp
 )
 

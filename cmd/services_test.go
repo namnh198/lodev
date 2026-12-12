@@ -83,30 +83,24 @@ func TestPortsToCheck(t *testing.T) {
 	}
 }
 
-const composeLabel = "label=com.docker.compose.project=lodev-"
-
-// stubDocker records dockerRun calls, answers every container state and the running projects with
-// running, a project's containers with "lodev-<name>-web" and "lodev-<name>-varnish", and
-// `docker network ls -q` with "net-<name>".
+// stubDocker records dockerRun calls and compose downs ("down <compose project>"), and answers every
+// container state and the running projects with running.
 func stubDocker(t *testing.T, running string) *[]string {
 	t.Helper()
-	oldRun, oldOut, oldState, oldProj, oldRunning := dockerRun, dockerOutput, containerState, projectContainers, runningWebContainers
+	oldRun, oldOut, oldState, oldDown, oldRunning := dockerRun, dockerOutput, containerState, composeDownByName, runningWebContainers
 	t.Cleanup(func() {
-		dockerRun, dockerOutput, containerState, projectContainers, runningWebContainers = oldRun, oldOut, oldState, oldProj, oldRunning
+		dockerRun, dockerOutput, containerState, composeDownByName, runningWebContainers = oldRun, oldOut, oldState, oldDown, oldRunning
 	})
 	containerState = func(string) string { return running }
 	runningWebContainers = func() ([]string, error) { return strings.Fields(running), nil }
-	projectContainers = func(project string) ([]string, error) { return []string{project + "-web", project + "-varnish"}, nil }
 	var calls []string
+	composeDownByName = func(project string) error { calls = append(calls, "down "+project); return nil }
 	dockerRun = func(a ...string) error { calls = append(calls, strings.Join(a, " ")); return nil }
 	dockerOutput = func(a ...string) (string, error) {
-		name := strings.TrimPrefix(a[len(a)-1], composeLabel)
 		switch {
 		case a[0] == "stop" || a[0] == "rm" || slices.Equal(a[:2], []string{"network", "rm"}):
 			// Quiet calls: docker prints each removed ID, which must not reach the terminal.
 			calls = append(calls, "quiet: "+strings.Join(a, " "))
-		case len(a) > 2 && slices.Equal(a[:3], []string{"network", "ls", "-q"}):
-			return "net-" + name, nil
 		}
 		return "", nil
 	}

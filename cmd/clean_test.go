@@ -75,13 +75,13 @@ func TestCleanKeepsUsedImages(t *testing.T) {
 func stubClean(t *testing.T, rmiFail string) *[]string {
 	t.Helper()
 	t.Setenv("LODEV_HOME", t.TempDir())
-	oldOut, oldRun, oldImgs, oldLodev, oldProj := dockerOutput, dockerRun, containerImages, lodevContainers, projectContainers
+	oldOut, oldRun, oldImgs, oldLodev, oldDown := dockerOutput, dockerRun, containerImages, lodevContainers, composeDownByName
 	t.Cleanup(func() {
-		dockerOutput, dockerRun, containerImages, lodevContainers, projectContainers = oldOut, oldRun, oldImgs, oldLodev, oldProj
+		dockerOutput, dockerRun, containerImages, lodevContainers, composeDownByName = oldOut, oldRun, oldImgs, oldLodev, oldDown
 	})
 	var calls []string
 	containerImages = func() ([]string, error) { return nil, nil }
-	projectContainers = func(string) ([]string, error) { return nil, nil }
+	composeDownByName = func(project string) error { calls = append(calls, "down "+project); return nil }
 	lodevContainers = func() ([]string, error) { return nil, nil }
 	dockerOutput = func(a ...string) (string, error) {
 		switch a[0] {
@@ -139,8 +139,6 @@ func cleanFixture(t *testing.T) (calls, hostsCalls *[]string, g *config.Global) 
 		switch {
 		case s == "volume ls -q -f label=lodev.project=gone":
 			return "lodev-gone-var", nil
-		case s == "network ls -q --filter label=com.docker.compose.project=lodev-gone":
-			return "net-gone", nil
 		case strings.HasPrefix(s, "volume ls -f label=lodev.project --format"):
 			return "lodev-old-var\told\nlodev-shop-var\tshop\nlodev-gone-var\tgone", nil
 		case strings.HasPrefix(s, "volume "):
@@ -198,7 +196,7 @@ func TestCleanGoneProject(t *testing.T) {
 		t.Errorf("shop's home deleted: %v", err)
 	}
 	got := strings.Join(*calls, "\n")
-	for _, want := range []string{"-p lodev-gone down", "rmi lodev/gone-web", "volume rm lodev-gone-var"} {
+	for _, want := range []string{"down lodev-gone", "rmi lodev/gone-web", "volume rm lodev-gone-var"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in %s", want, got)
 		}

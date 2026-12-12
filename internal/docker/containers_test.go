@@ -2,6 +2,7 @@ package docker
 
 import (
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -65,5 +66,36 @@ func TestExecSQL(t *testing.T) {
 	output = func(...string) (string, error) { return "", errors.New("access denied") }
 	if err := ExecSQL("mysql", "SELECT 1"); err == nil || err.Error() != "access denied" {
 		t.Errorf("err %v", err)
+	}
+}
+
+// Down needs no compose file: an empty project directory and no .env keep the cwd's out of it.
+// A stack with neither containers nor networks left is skipped: compose would only warn.
+func TestComposeDown(t *testing.T) {
+	oldRun, oldOut := run, output
+	t.Cleanup(func() { run, output = oldRun, oldOut })
+	for _, c := range []struct {
+		name, ids, nets string
+		down            bool
+	}{{"containers", "c1", "", true}, {"networks only", "", "n1", true}, {"nothing left", "", "", false}} {
+		var runs []string
+		run = func(args ...string) error { runs = append(runs, strings.Join(args, " ")); return nil }
+		output = func(args ...string) (string, error) {
+			switch strings.Join(args, " ") {
+			case "ps -aq --filter label=com.docker.compose.project=lodev-old":
+				return c.ids, nil
+			case "network ls -q --filter label=com.docker.compose.project=lodev-old":
+				return c.nets, nil
+			}
+			t.Fatalf("unexpected docker %q", args)
+			return "", nil
+		}
+		if err := ComposeDown("lodev-old"); err != nil {
+			t.Fatal(err)
+		}
+		downed := len(runs) == 1 && strings.HasPrefix(runs[0], "compose --env-file "+os.DevNull+" --project-directory ") && strings.HasSuffix(runs[0], " -p lodev-old down")
+		if downed != c.down || len(runs) > 1 {
+			t.Errorf("%s: runs %q", c.name, runs)
+		}
 	}
 }

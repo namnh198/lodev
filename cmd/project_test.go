@@ -187,8 +187,8 @@ func TestDeleteRemovesProjectImage(t *testing.T) {
 	defer func(o func(...string) (string, error)) { dockerOutput = o }(dockerOutput)
 	defer func(o func(...string) error) { dockerRun = o }(dockerRun)
 	dockerRun = func(...string) error { return nil }
-	defer func(o func(string) ([]string, error)) { projectContainers = o }(projectContainers)
-	projectContainers = func(string) ([]string, error) { return nil, nil }
+	defer func(o func(string) error) { composeDownByName = o }(composeDownByName)
+	composeDownByName = func(string) error { return nil }
 
 	p, _ := newProjectConfig(t.TempDir(), "shop", "php", "8.3", "", "")
 	var got []string
@@ -1157,11 +1157,8 @@ func TestPublishRetiresRenamedProject(t *testing.T) {
 	if _, err := runPublish(p); err != nil {
 		t.Fatal(err)
 	}
-	// No -f: an empty project directory and no .env keep a compose file or .env in the cwd out of it.
-	if !slices.ContainsFunc(*runs, func(r string) bool {
-		return strings.HasPrefix(r, "compose --env-file "+os.DevNull+" --project-directory ") && strings.HasSuffix(r, " -p lodev-old down")
-	}) {
-		t.Errorf("old stack not stopped from an empty project directory: %v", *runs)
+	if !slices.Contains(*runs, "down lodev-old") {
+		t.Errorf("old stack not stopped: %v", *runs)
 	}
 	if !slices.Contains(*calls, "hosts old ") {
 		t.Errorf("old hosts block kept: %v", *calls)
@@ -1173,26 +1170,6 @@ func TestPublishRetiresRenamedProject(t *testing.T) {
 	}
 	if reg, _ := registry.Load(); slices.Contains(reg.Names(), "old") {
 		t.Errorf("old name still registered: %v", reg.Names())
-	}
-}
-
-// A stack with nothing left is not taken down: compose would warn "No resource found to remove".
-func TestComposeDownByNameSkipsEmptyStack(t *testing.T) {
-	runs := stubDocker(t, "")
-	if err := composeDownByName("lodev-old"); err != nil {
-		t.Fatal(err)
-	}
-	if !slices.ContainsFunc(*runs, func(r string) bool { return strings.HasSuffix(r, " -p lodev-old down") }) {
-		t.Errorf("stack with containers not taken down: %v", *runs)
-	}
-	*runs = nil
-	dockerOutput = func(...string) (string, error) { return "", nil }
-	projectContainers = func(string) ([]string, error) { return nil, nil }
-	if err := composeDownByName("lodev-old"); err != nil {
-		t.Fatal(err)
-	}
-	if len(*runs) > 0 {
-		t.Errorf("empty stack taken down: %v", *runs)
 	}
 }
 

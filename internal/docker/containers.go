@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"os"
 	"strings"
 
 	"lodev/internal/config"
@@ -39,6 +40,27 @@ func ContainerImages() ([]string, error) {
 func ExecSQL(db, sql string) error {
 	_, err := output("exec", config.ServiceContainer(db), db, "-uroot", "-proot", "-e", sql)
 	return err
+}
+
+// ComposeDown takes composeProject down by name; without -f compose reads the cwd's compose.yaml and .env, so it runs in an empty dir.
+func ComposeDown(composeProject string) error {
+	ids, err := ProjectContainers(composeProject)
+	if err != nil {
+		return err
+	}
+	nets, err := output("network", "ls", "-q", "--filter", "label=com.docker.compose.project="+composeProject)
+	if err != nil {
+		return err
+	}
+	if len(ids) == 0 && strings.TrimSpace(nets) == "" { // compose would only warn "No resource found to remove"
+		return nil
+	}
+	dir, err := os.MkdirTemp("", "lodev-down-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	return run("compose", "--env-file", os.DevNull, "--project-directory", dir, "-p", composeProject, "down")
 }
 
 func fields(out string, err error) ([]string, error) {

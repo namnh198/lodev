@@ -27,9 +27,9 @@ func volumeFixture(t *testing.T, reply func(args string) (string, error)) (p *co
 	}
 	p = &config.Project{Name: "shop", Type: "magento", Root: t.TempDir(), PerformanceMode: "bind", VolumeDirs: []string{"pub/media"}}
 	calls = &[]string{}
-	old, oldProj := dockerOutput, projectContainers
-	t.Cleanup(func() { dockerOutput, projectContainers = old, oldProj })
-	projectContainers = func(string) ([]string, error) { return nil, nil }
+	old, oldDown := dockerOutput, composeDownByName
+	t.Cleanup(func() { dockerOutput, composeDownByName = old, oldDown })
+	composeDownByName = func(project string) error { *calls = append(*calls, "down "+project); return nil }
 	dockerOutput = func(a ...string) (string, error) {
 		s := strings.Join(a, " ")
 		*calls = append(*calls, s)
@@ -241,29 +241,19 @@ func deleteFixture(t *testing.T, reply func(string) (string, error)) *[]string {
 
 // remove stops the project by its compose name, so a project with no compose file left goes too.
 func TestDeleteStopsProjectWithoutComposeFile(t *testing.T) {
-	calls := deleteFixture(t, func(s string) (string, error) {
-		if strings.HasPrefix(s, "network ls -q") {
-			return "net-shop", nil // its stack is still there
-		}
-		return "", nil
-	})
+	calls := deleteFixture(t, nil)
 	p, _ := newProjectConfig(t.TempDir(), "shop", "php", "8.3", "", "")
 	if err := deleteProject(p, false, false, true); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.ContainsFunc(*calls, func(c string) bool { return strings.HasSuffix(c, "-p lodev-shop down") }) {
+	if !slices.ContainsFunc(*calls, func(c string) bool { return c == "down lodev-shop" }) {
 		t.Errorf("not stopped: %v", *calls)
 	}
 }
 
 // remove <name> goes by the registered name when the project folder, and its config, is gone.
 func TestRemoveByNameWithFolderGone(t *testing.T) {
-	calls := deleteFixture(t, func(s string) (string, error) {
-		if strings.HasPrefix(s, "network ls -q") {
-			return "net-gone", nil
-		}
-		return "", nil
-	})
+	calls := deleteFixture(t, nil)
 	reg, _ := registry.Load()
 	reg["gone"] = registry.Entry{Path: filepath.Join(t.TempDir(), "deleted"), Domains: []string{"gone.test"}}
 	if err := reg.Save(); err != nil {
@@ -272,7 +262,7 @@ func TestRemoveByNameWithFolderGone(t *testing.T) {
 	if err := runRoot(t, "remove", "gone", "--yes"); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.ContainsFunc(*calls, func(c string) bool { return strings.HasSuffix(c, "-p lodev-gone down") }) {
+	if !slices.ContainsFunc(*calls, func(c string) bool { return c == "down lodev-gone" }) {
 		t.Errorf("not stopped: %v", *calls)
 	}
 	if reg, _ := registry.Load(); slices.Contains(reg.Names(), "gone") {
