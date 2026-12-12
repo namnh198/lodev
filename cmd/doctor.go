@@ -61,6 +61,9 @@ func bytesOf(s string) float64 {
 	return 0
 }
 
+// xdebugProbe connects where Xdebug does, with Xdebug off: on, it would dial the IDE itself and wait.
+const xdebugProbe = `exit(@fsockopen("host.docker.internal", 9003, $n, $m, 1) ? 0 : 1);`
+
 // runDoctor checks the setup; the bool is whether any check failed.
 func runDoctor() ([]checkResult, bool) {
 	var rs []checkResult
@@ -175,6 +178,13 @@ func runDoctor() ([]checkResult, bool) {
 			}
 		}
 		add("project "+name, levelOK, "valid", "")
+		if dockerOK && p.EnableXdebug && containerUp(p.WebContainer()) {
+			if _, err := dockerOutput("exec", p.WebContainer(), "timeout", "2", "php", "-d", "xdebug.mode=off", "-r", xdebugProbe); err != nil {
+				add("xdebug "+name, levelWarn, "nothing listens on host.docker.internal:9003", "start listening in your IDE")
+			} else {
+				add("xdebug "+name, levelOK, "an IDE listens on host.docker.internal:9003", "")
+			}
+		}
 	}
 
 	if dockerOK {

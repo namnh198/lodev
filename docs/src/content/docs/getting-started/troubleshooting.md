@@ -36,6 +36,7 @@ Then look at the logs and the Docker commands:
 | `/etc/hosts has … without … ; fix the file by hand` | lodev's block in the file is half there. | Remove the partial block by hand, then start again. |
 | The browser or `curl` says the certificate is not trusted | lodev's own CA (`~/.lodev/rootCA/rootCA.pem`) is not in your system's trust store. | On macOS: `sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain ~/.lodev/rootCA/rootCA.pem`. lodev prints the commands for Linux and Windows when it creates the CA (the `mkcert is not installed…` block). Or install mkcert and run `mkcert -install`, then remove lodev's CA and start again. |
 | `doctor`: `Local CA` `no ~/.lodev/rootCA/rootCA.pem` | The CA is created on the first start when Docker runs and mkcert is not installed. | `lodev service start`. |
+| `doctor`: `xdebug <project>` `nothing listens on host.docker.internal:9003` | Xdebug is on, but no IDE accepts its connection, so breakpoints never stop. | Start listening for debug connections in your IDE (port 9003). |
 
 ## Projects and containers
 

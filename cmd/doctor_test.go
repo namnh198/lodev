@@ -26,6 +26,9 @@ type doctorEnv struct {
 	globalYAML  string
 	projectGone bool
 	mounts      string // lodev-traefik's mounts as JSON
+	xdebug      bool   // the project has enable_xdebug
+	ideListens  bool   // the PHP connect to host.docker.internal:9003 succeeds
+	execs       *[]string
 }
 
 func healthyDoctor() doctorEnv {
@@ -44,6 +47,7 @@ func runDoctorWith(t *testing.T, e doctorEnv) []checkResult {
 		os.WriteFile(config.GlobalPath(), []byte(e.globalYAML), 0o644)
 	}
 	p, _ := newProjectConfig(t.TempDir(), "shop", "php", "", "", "")
+	p.EnableXdebug = e.xdebug
 	config.SaveProject(p)
 	if e.projectGone {
 		os.RemoveAll(p.Root)
@@ -87,6 +91,13 @@ func runDoctorWith(t *testing.T, e doctorEnv) []checkResult {
 			return e.info, nil
 		case "system":
 			return e.df, nil
+		case "exec":
+			if e.execs != nil {
+				*e.execs = append(*e.execs, strings.Join(a, " "))
+			}
+			if !e.ideListens {
+				return "", errors.New("exit status 1")
+			}
 		}
 		return "", nil
 	}
@@ -185,5 +196,49 @@ func TestDoctorExitCode(t *testing.T) {
 	dockerPing = func() error { return errors.New("down") }
 	if _, failed := runDoctor(); !failed {
 		t.Error("a failing check must fail")
+	}
+}
+
+func TestDoctorXdebugListener(t *testing.T) {
+	const name = "xdebug shop"
+	probe := `exec lodev-shop-web timeout 2 php -d xdebug.mode=off -r exit(@fsockopen("host.docker.internal", 9003, $n, $m, 1) ? 0 : 1);`
+	for _, c := range []struct {
+		desc                string
+		xdebug, listens     bool
+		webState            string
+		level               int
+		detail, fix, probed string
+	}{
+		{desc: "listening", xdebug: true, listens: true, level: levelOK, detail: "an IDE listens on host.docker.internal:9003", probed: probe},
+		{desc: "nothing listens", xdebug: true, level: levelWarn, detail: "nothing listens on host.docker.internal:9003", fix: "start listening in your IDE", probed: probe},
+		{desc: "xdebug off", level: -1},
+		{desc: "web stopped", xdebug: true, webState: `0|{"Status":"exited"}`, level: -1},
+	} {
+		t.Run(c.desc, func(t *testing.T) {
+			e := healthyDoctor()
+			var execs []string
+			e.xdebug, e.ideListens, e.execs = c.xdebug, c.listens, &execs
+			if c.webState != "" {
+				e.states = map[string]string{"lodev-shop-web": c.webState}
+			}
+			rs := runDoctorWith(t, e)
+			if c.level < 0 {
+				for _, r := range rs {
+					if r.Name == name {
+						t.Errorf("unexpected row %+v", r)
+					}
+				}
+				if len(execs) > 0 {
+					t.Errorf("probed: %q", execs)
+				}
+				return
+			}
+			if r := row(t, rs, name); r.Level != c.level || r.Detail != c.detail || r.Fix != c.fix {
+				t.Errorf("%+v", r)
+			}
+			if strings.Join(execs, "\n") != c.probed {
+				t.Errorf("execs %q", execs)
+			}
+		})
 	}
 }
