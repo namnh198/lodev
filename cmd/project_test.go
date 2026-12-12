@@ -1186,6 +1186,25 @@ func TestPublishRetiresRenamedProject(t *testing.T) {
 	}
 }
 
+// A stack with nothing left is not taken down: compose would warn "No resource found to remove".
+func TestComposeDownByNameSkipsEmptyStack(t *testing.T) {
+	runs := stubDocker(t, "")
+	if err := composeDownByName("lodev-old"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(*runs, func(r string) bool { return strings.HasSuffix(r, " -p lodev-old down") }) {
+		t.Errorf("stack with containers not taken down: %v", *runs)
+	}
+	*runs = nil
+	dockerOutput = func(...string) (string, error) { return "", nil }
+	if err := composeDownByName("lodev-old"); err != nil {
+		t.Fatal(err)
+	}
+	if len(*runs) > 0 {
+		t.Errorf("empty stack taken down: %v", *runs)
+	}
+}
+
 // A new project uses the shared database the global config has on: mariadb when mysql is off.
 func TestNewProjectConfigFollowsGlobalDB(t *testing.T) {
 	t.Setenv("LODEV_HOME", t.TempDir())

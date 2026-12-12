@@ -226,6 +226,19 @@ func projectCompose(p *config.Project, sub ...string) error {
 
 // composeDownByName: without -f, compose reads compose.yaml and .env from the cwd, so it gets an empty dir.
 func composeDownByName(project string) error {
+	// down removes containers and networks; with neither left compose only warns "No resource found to remove".
+	label := "label=com.docker.compose.project=" + project
+	ids, err := dockerOutput("ps", "-aq", "--filter", label)
+	if err != nil {
+		return err
+	}
+	nets, err := dockerOutput("network", "ls", "-q", "--filter", label)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(ids+nets) == "" {
+		return nil
+	}
 	dir, err := os.MkdirTemp("", "lodev-down-")
 	if err != nil {
 		return err

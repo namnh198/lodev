@@ -136,6 +136,8 @@ func cleanFixture(t *testing.T) (calls, hostsCalls *[]string, g *config.Global) 
 		switch {
 		case s == "volume ls -q -f label=lodev.project=gone":
 			return "lodev-gone-var", nil
+		case s == "network ls -q --filter label=com.docker.compose.project=lodev-gone":
+			return "net-gone", nil
 		case strings.HasPrefix(s, "volume ls -f label=lodev.project --format"):
 			return "lodev-old-var\told\nlodev-shop-var\tshop\nlodev-gone-var\tgone", nil
 		case strings.HasPrefix(s, "volume "):

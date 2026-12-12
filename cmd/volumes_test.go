@@ -239,7 +239,12 @@ func deleteFixture(t *testing.T, reply func(string) (string, error)) *[]string {
 
 // remove stops the project by its compose name, so a project with no compose file left goes too.
 func TestDeleteStopsProjectWithoutComposeFile(t *testing.T) {
-	calls := deleteFixture(t, nil)
+	calls := deleteFixture(t, func(s string) (string, error) {
+		if strings.HasPrefix(s, "network ls -q") {
+			return "net-shop", nil // its stack is still there
+		}
+		return "", nil
+	})
 	p, _ := newProjectConfig(t.TempDir(), "shop", "php", "8.3", "", "")
 	if err := deleteProject(p, false, false, true); err != nil {
 		t.Fatal(err)
