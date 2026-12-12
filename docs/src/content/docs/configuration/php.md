@@ -72,6 +72,12 @@ Where the image comes from:
 - Delete that line to take the file over.
 - lodev then stops regenerating it, and it is no longer git-ignored.
 
+### PHP in upload folders
+
+- The generated nginx (non-Magento types) and apache configs answer 403 for any `.php` under `/wp-content/uploads/`, so an uploaded script never runs.
+- Images and other files there are served as before.
+- To run PHP from there anyway, take the generated config over and remove that block.
+
 ### Client IP
 
 - PHP's `REMOTE_ADDR` is the client from `X-Forwarded-For`, past Traefik and Varnish.

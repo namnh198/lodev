@@ -17,6 +17,11 @@ server {
         try_files $uri $uri/ /index.php?$query_string;
     }
 
+    # An uploaded script must not run; nginx picks the first matching regex, so this precedes \.php$.
+    location ~* ^/wp-content/uploads/.*\.php$ {
+        deny all;
+    }
+
     location ~ \.php$ {
         try_files $uri =404;
         fastcgi_pass 127.0.0.1:9000;

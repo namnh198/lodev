@@ -12,6 +12,11 @@
         Require all granted
     </Directory>
 
+    # An uploaded script must not run; <Location> is merged after <Directory> and .htaccess, so it wins.
+    <LocationMatch "^/wp-content/uploads/.*\.php$">
+        Require all denied
+    </LocationMatch>
+
     IncludeOptional /etc/apache2/custom.d/*.conf
 
     <FilesMatch \.php$>

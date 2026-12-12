@@ -133,6 +133,19 @@ func TestWebserverConfigEmptyDocroot(t *testing.T) {
 	}
 }
 
+func TestWebserverConfigDeniesPHPInUploads(t *testing.T) {
+	wants := map[string]string{
+		"nginx":  `location ~* ^/wp-content/uploads/.*\.php$ {`,
+		"apache": `<LocationMatch "^/wp-content/uploads/.*\.php$">`,
+	}
+	for ws, want := range wants {
+		b, err := WebserverConfig(&config.Project{Type: "wordpress", Webserver: ws})
+		if err != nil || !strings.Contains(string(b), want) {
+			t.Fatalf("%s: %s %v", ws, b, err)
+		}
+	}
+}
+
 func TestTraefikDynamicGolden(t *testing.T) {
 	b, err := TraefikDynamic([]string{"lodev-services", "shop"})
 	golden(t, "traefik-dynamic", must(t)(b, err))
