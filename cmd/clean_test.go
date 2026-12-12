@@ -169,7 +169,8 @@ func TestCleanGoneProject(t *testing.T) {
 	goneData := []string{filepath.Join(g.DataPath(), "web", "gone-web"), filepath.Join(config.Home(), "snapshots", "gone")}
 
 	out, _, err := runConfig(t, newCleanCmd, "--dry-run")
-	if err != nil || !strings.Contains(out, "gone") || len(*hostsCalls) != 0 || slices.ContainsFunc(*calls, func(s string) bool { return strings.Contains(s, "gone") }) {
+	dropCmd := "docker exec lodev-mysql mysql -uroot -proot -e 'DROP DATABASE IF EXISTS `gone`'"
+	if err != nil || !strings.Contains(out, dropCmd) || len(*hostsCalls) != 0 || slices.ContainsFunc(*calls, func(s string) bool { return strings.Contains(s, "gone") }) {
 		t.Fatalf("--dry-run: %q %q %v", out, *calls, err)
 	}
 
@@ -198,8 +199,8 @@ func TestCleanGoneProject(t *testing.T) {
 	if !slices.Equal(*hostsCalls, []string{"gone"}) {
 		t.Errorf("hosts %v", *hostsCalls)
 	}
-	if !strings.Contains(out, "database gone, if it had one, is kept") {
-		t.Errorf("no database note: %q", out)
+	if !strings.Contains(out, "Removed gone") {
+		t.Errorf("no removal line: %q", out)
 	}
 }
 
@@ -255,5 +256,32 @@ func TestCleanOldSnapshots(t *testing.T) {
 	left, _ := os.ReadDir(snaps)
 	if len(left) != 1 || left[0].Name() != "s2" {
 		t.Errorf("left %v", left)
+	}
+}
+
+// One item that cannot be removed is reported; clean goes on with the rest and fails at the end.
+func TestCleanGoesOnAfterAFailure(t *testing.T) {
+	calls, _, g := cleanFixture(t)
+	orphan := filepath.Join(g.DataPath(), "web", "old-web")
+	writeFile(t, filepath.Join(orphan, "x"), "x")
+	reply := dockerOutput
+	dockerOutput = func(a ...string) (string, error) {
+		if strings.Join(a, " ") == "volume rm lodev-gone-var" {
+			return "", errors.New("volume is in use")
+		}
+		return reply(a...)
+	}
+	_, stderr, err := runConfig(t, newCleanCmd, "--yes")
+	if err == nil || err.Error() != "clean: 1 item(s) could not be removed (see the warnings above)" {
+		t.Fatalf("err %v", err)
+	}
+	if !strings.Contains(stderr, "gone: volume is in use") {
+		t.Errorf("stderr %q", stderr)
+	}
+	if _, err := os.Stat(orphan); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("orphan kept after the failure: %v", err)
+	}
+	if !slices.Contains(*calls, "rmi lodev/php:latest") {
+		t.Errorf("images skipped after the failure: %v", *calls)
 	}
 }

@@ -44,9 +44,13 @@ func snapshotTargets(p *config.Project) []dbTarget {
 	return out
 }
 
-func snapshotDir(project, name string) string {
-	return filepath.Join(config.Home(), "snapshots", project, name)
-}
+// snapshotsRoot holds every project's snapshots.
+func snapshotsRoot() string { return filepath.Join(config.Home(), "snapshots") }
+
+// projectSnapshots holds project's snapshots.
+func projectSnapshots(project string) string { return filepath.Join(snapshotsRoot(), project) }
+
+func snapshotDir(project, name string) string { return filepath.Join(projectSnapshots(project), name) }
 
 func snapshotFile(service string) string {
 	if service == "mongodb" {
@@ -78,7 +82,7 @@ type snapshotEntry struct {
 
 // snapshotsOf lists a project's snapshots, newest first.
 func snapshotsOf(project string) ([]snapshotEntry, error) {
-	dirs, err := os.ReadDir(filepath.Join(config.Home(), "snapshots", project))
+	dirs, err := os.ReadDir(projectSnapshots(project))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}

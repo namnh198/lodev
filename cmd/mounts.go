@@ -45,12 +45,10 @@ func prepareMounts(g *config.Global, p *config.Project, img string) (templates.M
 	return templates.Mounts{HomeDir: home, GlobalHomeAdditional: globalAdd, ProjectHomeAdditional: projectAdd, ApacheSnapshot: apacheSnap, Volumes: vols}, nil
 }
 
-// removeMounts drops p's web mounts when the project is removed: the copies go, the home (caches
-// and histories) stays, and the volumes go only with dropVolumes, after asking.
 // projectData is what lodev keeps for project name outside its folder: the home and snapshot
 // folders that exist, and its performance_mode volumes.
 func projectData(g *config.Global, name string) (dirs, vols []string, err error) {
-	for _, d := range []string{filepath.Join(g.DataPath(), "web", name+"-web"), filepath.Join(config.Home(), "snapshots", name)} {
+	for _, d := range []string{webHome(g, name), projectSnapshots(name)} {
 		if _, err := os.Stat(d); err == nil {
 			dirs = append(dirs, d)
 		}
@@ -138,8 +136,17 @@ func removeData(p *config.Project, dropDB, keepData, yes bool) error {
 
 // projectHome is p's data folder, mounted at /var/lib/lodev/home: the container's caches and
 // histories, plus the homeadditional/ and apache/ copies start takes.
-func projectHome(g *config.Global, p *config.Project) string {
-	return filepath.Join(g.DataPath(), "web", p.Name+"-web")
+func projectHome(g *config.Global, p *config.Project) string { return webHome(g, p.Name) }
+
+// webHomeSuffix ends each project's folder under webHomes.
+const webHomeSuffix = "-web"
+
+// webHomes holds every project's home folder.
+func webHomes(g *config.Global) string { return filepath.Join(g.DataPath(), "web") }
+
+// webHome is project name's home folder, also for a name whose config is gone.
+func webHome(g *config.Global, name string) string {
+	return filepath.Join(webHomes(g), name+webHomeSuffix)
 }
 
 // projectHomeAdditional is the copy of p's .lodev/homeadditional the web container mounts.

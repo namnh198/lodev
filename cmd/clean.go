@@ -62,8 +62,7 @@ func goneProjects(g *config.Global, reg registry.Registry) ([]goneProject, error
 // folders, and volumes labelled lodev.project=<x> (shared services' volumes carry no such label).
 func orphanData(g *config.Global, reg registry.Registry) (dirs, vols []string, err error) {
 	known := func(name string) bool { _, ok := reg[name]; return ok }
-	webDir, snapDir := filepath.Join(g.DataPath(), "web"), filepath.Join(config.Home(), "snapshots")
-	for dir, suffix := range map[string]string{webDir: "-web", snapDir: ""} {
+	for dir, suffix := range map[string]string{webHomes(g): webHomeSuffix, snapshotsRoot(): ""} {
 		entries, err := os.ReadDir(dir)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, nil, err
@@ -123,7 +122,7 @@ func removeGone(reg registry.Registry, gp goneProject, out io.Writer) error {
 	if err := reg.Save(); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "Removed %s; database %s, if it had one, is kept (DROP DATABASE `%[2]s` in mysql or mariadb)\n", gp.name, p.DBName())
+	fmt.Fprintf(out, "Removed %s\n", gp.name)
 	return nil
 }
 
@@ -223,9 +222,17 @@ func newCleanCmd() *cobra.Command {
 				return err
 			}
 			out := c.OutOrStdout()
-			if len(oldSnaps) > 0 {
-				fmt.Fprintln(out, "Older snapshots (each project keeps its newest):")
-				printTable(out, []string{"SNAPSHOT", "SIZE"}, oldSnaps)
+			if len(gone) > 0 {
+				rows := make([][]string, len(gone))
+				for i, gp := range gone {
+					rows[i] = []string{gp.name, gp.path, strings.TrimPrefix(dataList(gp.dirs, gp.vols)+", image "+config.ProjectImage(gp.name), ", ")}
+				}
+				fmt.Fprintln(out, "Projects whose folder is gone (container, hosts entries, certificate and route go too):")
+				printTable(out, []string{"PROJECT", "PATH", "DATA"}, rows)
+				fmt.Fprintln(out, "Their databases, if any, are kept. To drop one (lodev-mariadb and mariadb for MariaDB):")
+				for _, gp := range gone {
+					fmt.Fprintf(out, "  docker exec lodev-mysql mysql -uroot -proot -e 'DROP DATABASE IF EXISTS `%s`'\n", (&config.Project{Name: gp.name}).DBName())
+				}
 			}
 			if len(orphanDirs)+len(orphanVols) > 0 {
 				var rows [][]string
@@ -238,13 +245,9 @@ func newCleanCmd() *cobra.Command {
 				fmt.Fprintln(out, "Data of projects lodev no longer knows:")
 				printTable(out, []string{"DATA"}, rows)
 			}
-			if len(gone) > 0 {
-				rows := make([][]string, len(gone))
-				for i, gp := range gone {
-					rows[i] = []string{gp.name, gp.path, strings.TrimPrefix(dataList(gp.dirs, gp.vols)+", image "+config.ProjectImage(gp.name), ", ")}
-				}
-				fmt.Fprintln(out, "Projects whose folder is gone (container, hosts entries, certificate and route go too):")
-				printTable(out, []string{"PROJECT", "PATH", "DATA"}, rows)
+			if len(oldSnaps) > 0 {
+				fmt.Fprintln(out, "Older snapshots (each project keeps its newest):")
+				printTable(out, []string{"SNAPSHOT", "SIZE"}, oldSnaps)
 			}
 			if len(cands) > 0 {
 				rows := make([][]string, len(cands))
@@ -270,17 +273,30 @@ func newCleanCmd() *cobra.Command {
 			if dry || !confirm("Delete these?", yes) {
 				return nil
 			}
+			// One item that fails is reported; the rest still go.
+			failed := 0
+			fail := func(what string, err error) {
+				ui.Warn("%s: %v", what, err)
+				failed++
+			}
 			for _, gp := range gone {
 				if err := removeGone(reg, gp, out); err != nil {
-					return err
+					fail(gp.name, err)
 				}
 			}
-			if err := deleteData(orphanDirs, orphanVols); err != nil {
-				return err
+			for _, d := range orphanDirs {
+				if err := deleteData([]string{d}, nil); err != nil {
+					fail(d, err)
+				}
+			}
+			for _, v := range orphanVols {
+				if err := deleteData(nil, []string{v}); err != nil {
+					fail(v, err)
+				}
 			}
 			for _, row := range oldSnaps {
 				if err := os.RemoveAll(row[0]); err != nil {
-					return err
+					fail(row[0], err)
 				}
 			}
 			removed := 0
@@ -292,11 +308,16 @@ func newCleanCmd() *cobra.Command {
 				removed++
 			}
 			ui.Success("Removed %d image(s)", removed)
-			if keepCache {
-				return nil
+			if !keepCache {
+				// docker prints the space it reclaimed.
+				if err := dockerRun("builder", "prune", "-f", "--filter", "until=168h"); err != nil {
+					fail("build cache", err)
+				}
 			}
-			// docker prints the space it reclaimed.
-			return dockerRun("builder", "prune", "-f", "--filter", "until=168h")
+			if failed > 0 {
+				return fmt.Errorf("clean: %d item(s) could not be removed (see the warnings above)", failed)
+			}
+			return nil
 		},
 	}
 	c.Flags().Bool("dry-run", false, "only list what would be removed")
