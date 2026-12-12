@@ -27,13 +27,19 @@ type goneProject struct {
 }
 
 // unreachable says why path cannot be taken for a deleted folder, or "" when it can: a missing
-// parent is a disk that is not mounted (anywhere), not a deleted project.
+// or empty parent is a disk that is not mounted (anywhere; Linux leaves the mount point empty), not
+// a deleted project.
 func unreachable(path string) string {
 	if !filepath.IsAbs(path) {
 		return "its path is empty or relative"
 	}
-	if _, err := os.Stat(filepath.Dir(path)); err != nil {
-		return "its parent folder " + filepath.Dir(path) + " is missing (a disk that is not mounted?)"
+	parent := filepath.Dir(path)
+	siblings, err := os.ReadDir(parent)
+	if err != nil {
+		return "its parent folder " + parent + " is missing (a disk that is not mounted?)"
+	}
+	if len(siblings) == 0 {
+		return "its parent folder " + parent + " is empty (a disk that is not mounted?)"
 	}
 	return ""
 }
@@ -47,7 +53,7 @@ func goneProjects(g *config.Global, reg registry.Registry) ([]goneProject, error
 			continue
 		}
 		if why := unreachable(path); why != "" {
-			ui.Info("%s: %s; skipped", name, why)
+			ui.Warn("%s (%s): %s; skipped", name, path, why)
 			continue
 		}
 		dirs, vols, err := projectData(g, name)

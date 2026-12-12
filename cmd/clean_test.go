@@ -149,7 +149,9 @@ func cleanFixture(t *testing.T) (calls, hostsCalls *[]string, g *config.Global) 
 	old := applyHosts
 	t.Cleanup(func() { applyHosts = old })
 	applyHosts = func(name string, d []string) error { *hostsCalls = append(*hostsCalls, name); return nil }
-	if err := (registry.Registry{"shop": {Path: t.TempDir()}, "gone": {Path: filepath.Join(t.TempDir(), "gone")}}).Save(); err != nil {
+	parent := t.TempDir()
+	writeFile(t, filepath.Join(parent, "other", "index.php"), "") // a deleted folder's parent still holds its siblings
+	if err := (registry.Registry{"shop": {Path: t.TempDir()}, "gone": {Path: filepath.Join(parent, "gone")}}).Save(); err != nil {
 		t.Fatal(err)
 	}
 	g, err := config.LoadGlobal()
@@ -224,6 +226,33 @@ func TestCleanSkipsUnreachableProjects(t *testing.T) {
 		t.Errorf("gone's home deleted: %v", err)
 	}
 	if reg, _ := registry.Load(); len(reg) != 4 {
+		t.Errorf("registry %v", reg)
+	}
+}
+
+// An unmounted Linux mount point stays as an empty folder: a project under it is skipped, with its
+// name, path and reason printed, and keeps its data.
+func TestCleanSkipsProjectUnderEmptyParent(t *testing.T) {
+	calls, hostsCalls, g := cleanFixture(t)
+	mount := t.TempDir()
+	reg, _ := registry.Load()
+	reg["gone"] = registry.Entry{Path: filepath.Join(mount, "gone")}
+	if err := reg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	out, stderr, err := runConfig(t, newCleanCmd, "--yes")
+	if err != nil || strings.Contains(out, "Removed") || len(*hostsCalls) != 0 || slices.Contains(*calls, "volume rm lodev-gone-var") {
+		t.Fatalf("out %q calls %q hosts %q %v", out, *calls, *hostsCalls, err)
+	}
+	for _, want := range []string{"gone", filepath.Join(mount, "gone"), mount + " is empty", "not mounted"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("skip message lacks %q: %q", want, stderr)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(g.DataPath(), "web", "gone-web")); err != nil {
+		t.Errorf("gone's home deleted: %v", err)
+	}
+	if reg, _ := registry.Load(); reg["gone"].Path == "" {
 		t.Errorf("registry %v", reg)
 	}
 }
