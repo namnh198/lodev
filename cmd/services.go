@@ -53,9 +53,13 @@ func checkPort(p int) error {
 	return fmt.Errorf("port %d is in use:\n%s", p, owner)
 }
 
-// ensureDBConfig writes the default ~/.lodev/services/<db>/lodev.cnf for mysql and mariadb when
-// missing; the user's edits are kept (and moved from the older ~/.lodev/<db>/). Created here, not
-// by Docker, which would make a root-owned folder.
+// oldDBConfigLine is in the lodev.cnf an older lodev wrote with its own settings.
+const oldDBConfigLine = "writes this file only when it is missing"
+
+// ensureDBConfig writes ~/.lodev/services/<db>/lodev.cnf for mysql and mariadb while it is missing
+// or still generated; one without the marker is the user's (moved from the older ~/.lodev/<db>/).
+// One written by an older lodev is backed up first. Created here, not by Docker, which would make
+// a root-owned folder.
 func ensureDBConfig() error {
 	data, err := templates.FS.ReadFile("db.cnf")
 	if err != nil {
@@ -63,15 +67,21 @@ func ensureDBConfig() error {
 	}
 	for _, db := range []string{"mysql", "mariadb"} {
 		f := filepath.Join(config.Home(), "services", db, "lodev.cnf")
-		if _, err := os.Stat(f); err == nil {
-			continue
-		}
 		if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
 			return err
 		}
 		oldDir := filepath.Join(config.Home(), db)
-		if err := os.Rename(filepath.Join(oldDir, "lodev.cnf"), f); err == nil {
+		if _, err := os.Stat(f); errors.Is(err, fs.ErrNotExist) && os.Rename(filepath.Join(oldDir, "lodev.cnf"), f) == nil {
 			os.Remove(oldDir) // only when now empty
+		}
+		if b, err := os.ReadFile(f); err == nil && strings.Contains(string(b), oldDBConfigLine) {
+			bak := f + ".bak-" + time.Now().Format("20060102-150405")
+			if err := os.Rename(f, bak); err != nil {
+				return err
+			}
+			ui.Warn("%s held lodev's old MySQL settings: kept as %s. The new file leaves the server's defaults; to keep a setting, copy it in, delete its lodev-generated line, then run docker restart lodev-%s", f, bak, db)
+		}
+		if !generated(f) {
 			continue
 		}
 		if err := os.WriteFile(f, data, 0o644); err != nil {

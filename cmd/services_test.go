@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bytes"
 	"errors"
 	"maps"
 	"net"
@@ -12,6 +13,7 @@ import (
 	"testing"
 
 	"lodev/internal/config"
+	"lodev/internal/templates"
 	"lodev/internal/ui"
 )
 
@@ -609,26 +611,75 @@ func TestSetServices(t *testing.T) {
 	}
 }
 
+// lodev.cnf starts generated: only comments and an empty [mysqld], so the server's defaults apply.
+// lodev rewrites it while the marker line is there; without it, it is the user's.
 func TestEnsureDBConfig(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("LODEV_HOME", home)
 	if err := ensureDBConfig(); err != nil {
 		t.Fatal(err)
 	}
+	want, _ := templates.FS.ReadFile("db.cnf")
 	for _, db := range []string{"mysql", "mariadb"} {
 		b, err := os.ReadFile(filepath.Join(home, "services", db, "lodev.cnf"))
-		if err != nil || !strings.HasPrefix(string(b), "# ") || !strings.Contains(string(b), "[mysqld]\n") ||
-			!strings.Contains(string(b), "max_allowed_packet=500M") || !strings.Contains(string(b), "binlog_expire_logs_seconds=864000") || !strings.Contains(string(b), "max_binlog_size=100M") || !strings.Contains(string(b), "loose-default_authentication_plugin=mysql_native_password") {
+		if err != nil || !bytes.Equal(b, want) || !strings.HasPrefix(string(b), templates.GeneratedMarker+"\n") {
 			t.Fatalf("%s: %q %v", db, b, err)
 		}
+		for _, line := range strings.Split(string(b), "\n") {
+			if line != "" && line != "[mysqld]" && !strings.HasPrefix(line, "#") {
+				t.Errorf("%s: active setting %q", db, line)
+			}
+		}
+		if !strings.Contains(string(b), "# max_allowed_packet=500M") || strings.Contains(string(b), "only when it is missing") {
+			t.Errorf("%s: %q", db, b)
+		}
 	}
-	mine := filepath.Join(home, "services", "mysql", "lodev.cnf")
+	// Still generated: rewritten.
+	gen := filepath.Join(home, "services", "mysql", "lodev.cnf")
+	os.WriteFile(gen, []byte(templates.GeneratedMarker+"\n[mysqld]\nmax_connections=500\n"), 0o644)
+	// The marker deleted: the user's.
+	mine := filepath.Join(home, "services", "mariadb", "lodev.cnf")
 	os.WriteFile(mine, []byte("[mysqld]\nmax_connections=500\n"), 0o644)
 	if err := ensureDBConfig(); err != nil {
 		t.Fatal(err)
 	}
+	if b, _ := os.ReadFile(gen); !bytes.Equal(b, want) {
+		t.Errorf("generated config not rewritten: %q", b)
+	}
 	if b, _ := os.ReadFile(mine); string(b) != "[mysqld]\nmax_connections=500\n" {
 		t.Errorf("user's config overwritten: %q", b)
+	}
+}
+
+// A lodev.cnf written by an older lodev (its old header line, edited or not) is backed up and
+// replaced, with a warning naming the backup.
+func TestEnsureDBConfigBacksUpOldDefaults(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("LODEV_HOME", home)
+	f := filepath.Join(home, "services", "mysql", "lodev.cnf")
+	old := "# lodev's MySQL/MariaDB settings, mounted as /etc/mysql/conf.d/zz-lodev.cnf. Edit freely: lodev\n" +
+		"# writes this file only when it is missing. Apply with `docker restart lodev-mysql` (or lodev-mariadb).\n[mysqld]\nmax_allowed_packet=500M\n"
+	os.MkdirAll(filepath.Dir(f), 0o755)
+	os.WriteFile(f, []byte(old), 0o644)
+	_, e, restore := ui.Capture(false)
+	err := ensureDBConfig()
+	restore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _ := templates.FS.ReadFile("db.cnf")
+	if b, _ := os.ReadFile(f); !bytes.Equal(b, want) {
+		t.Errorf("not replaced: %q", b)
+	}
+	baks, _ := filepath.Glob(f + ".bak-*")
+	if len(baks) != 1 {
+		t.Fatalf("backups %v", baks)
+	}
+	if b, _ := os.ReadFile(baks[0]); string(b) != old {
+		t.Errorf("backup %q", b)
+	}
+	if !strings.Contains(e.String(), f+" held lodev's old MySQL settings: kept as "+baks[0]) {
+		t.Errorf("stderr %q", e.String())
 	}
 }
 
