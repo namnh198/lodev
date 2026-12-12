@@ -27,6 +27,20 @@ func renderTable(headers []string, rows [][]string) string {
 		Render()
 }
 
+// statusColors colors a project's status in lodev list: running, or not running.
+var statusColors = map[string]lipgloss.Style{
+	"running": lipgloss.NewStyle().Foreground(lipgloss.Green),
+	"stopped": lipgloss.NewStyle().Foreground(lipgloss.Red),
+	"exited":  lipgloss.NewStyle().Foreground(lipgloss.Red),
+}
+
+func paintStatus(status string) string {
+	if s, ok := statusColors[status]; ok {
+		return s.Render(status)
+	}
+	return status
+}
+
 // printTable writes the table to w, dropping colors w cannot show (a pipe, NO_COLOR).
 func printTable(w io.Writer, headers []string, rows [][]string) {
 	lipgloss.Fprintln(w, renderTable(headers, rows))

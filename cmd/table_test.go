@@ -69,3 +69,15 @@ func TestListTable(t *testing.T) {
 		t.Errorf("domains missing:\n%s", out)
 	}
 }
+
+// list shows a running project in green and a stopped one in red; printTable drops the color off a terminal.
+func TestPaintStatus(t *testing.T) {
+	for status, code := range map[string]string{"running": "\x1b[32m", "stopped": "\x1b[31m", "exited": "\x1b[31m"} {
+		if got := paintStatus(status); !strings.HasPrefix(got, code) || !strings.Contains(got, status) {
+			t.Errorf("%s: %q", status, got)
+		}
+	}
+	if got := paintStatus("paused"); got != "paused" {
+		t.Errorf("paused: %q", got)
+	}
+}

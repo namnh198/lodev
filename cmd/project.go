@@ -991,7 +991,7 @@ func init() {
 				if domains == "" {
 					domains = "CLI"
 				}
-				rows = append(rows, []string{name, status(name), typ, domains, commands.ShortPath(e.Path)})
+				rows = append(rows, []string{name, paintStatus(status(name)), typ, domains, commands.ShortPath(e.Path)})
 			}
 			printTable(c.OutOrStdout(), []string{"NAME", "STATUS", "TYPE", "DOMAINS", "PATH"}, rows)
 			return nil
