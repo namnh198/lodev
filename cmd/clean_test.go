@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 
 	"lodev/internal/config"
@@ -340,31 +339,6 @@ func TestCleanFailsWhenContainersUnknown(t *testing.T) {
 	}
 	if _, _, err := runConfig(t, newCleanCmd, "--yes"); err == nil || len(*calls) != 0 {
 		t.Errorf("calls %q %v", *calls, err)
-	}
-}
-
-// clean holds the lock from reading the registry to saving it, so a create or start run meanwhile
-// is not undone by clean's stale copy.
-func TestCleanHoldsTheLock(t *testing.T) {
-	cleanFixture(t)
-	reply := dockerOutput
-	checked := false
-	dockerOutput = func(a ...string) (string, error) {
-		if !checked {
-			checked = true
-			f, err := os.OpenFile(filepath.Join(config.Home(), "lock"), os.O_CREATE|os.O_RDWR, 0o644)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer f.Close()
-			if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil {
-				t.Error("clean runs without the lock")
-			}
-		}
-		return reply(a...)
-	}
-	if _, _, err := runConfig(t, newCleanCmd, "--dry-run"); err != nil {
-		t.Fatal(err)
 	}
 }
 

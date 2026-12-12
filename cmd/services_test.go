@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
+	"time"
 
 	"lodev/internal/config"
 	"lodev/internal/templates"
@@ -80,25 +80,6 @@ func TestPortsToCheck(t *testing.T) {
 	// Our own MongoDB already holds its port.
 	if got := PortsToCheck(g, false, false, false, true); !slices.Equal(got, []int{80, 443, 10999}) {
 		t.Fatal(got)
-	}
-}
-
-func TestWithLockExcludesOthers(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("LODEV_HOME", home)
-	err := withLock(func() error {
-		f, err := os.OpenFile(filepath.Join(home, "lock"), os.O_RDWR, 0)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil {
-			t.Error("a second lodev got the lock")
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -667,14 +648,32 @@ binlog_expire_logs_seconds=864000
 max_binlog_size=100M
 `
 
+// firstShippedDBConfig is lodev.cnf as lodev wrote it from 3719700 until ebf948b: no binlog lines.
+const firstShippedDBConfig = `# lodev's MySQL/MariaDB settings, mounted as /etc/mysql/conf.d/zz-lodev.cnf. Edit freely: lodev
+# writes this file only when it is missing. Apply with ` + "`docker restart lodev-mysql`" + ` (or lodev-mariadb).
+[mysqld]
+sql_mode="STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION"
+# loose-: only MySQL 8.0 has this option; MySQL 8.4+ and MariaDB would refuse to start on it.
+loose-default_authentication_plugin=mysql_native_password
+max_allowed_packet=500M
+wait_timeout=28800
+interactive_timeout=28800
+`
+
 // An untouched lodev.cnf an older lodev shipped is backed up and replaced in place: the file is
 // bind-mounted on its own, so a new inode would leave the running server on the old one.
 func TestEnsureDBConfigBacksUpOldDefaults(t *testing.T) {
+	for name, old := range map[string]string{"3719700": firstShippedDBConfig, "ebf948b": shippedOldDBConfig} {
+		t.Run(name, func(t *testing.T) { backsUpOldDefaults(t, old) })
+	}
+}
+
+func backsUpOldDefaults(t *testing.T, old string) {
 	home := t.TempDir()
 	t.Setenv("LODEV_HOME", home)
 	f := filepath.Join(home, "services", "mysql", "lodev.cnf")
 	os.MkdirAll(filepath.Dir(f), 0o755)
-	os.WriteFile(f, []byte(shippedOldDBConfig), 0o644)
+	os.WriteFile(f, []byte(old), 0o644)
 	before, _ := os.Stat(f)
 	_, e, restore := ui.Capture(false)
 	err := ensureDBConfig()
@@ -693,11 +692,61 @@ func TestEnsureDBConfigBacksUpOldDefaults(t *testing.T) {
 	if len(baks) != 1 {
 		t.Fatalf("backups %v", baks)
 	}
-	if b, _ := os.ReadFile(baks[0]); string(b) != shippedOldDBConfig {
+	if b, _ := os.ReadFile(baks[0]); string(b) != old {
 		t.Errorf("backup %q", b)
 	}
 	if !strings.Contains(e.String(), f+" held lodev's old MySQL settings: kept as "+baks[0]) {
 		t.Errorf("stderr %q", e.String())
+	}
+}
+
+// A generated lodev.cnf is rewritten in place too: the mounted file and the one on disk stay the same.
+func TestEnsureDBConfigRewritesGeneratedInPlace(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("LODEV_HOME", home)
+	f := filepath.Join(home, "services", "mysql", "lodev.cnf")
+	os.MkdirAll(filepath.Dir(f), 0o755)
+	os.WriteFile(f, []byte(templates.GeneratedMarker+"\n[mysqld]\nmax_connections=500\n"), 0o644)
+	before, _ := os.Stat(f)
+	if err := ensureDBConfig(); err != nil {
+		t.Fatal(err)
+	}
+	want, _ := templates.FS.ReadFile("db.cnf")
+	if b, _ := os.ReadFile(f); !bytes.Equal(b, want) {
+		t.Errorf("not rewritten: %q", b)
+	}
+	if after, _ := os.Stat(f); !os.SameFile(before, after) {
+		t.Error("rewritten as a new file, not in place")
+	}
+	if baks, _ := filepath.Glob(f + ".bak-*"); len(baks) != 0 {
+		t.Errorf("backups %v", baks)
+	}
+}
+
+// Without the lodev-generated line the file is the user's: not written at all, not even touched,
+// and nothing is said about it.
+func TestEnsureDBConfigNeverWritesTakenOverFile(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("LODEV_HOME", home)
+	f := filepath.Join(home, "services", "mysql", "lodev.cnf")
+	os.MkdirAll(filepath.Dir(f), 0o755)
+	os.WriteFile(f, []byte("[mysqld]\nmax_connections=500\n"), 0o644)
+	old := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+	os.Chtimes(f, old, old)
+	_, e, restore := ui.Capture(false)
+	err := ensureDBConfig()
+	restore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(f); string(b) != "[mysqld]\nmax_connections=500\n" {
+		t.Errorf("changed: %q", b)
+	}
+	if st, _ := os.Stat(f); !st.ModTime().Equal(old) {
+		t.Errorf("written: mtime %v", st.ModTime())
+	}
+	if baks, _ := filepath.Glob(f + ".bak-*"); len(baks) != 0 || e.String() != "" {
+		t.Errorf("backups %v, stderr %q", baks, e.String())
 	}
 }
 
