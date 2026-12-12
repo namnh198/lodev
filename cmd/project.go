@@ -423,6 +423,11 @@ func ensureServices(p *config.Project) error {
 	if err != nil {
 		return err
 	}
+	for _, db := range p.Services {
+		if other := otherDB[db]; other != "" && !g.Services[db] && g.Services[other] && dbPortPublished(g) {
+			return fmt.Errorf("project %s uses %s, which is off while %s is on and a database publishes a host port: switch it with lodev config --remove-services=%s --add-services=%s, or run lodev service enable %s", p.Name, db, other, db, other, db)
+		}
+	}
 	needed := append(append([]string{"traefik"}, g.EnabledServices()...), p.Services...)
 	if !slices.ContainsFunc(needed, func(svc string) bool { return !containerRunning(config.ServiceContainer(svc)) }) {
 		if !oldTraefik() {

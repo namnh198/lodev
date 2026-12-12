@@ -745,3 +745,35 @@ func TestServicesComposeUpKeepsOldCertsUntilUp(t *testing.T) {
 		t.Errorf("dynamic.yaml kept after up: %v", err)
 	}
 }
+
+// Enabling one database turns the other off only when either publishes a host port (both want it).
+func TestEnableServicesDBPorts(t *testing.T) {
+	for _, c := range []struct {
+		global  string
+		mysqlOn bool
+	}{
+		{"services:\n  mysql: true\n", true},
+		{"ports:\n  mysql: \"3306\"\nservices:\n  mysql: true\n", false},
+		{"ports:\n  mariadb: \"3307\"\nservices:\n  mysql: true\n", false},
+	} {
+		t.Setenv("LODEV_HOME", t.TempDir())
+		writeGlobalFile(t, c.global)
+		calls := stubDocker(t, "")
+		defer func(o func() error) { servicesUpFn = o }(servicesUpFn)
+		servicesUpFn = func() error { return nil }
+		_, e, restore := ui.Capture(false)
+		if err := enableServices([]string{"mariadb"}); err != nil {
+			t.Fatal(err)
+		}
+		restore()
+		g, err := config.LoadGlobal()
+		if err != nil {
+			t.Fatal(err)
+		}
+		removed := slices.ContainsFunc(*calls, func(s string) bool { return strings.HasSuffix(s, "rm -sf mysql") })
+		warned := strings.Contains(e.String(), "mysql is turned off: it and mariadb cannot both publish a host port")
+		if !g.Services["mariadb"] || g.Services["mysql"] != c.mysqlOn || removed == c.mysqlOn || warned == c.mysqlOn {
+			t.Errorf("%q: services %v, removed %v, stderr %q", c.global, g.Services, removed, e.String())
+		}
+	}
+}

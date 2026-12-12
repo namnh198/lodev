@@ -1202,3 +1202,23 @@ func TestNewProjectConfigFollowsGlobalDB(t *testing.T) {
 	}
 }
 
+// A project still on mysql while the global config has only mariadb on and a database publishes a
+// host port: start stops with the fix instead of turning mysql back on. Without a port,
+// TestEnsureServices starts it for now.
+func TestEnsureServicesOtherDBOn(t *testing.T) {
+	t.Setenv("LODEV_HOME", t.TempDir())
+	writeGlobalFile(t, "ports:\n  mariadb: \"3306\"\nservices:\n  mysql: false\n  mariadb: true\n")
+	stubDocker(t, "")
+	defer func(o func() error) { servicesUpFn = o }(servicesUpFn)
+	defer func(o func(string) bool) { containerRunning = o }(containerRunning)
+	ups := 0
+	servicesUpFn = func() error { ups++; return nil }
+	containerRunning = func(string) bool { return false }
+	const want = "project shop uses mysql, which is off while mariadb is on and a database publishes a host port: switch it with lodev config --remove-services=mysql --add-services=mariadb, or run lodev service enable mysql"
+	if err := ensureServices(&config.Project{Name: "shop", Services: []string{"mysql", "redis"}}); err == nil || err.Error() != want {
+		t.Fatalf("err %v", err)
+	}
+	if ups != 0 {
+		t.Errorf("servicesUp calls %d", ups)
+	}
+}

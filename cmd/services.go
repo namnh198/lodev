@@ -475,6 +475,45 @@ func setServices(svcs []string, on bool) error {
 	return err
 }
 
+// otherDB pairs the two shared databases: a project uses one of them, never both.
+var otherDB = map[string]string{"mysql": "mariadb", "mariadb": "mysql"}
+
+// dbPortPublished reports whether mysql or mariadb publishes a host port: then only one may run.
+func dbPortPublished(g *config.Global) bool { return g.Ports.MySQL != "" || g.Ports.MariaDB != "" }
+
+// enableServices turns svcs on and brings the shared services up. Enabling one database turns the
+// other off when either publishes a host port; without one they run side by side.
+func enableServices(svcs []string) error {
+	g, err := loadGlobalForEdit()
+	if err != nil {
+		return err
+	}
+	var off []string
+	for _, db := range svcs {
+		if other := otherDB[db]; other != "" && g.Services[other] && !slices.Contains(svcs, other) && dbPortPublished(g) {
+			off = append(off, other)
+		}
+	}
+	if err := setServices(svcs, true); err != nil {
+		return err
+	}
+	if len(off) > 0 {
+		if err := setServices(off, false); err != nil {
+			return err
+		}
+		if err := removeServices(off); err != nil {
+			return err
+		}
+		for _, svc := range off {
+			ui.Warn("%s is turned off: it and %s cannot both publish a host port (ports.mysql, ports.mariadb)", svc, otherDB[svc])
+			if err := warnProjectsUsing(svc); err != nil {
+				return err
+			}
+		}
+	}
+	return servicesUpFn()
+}
+
 func init() {
 	servicesCmd := &cobra.Command{Use: "service", Aliases: []string{"services", "svc"}, Short: "Manage the shared services stack"}
 
@@ -543,12 +582,7 @@ func init() {
 			if err != nil {
 				return err
 			}
-			return withLock(func() error {
-				if err := setServices(svcs, true); err != nil {
-					return err
-				}
-				return servicesUp()
-			})
+			return withLock(func() error { return enableServices(svcs) })
 		},
 	}
 
