@@ -27,8 +27,9 @@ func volumeFixture(t *testing.T, reply func(args string) (string, error)) (p *co
 	}
 	p = &config.Project{Name: "shop", Type: "magento", Root: t.TempDir(), PerformanceMode: "bind", VolumeDirs: []string{"pub/media"}}
 	calls = &[]string{}
-	old := dockerOutput
-	t.Cleanup(func() { dockerOutput = old })
+	old, oldProj := dockerOutput, projectContainers
+	t.Cleanup(func() { dockerOutput, projectContainers = old, oldProj })
+	projectContainers = func(string) ([]string, error) { return nil, nil }
 	dockerOutput = func(a ...string) (string, error) {
 		s := strings.Join(a, " ")
 		*calls = append(*calls, s)

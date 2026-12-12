@@ -187,6 +187,8 @@ func TestDeleteRemovesProjectImage(t *testing.T) {
 	defer func(o func(...string) (string, error)) { dockerOutput = o }(dockerOutput)
 	defer func(o func(...string) error) { dockerRun = o }(dockerRun)
 	dockerRun = func(...string) error { return nil }
+	defer func(o func(string) ([]string, error)) { projectContainers = o }(projectContainers)
+	projectContainers = func(string) ([]string, error) { return nil, nil }
 
 	p, _ := newProjectConfig(t.TempDir(), "shop", "php", "8.3", "", "")
 	var got []string
@@ -1197,6 +1199,7 @@ func TestComposeDownByNameSkipsEmptyStack(t *testing.T) {
 	}
 	*runs = nil
 	dockerOutput = func(...string) (string, error) { return "", nil }
+	projectContainers = func(string) ([]string, error) { return nil, nil }
 	if err := composeDownByName("lodev-old"); err != nil {
 		t.Fatal(err)
 	}

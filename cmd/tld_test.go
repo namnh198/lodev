@@ -49,18 +49,20 @@ func newTLDFixture(t *testing.T, projects map[string]string, running []string, t
 	}
 	f.hosts = filepath.Join(t.TempDir(), "hosts")
 	os.WriteFile(f.hosts, []byte("127.0.0.1 localhost\n# lodev:lodev-services begin\n127.0.0.1 mailpit.test\n# lodev:lodev-services end\n"), 0o644)
-	oh, ou, or, oc, od := hosts.File, servicesUpFn, restartFn, containerRunning, dockerOutput
-	t.Cleanup(func() { hosts.File, servicesUpFn, restartFn, containerRunning, dockerOutput = oh, ou, or, oc, od })
+	oh, ou, or, oc, orp := hosts.File, servicesUpFn, restartFn, containerRunning, runningWebContainers
+	t.Cleanup(func() {
+		hosts.File, servicesUpFn, restartFn, containerRunning, runningWebContainers = oh, ou, or, oc, orp
+	})
 	hosts.File = f.hosts
 	servicesUpFn = func() error { f.upCalls++; return nil }
 	restartFn = func(p *config.Project, _ startOpts) error { f.restarts = append(f.restarts, p.Name); return nil }
 	containerRunning = func(name string) bool { return traefik && name == "lodev-traefik" }
-	dockerOutput = func(a ...string) (string, error) {
+	runningWebContainers = func() ([]string, error) {
 		var names []string
 		for _, n := range running {
 			names = append(names, "lodev-"+n+"-web")
 		}
-		return strings.Join(names, "\n"), nil
+		return names, nil
 	}
 	return f
 }
@@ -229,7 +231,7 @@ func TestRetargetRestartFailureContinues(t *testing.T) {
 
 func TestRetargetDockerDown(t *testing.T) {
 	f := newTLDFixture(t, map[string]string{"a": tldA}, nil, false)
-	dockerOutput = func(...string) (string, error) { return "", errors.New("Cannot connect to the Docker daemon") }
+	runningWebContainers = func() ([]string, error) { return nil, errors.New("Cannot connect to the Docker daemon") }
 	if err := retargetTLD("test", "local", &f.out); err != nil {
 		t.Fatalf("err = %v", err)
 	}

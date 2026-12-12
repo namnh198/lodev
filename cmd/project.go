@@ -228,7 +228,7 @@ func projectCompose(p *config.Project, sub ...string) error {
 func composeDownByName(project string) error {
 	// down removes containers and networks; with neither left compose only warns "No resource found to remove".
 	label := "label=com.docker.compose.project=" + project
-	ids, err := dockerOutput("ps", "-aq", "--filter", label)
+	ids, err := projectContainers(project)
 	if err != nil {
 		return err
 	}
@@ -236,7 +236,7 @@ func composeDownByName(project string) error {
 	if err != nil {
 		return err
 	}
-	if strings.TrimSpace(ids+nets) == "" {
+	if len(ids) == 0 && strings.TrimSpace(nets) == "" {
 		return nil
 	}
 	dir, err := os.MkdirTemp("", "lodev-down-")
@@ -415,8 +415,13 @@ func writeLodevGitignore(p *config.Project) error {
 }
 
 var (
-	containerRunning = docker.Running
-	servicesUpFn     = servicesUp
+	containerRunning     = docker.Running
+	containerState       = docker.ContainerState
+	projectContainers    = docker.ProjectContainers
+	runningWebContainers = docker.RunningWebContainers
+	lodevContainers      = docker.LodevContainers
+	containerImages      = docker.ContainerImages
+	servicesUpFn         = servicesUp
 )
 
 // ensureServices brings the shared services up unless traefik, every enabled service and every
@@ -813,7 +818,7 @@ func allThenServiceURLs(fn func(*config.Project) error) error {
 }
 
 func status(name string) string {
-	out, _ := dockerOutput("ps", "-a", "--filter", "name=^lodev-"+name+"-web$", "--format", "{{.State}}")
+	out := containerState(config.WebContainer(name))
 	if out == "" {
 		return "stopped"
 	}

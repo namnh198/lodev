@@ -166,12 +166,12 @@ func runClean(c *cobra.Command) error {
 			imgs = append(imgs, imageInfo{f[0], f[1], f[2]})
 		}
 	}
-	ps, err := dockerOutput("ps", "-a", "--format", "{{.Image}}")
+	ps, err := containerImages()
 	if err != nil {
 		return err
 	}
 	used := map[string]bool{}
-	for _, u := range strings.Fields(ps) {
+	for _, u := range ps {
 		used[u] = true
 	}
 	cands := cleanCandidates(imgs, used, cleanKeep(g, reg))

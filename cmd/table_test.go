@@ -43,8 +43,8 @@ func TestListTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	registry.Registry{"shop": {Path: dir, Domains: []string{"shop.test", "en.test"}}}.Save()
-	defer func(o func(...string) (string, error)) { dockerOutput = o }(dockerOutput)
-	dockerOutput = func(...string) (string, error) { return "running", nil }
+	defer func(o func(string) string) { containerState = o }(containerState)
+	containerState = func(string) string { return "running" }
 
 	var buf bytes.Buffer
 	rootCmd.SetOut(&buf)

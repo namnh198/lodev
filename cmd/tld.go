@@ -124,7 +124,7 @@ func retargetTLD(oldTLD, newTLD string, out io.Writer) error {
 			errs = append(errs, err)
 		}
 	}
-	running, err := runningProjects()
+	running, err := runningWebContainers()
 	if err != nil { // Docker down: nothing runs, so nothing needs a restart
 		fmt.Fprintf(out, "could not list running projects (%v); start them to use the new domains\n", err)
 	}

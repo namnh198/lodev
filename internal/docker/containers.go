@@ -1,0 +1,39 @@
+package docker
+
+import "strings"
+
+// output is Output, swapped in tests.
+var output = Output
+
+// ProjectContainers is the IDs of composeProject's containers (lodev-<name>), running or not.
+func ProjectContainers(composeProject string) ([]string, error) {
+	return fields(output("ps", "-aq", "--filter", "label=com.docker.compose.project="+composeProject))
+}
+
+// ContainerState is name's Docker state, or "" when it does not exist (or Docker is down).
+func ContainerState(name string) string {
+	out, _ := output("ps", "-a", "--filter", "name=^"+name+"$", "--format", "{{.State}}")
+	return out
+}
+
+// RunningWebContainers is the names of the running project web containers.
+func RunningWebContainers() ([]string, error) {
+	return fields(output("ps", "--filter", "name=^lodev-.*-web$", "--format", "{{.Names}}"))
+}
+
+// LodevContainers is the names of every lodev container, running or not.
+func LodevContainers() ([]string, error) {
+	return fields(output("ps", "-a", "--filter", "name=^lodev-", "--format", "{{.Names}}"))
+}
+
+// ContainerImages is the image of every container, running or not, as docker ps names it.
+func ContainerImages() ([]string, error) {
+	return fields(output("ps", "-a", "--format", "{{.Image}}"))
+}
+
+func fields(out string, err error) ([]string, error) {
+	if err != nil {
+		return nil, err
+	}
+	return strings.Fields(out), nil
+}

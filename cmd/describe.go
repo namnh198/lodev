@@ -108,12 +108,6 @@ func describeRows(p *config.Project, g *config.Global, state func(string) string
 	return rows
 }
 
-// containerState is a container's Docker state, or "" when it does not exist (or Docker is down).
-func containerState(name string) string {
-	out, _ := dockerOutput("ps", "-a", "--filter", "name=^"+name+"$", "--format", "{{.State}}")
-	return out
-}
-
 // projectExtraServices lists the project's compose services other than web, by name.
 func projectExtraServices(p *config.Project) ([]serviceInfo, error) {
 	out, err := dockerOutput("ps", "-a", "--filter", "label=com.docker.compose.project=lodev-"+p.Name,

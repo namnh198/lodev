@@ -100,11 +100,10 @@ func orphanData(g *config.Global, reg registry.Registry) (dirs, vols []string, e
 		return nil, nil, err
 	}
 	// Volumes are global but the registry is per LODEV_HOME: a project with a container is live somewhere.
-	names, err := dockerOutput("ps", "-a", "--filter", "name=^lodev-", "--format", "{{.Names}}")
+	containers, err := lodevContainers()
 	if err != nil {
 		return nil, nil, err
 	}
-	containers := strings.Fields(names)
 	for _, l := range strings.Split(ls, "\n") {
 		if v, name, ok := strings.Cut(l, "\t"); ok && name != "" && !known(name) && !slices.Contains(containers, config.WebContainer(name)) {
 			vols = append(vols, v)

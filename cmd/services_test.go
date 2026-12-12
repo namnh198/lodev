@@ -85,13 +85,18 @@ func TestPortsToCheck(t *testing.T) {
 
 const composeLabel = "label=com.docker.compose.project=lodev-"
 
-// stubDocker records dockerRun calls, answers the running-projects `docker ps` with running,
-// a per-project `docker ps --format {{.Names}}` with "lodev-<name>-web" and "lodev-<name>-varnish",
-// and `docker network ls -q` with "net-<name>".
+// stubDocker records dockerRun calls, answers every container state and the running projects with
+// running, a project's containers with "lodev-<name>-web" and "lodev-<name>-varnish", and
+// `docker network ls -q` with "net-<name>".
 func stubDocker(t *testing.T, running string) *[]string {
 	t.Helper()
-	oldRun, oldOut := dockerRun, dockerOutput
-	t.Cleanup(func() { dockerRun, dockerOutput = oldRun, oldOut })
+	oldRun, oldOut, oldState, oldProj, oldRunning := dockerRun, dockerOutput, containerState, projectContainers, runningWebContainers
+	t.Cleanup(func() {
+		dockerRun, dockerOutput, containerState, projectContainers, runningWebContainers = oldRun, oldOut, oldState, oldProj, oldRunning
+	})
+	containerState = func(string) string { return running }
+	runningWebContainers = func() ([]string, error) { return strings.Fields(running), nil }
+	projectContainers = func(project string) ([]string, error) { return []string{project + "-web", project + "-varnish"}, nil }
 	var calls []string
 	dockerRun = func(a ...string) error { calls = append(calls, strings.Join(a, " ")); return nil }
 	dockerOutput = func(a ...string) (string, error) {
@@ -100,12 +105,8 @@ func stubDocker(t *testing.T, running string) *[]string {
 		case a[0] == "stop" || a[0] == "rm" || slices.Equal(a[:2], []string{"network", "rm"}):
 			// Quiet calls: docker prints each removed ID, which must not reach the terminal.
 			calls = append(calls, "quiet: "+strings.Join(a, " "))
-		case a[0] == "ps" && strings.HasPrefix(a[len(a)-1], composeLabel):
-			return "lodev-" + name + "-web\nlodev-" + name + "-varnish", nil
 		case len(a) > 2 && slices.Equal(a[:3], []string{"network", "ls", "-q"}):
 			return "net-" + name, nil
-		case a[0] == "ps":
-			return running, nil
 		}
 		return "", nil
 	}
@@ -116,23 +117,22 @@ func stubDocker(t *testing.T, running string) *[]string {
 // project root ("" = no folder any more); runs records the docker commands that do the work.
 func stubPoweroff(t *testing.T, running map[string]string) *[]string {
 	t.Helper()
-	oldRun, oldOut := dockerRun, dockerOutput
-	t.Cleanup(func() { dockerRun, dockerOutput = oldRun, oldOut })
+	oldRun, oldOut, oldProj, oldRunning := dockerRun, dockerOutput, projectContainers, runningWebContainers
+	t.Cleanup(func() {
+		dockerRun, dockerOutput, projectContainers, runningWebContainers = oldRun, oldOut, oldProj, oldRunning
+	})
 	var runs []string
 	dockerRun = func(a ...string) error { runs = append(runs, strings.Join(a, " ")); return nil }
+	runningWebContainers = func() ([]string, error) { return slices.Sorted(maps.Keys(running)), nil }
+	projectContainers = func(string) ([]string, error) { return []string{"id1", "id2"}, nil }
 	dockerOutput = func(a ...string) (string, error) {
 		switch {
-		case a[0] == "ps" && slices.Contains(a, "name=^lodev-.*-web$"):
-			names := slices.Sorted(maps.Keys(running))
-			return strings.Join(names, "\n"), nil
 		case a[0] == "inspect":
 			root := running[a[len(a)-1]]
 			if root == "" {
 				return "/gone/.lodev", nil
 			}
 			return filepath.Join(root, ".lodev"), nil
-		case a[0] == "ps" && slices.Contains(a, "-aq"):
-			return "id1\nid2", nil
 		}
 		t.Fatalf("unexpected docker %q", a)
 		return "", nil

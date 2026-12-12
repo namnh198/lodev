@@ -419,18 +419,10 @@ func startService(svc string) error {
 	return writeServicesRoutes()
 }
 
-func runningProjects() ([]string, error) {
-	out, err := dockerOutput("ps", "--filter", "name=^lodev-.*-web$", "--format", "{{.Names}}")
-	if err != nil || out == "" {
-		return nil, err
-	}
-	return strings.Fields(out), nil
-}
-
 // poweroff takes every running project down with its own compose file, then the shared services.
 func poweroff() error {
 	ui.Info("Powering off lodev: stopping all projects and shared services")
-	running, err := runningProjects()
+	running, err := runningWebContainers()
 	if err != nil {
 		return err
 	}
@@ -453,11 +445,11 @@ func poweroff() error {
 			continue
 		}
 		// The project folder is gone, and its compose file with it: remove by compose's label.
-		ids, err := dockerOutput("ps", "-aq", "--filter", "label=com.docker.compose.project=lodev-"+name)
+		ids, err := projectContainers("lodev-" + name)
 		if err != nil {
 			return err
 		}
-		if err := dockerRun(append([]string{"rm", "-f"}, strings.Fields(ids)...)...); err != nil {
+		if err := dockerRun(append([]string{"rm", "-f"}, ids...)...); err != nil {
 			return err
 		}
 	}
@@ -573,7 +565,7 @@ func init() {
 		Short:   "Stop the shared services (data volumes are kept unless --volumes)",
 		Args:    cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			running, err := runningProjects()
+			running, err := runningWebContainers()
 			if err != nil {
 				return err
 			}

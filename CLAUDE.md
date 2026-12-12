@@ -23,6 +23,9 @@ fails that build, so it is not deployed; setup is in `docs/src/content/docs/cont
 - TDD: a test that fails for the right reason first, then the code. Tests stub the outside
   world through package vars (`dockerRun`, `containerRunning`, `userReady`, `execInWeb` via
   `stubHookExec`, `startStubs`) and isolate state with `t.Setenv("LODEV_HOME", t.TempDir())`.
+- A docker query several tests stub is a named question in `internal/docker` (`docker.Running`,
+  `docker.ProjectContainers`) behind one cmd package var; raw argv through `dockerOutput` or
+  `dockerRun` is for one-off commands.
 - A behaviour change updates its page under `docs/src/content/docs/` and `docs/src/content/docs/features/commands.md` in
   the same commit. `README.md` changes only when Getting Started, the pitch or the
   everyday-commands table stops being true.

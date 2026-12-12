@@ -75,9 +75,14 @@ func TestCleanKeepsUsedImages(t *testing.T) {
 func stubClean(t *testing.T, rmiFail string) *[]string {
 	t.Helper()
 	t.Setenv("LODEV_HOME", t.TempDir())
-	oldOut, oldRun := dockerOutput, dockerRun
-	t.Cleanup(func() { dockerOutput, dockerRun = oldOut, oldRun })
+	oldOut, oldRun, oldImgs, oldLodev, oldProj := dockerOutput, dockerRun, containerImages, lodevContainers, projectContainers
+	t.Cleanup(func() {
+		dockerOutput, dockerRun, containerImages, lodevContainers, projectContainers = oldOut, oldRun, oldImgs, oldLodev, oldProj
+	})
 	var calls []string
+	containerImages = func() ([]string, error) { return nil, nil }
+	projectContainers = func(string) ([]string, error) { return nil, nil }
+	lodevContainers = func() ([]string, error) { return nil, nil }
 	dockerOutput = func(a ...string) (string, error) {
 		switch a[0] {
 		case "images":
@@ -85,8 +90,6 @@ func stubClean(t *testing.T, rmiFail string) *[]string {
 				t.Errorf("images does not list the registry images: %q", a)
 			}
 			return "lodev/php:latest\tccc333\t1GB\nlodev/webserver:v0.0.1\tddd444\t1.1GB\n" + config.RegistryRepo + ":v0.0.1\tjjj000\t1.1GB", nil
-		case "ps":
-			return "", nil
 		case "system":
 			return "Images\t3GB\nBuild Cache\t2.5GB", nil
 		case "rmi":
@@ -316,13 +319,7 @@ func TestCleanEmptyRegistryKeepsData(t *testing.T) {
 // container belongs to a live project somewhere, so it is not orphaned.
 func TestCleanKeepsVolumesOfExistingContainers(t *testing.T) {
 	calls, _, _ := cleanFixture(t)
-	reply := dockerOutput
-	dockerOutput = func(a ...string) (string, error) {
-		if strings.Join(a, " ") == "ps -a --filter name=^lodev- --format {{.Names}}" {
-			return "lodev-old-web\nlodev-mysql", nil
-		}
-		return reply(a...)
-	}
+	lodevContainers = func() ([]string, error) { return []string{"lodev-old-web", "lodev-mysql"}, nil }
 	out, _, err := runConfig(t, newCleanCmd, "--yes")
 	if err != nil || strings.Contains(out, "lodev-old-var") || slices.Contains(*calls, "volume rm lodev-old-var") {
 		t.Errorf("out %q calls %q %v", out, *calls, err)
@@ -332,13 +329,7 @@ func TestCleanKeepsVolumesOfExistingContainers(t *testing.T) {
 // When lodev cannot list the containers, it cannot tell an orphan from a live project: nothing goes.
 func TestCleanFailsWhenContainersUnknown(t *testing.T) {
 	calls, _, _ := cleanFixture(t)
-	reply := dockerOutput
-	dockerOutput = func(a ...string) (string, error) {
-		if strings.Join(a, " ") == "ps -a --filter name=^lodev- --format {{.Names}}" {
-			return "", errors.New("docker is not running")
-		}
-		return reply(a...)
-	}
+	lodevContainers = func() ([]string, error) { return nil, errors.New("docker is not running") }
 	if _, _, err := runConfig(t, newCleanCmd, "--yes"); err == nil || len(*calls) != 0 {
 		t.Errorf("calls %q %v", *calls, err)
 	}
