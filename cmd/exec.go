@@ -147,7 +147,7 @@ func xdebugScript(action string) string {
 		"off":    off,
 		"toggle": "if php -m | grep -qi xdebug; then " + off + "; else " + on + "; fi",
 		"status": "php -m | grep -qi xdebug && echo on || echo off",
-		"info":   `if php -m | grep -qi xdebug; then php -r 'xdebug_info();'; else echo "xdebug is off (lodev xdebug on)"; fi`,
+		"info":   `if php -m | grep -qi xdebug; then php -d xdebug.start_with_request=no -r 'xdebug_info();'; else echo "xdebug is off (lodev xdebug on)"; fi`,
 	}[action]
 }
 

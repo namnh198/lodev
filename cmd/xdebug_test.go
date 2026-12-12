@@ -195,11 +195,12 @@ func TestXdebugInfo(t *testing.T) {
 		t.Fatalf("argv %q", argv)
 	}
 	bin := t.TempDir()
-	fake := "#!/bin/sh\ncase \"$1\" in -m) [ -z \"$XD\" ] || echo xdebug;; -r) echo \"$2\";; esac\n"
+	// The fake php echoes its arguments for -r: info must not let Xdebug dial the IDE (it would wait on it).
+	fake := "#!/bin/sh\ncase \"$1\" in -m) [ -z \"$XD\" ] || echo xdebug;; *) echo \"$*\";; esac\n"
 	if err := os.WriteFile(bin+"/php", []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for xd, want := range map[string]string{"1": "xdebug_info();\n", "": "xdebug is off (lodev xdebug on)\n"} {
+	for xd, want := range map[string]string{"1": "-d xdebug.start_with_request=no -r xdebug_info();\n", "": "xdebug is off (lodev xdebug on)\n"} {
 		c := exec.Command("sh", "-c", argv[len(argv)-1])
 		c.Env = append(os.Environ(), "PATH="+bin+":/usr/bin:/bin", "XD="+xd)
 		out, err := c.Output()
