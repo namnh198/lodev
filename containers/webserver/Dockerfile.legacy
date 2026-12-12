@@ -4,3 +4,11 @@ ARG BASE
 FROM ${BASE}
 ARG PHP_VERSION
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked --mount=type=cache,target=/var/lib/apt/lists,sharing=locked lodev-install-php "$PHP_VERSION"
+# n98-magerun2 10.x needs PHP 8.2+: replace it with the last release that runs on this PHP.
+RUN case "$PHP_VERSION" in \
+      7.4) v=7.5.0 sum=03277cd4451fffa456e1e2fcf22bb1d7c9c038f62a883963207971f1143c8c75 ;; \
+      8.0) v=8.1.1 sum=4a326aaa1afd8153c38bb30d6c1199973ad74c15b30bce30ac94d368ef003bc7 ;; \
+      8.1) v=9.5.1 sum=9897fe7c2ea108aa30e68e1a2d629ab4b006231eaf6f2a9d380fec1139a31d1d ;; \
+      *) echo "no n98-magerun2 pinned for PHP $PHP_VERSION" >&2; exit 1 ;; esac \
+    && curl -fsSL -o /usr/local/bin/n98-magerun2 "https://files.magerun.net/n98-magerun2-$v.phar" \
+    && echo "$sum  /usr/local/bin/n98-magerun2" | sha256sum -c -

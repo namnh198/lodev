@@ -29,6 +29,7 @@ Where the image comes from:
   - you pass `--rebuild-base`
   - the pull fails
 - PHP 7.4, 8.0 and 8.1 add a small image on top of it, the first time a project uses them: `lodev/webserver:<lodev version>-legacy-<ver>`.
+  - n98-magerun2 10.x needs PHP 8.2+, so this image swaps in the last release that runs on its PHP: 9.5.1 on 8.1, 8.1.1 on 8.0, 7.5.0 on 7.4.
 
 ### Security fixes
 

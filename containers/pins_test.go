@@ -2,6 +2,7 @@ package containers
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,7 +14,7 @@ import (
 func TestDownloadsPinned(t *testing.T) {
 	curl := regexp.MustCompile(`curl -fsSL -o (\S+) (\S+)`)
 	from := regexp.MustCompile(`COPY --from=(\S+)`)
-	for _, f := range []string{"webserver/Dockerfile", "mkcert/Dockerfile"} {
+	for _, f := range []string{"webserver/Dockerfile", "webserver/Dockerfile.legacy", "mkcert/Dockerfile"} {
 		b, err := FS.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)
@@ -89,5 +90,21 @@ func TestPHPPatchedFloor(t *testing.T) {
 	}
 	if !strings.Contains(string(b), `dpkg --compare-versions "$have" ge "$min"`) {
 		t.Error("install-php.sh does not check the installed version against its minimum")
+	}
+}
+
+// n98-magerun2 10.x needs PHP 8.2+: every PHP outside the base image pins the last n98 that runs on it.
+func TestLegacyN98Pinned(t *testing.T) {
+	b, err := FS.ReadFile("webserver/Dockerfile.legacy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range config.SupportedPHP {
+		if slices.Contains(config.BundledPHP, v) {
+			continue
+		}
+		if !regexp.MustCompile(`\n\s*` + regexp.QuoteMeta(v) + `\) v=\d+\.\d+\.\d+ sum=[0-9a-f]{64} ;;`).Match(b) {
+			t.Errorf("Dockerfile.legacy pins no n98-magerun2 for PHP %s", v)
+		}
 	}
 }
