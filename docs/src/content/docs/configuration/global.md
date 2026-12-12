@@ -35,6 +35,9 @@ services:           # traefik is always on
   rabbitmq: false    # opt-in: `lodev service enable rabbitmq`, or `services: [rabbitmq]` in a project
   mongodb: false     # opt-in: `lodev service enable mongodb`, or `services: [mongodb]` in a project
   mongo-express: false # opt-in web UI at https://mongo.test; also starts mongodb
+# mysql and mariadb run side by side while neither publishes a port. Once one does,
+# `lodev service enable` of one turns the other off (with a warning), and start refuses a
+# project whose database is off while the other is on.
 memory:
   opensearch: 2g    # container limit, 1g..4g; JVM heap is half
 versions:           # 8 | 8.0 | 8.0.36; only these keys
