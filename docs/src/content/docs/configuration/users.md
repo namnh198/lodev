@@ -34,7 +34,16 @@ Which user runs inside the web container, and who owns the files PHP writes.
   - `lodev ssh -s redis-commander`
   - `lodev exec -s redis-commander ls`
 - Those use the image's default user and directory, and `bash` if the image has it, else `sh`.
-- For `exec`, the flag only counts before the command.
+
+## Another user or project
+
+- `-u` / `--user` runs as another user, in any service. Without it, web runs as the `user:` key and other services as their image's default.
+  - `lodev exec -u root apt-get install -y htop`
+  - `lodev ssh -u root`
+  - `lodev exec -s redis -u redis id`
+- `-p` / `--project` names a registered project, so you can run from any folder. `lodev ssh -p shop` is the same as `lodev ssh shop`.
+  - `lodev exec -p shop bin/magento cache:flush`
+- For `exec`, `-s`, `-u` and `-p` only count before the command, in any order, as `-u root`, `-u=root` or `--user=root`. `--` ends them: `lodev exec -u root -- ls -la`.
 
 ## Running project required
 

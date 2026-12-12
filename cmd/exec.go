@@ -19,28 +19,33 @@ var errServiceName = errors.New("-s/--service needs a service name")
 
 var errProjectNotRunning = errors.New("project is not running. run 'lodev start'")
 
-// splitService consumes one leading -s/--service flag; the rest is the command, unchanged.
-func splitService(args []string) (svc string, rest []string, err error) {
-	if len(args) == 0 {
-		return "web", args, nil
-	}
-	switch a := args[0]; {
-	case a == "-s" || a == "--service":
-		if len(args) < 2 || args[1] == "" {
-			return "", nil, errServiceName
+var execFlagNames = map[string]string{"-s": "service", "--service": "service", "-u": "user", "--user": "user", "-p": "project", "--project": "project"}
+
+// splitExecFlags parses exec's own leading flags by hand: cobra's would also eat the command's.
+func splitExecFlags(args []string) (flags map[string]string, rest []string, err error) {
+	flags = map[string]string{"service": "web"}
+	for len(args) > 0 && args[0] != "--" {
+		key, val, eq := strings.Cut(args[0], "=")
+		name, ok := execFlagNames[key]
+		if !ok {
+			return flags, args, nil
 		}
-		return args[1], args[2:], nil
-	case strings.HasPrefix(a, "--service="):
-		if svc = strings.TrimPrefix(a, "--service="); svc == "" {
-			return "", nil, errServiceName
+		if !eq && len(args) > 1 {
+			val, args = args[1], args[1:]
 		}
-		return svc, args[1:], nil
+		if val == "" || strings.HasPrefix(val, "-") {
+			return nil, nil, fmt.Errorf("-%c/--%s needs a %s name", name[0], name, name)
+		}
+		flags[name], args = val, args[1:]
 	}
-	return "web", args, nil
+	if len(args) > 0 {
+		args = args[1:]
+	}
+	return flags, args, nil
 }
 
 // runInService runs cmd in a project service; its exit code becomes lodev's.
-// Only web gets the container user (when user is empty) and the project workdir.
+// Only web gets the project workdir, and the container user when user is empty.
 func runInService(service, user string, cmd []string) error {
 	p, err := currentProject()
 	if err != nil {
@@ -71,13 +76,9 @@ func execIn(p *config.Project, service, user string, cmd []string) error {
 		workdir = p.WorkDir()
 		if user == "" {
 			user, _ = p.ContainerUser()
-		}
-	} else {
-		user = ""
-	}
-	if service == "web" {
-		if err := checkWebUser(p, user); err != nil {
-			return err
+			if err := checkWebUser(p, user); err != nil {
+				return err
+			}
 		}
 	}
 	return dockerRun(docker.ExecArgs(p.ComposeProject(), composeFile(p), service, user, workdir, stdinTTY(), cmd)...)
@@ -136,7 +137,7 @@ func xdebugScript(action string) string {
 }
 
 func init() {
-	var sshService string
+	var sshService, sshUser, sshProject string
 	sshCmd := &cobra.Command{
 		Use:   "ssh [name]",
 		Short: "Open a shell in a service container (default web) of the project here or [name]",
@@ -144,6 +145,12 @@ func init() {
 		RunE: func(_ *cobra.Command, args []string) error {
 			if sshService == "" {
 				return errServiceName
+			}
+			if sshProject != "" {
+				if len(args) > 0 {
+					return errors.New("give the project as [name] or -p, not both")
+				}
+				args = []string{sshProject}
 			}
 			p, err := projectArg(args)
 			if err != nil {
@@ -153,10 +160,12 @@ func init() {
 			if sshService != "web" {
 				shell = []string{"sh", "-c", "command -v bash >/dev/null && exec bash || exec sh"}
 			}
-			return runInProject(p, sshService, "", shell)
+			return runInProject(p, sshService, sshUser, shell)
 		},
 	}
 	sshCmd.Flags().StringVarP(&sshService, "service", "s", "web", "service to open a shell in")
+	sshCmd.Flags().StringVarP(&sshUser, "user", "u", "", "user to run the shell as (default: the project user in web, the image's elsewhere)")
+	sshCmd.Flags().StringVarP(&sshProject, "project", "p", "", "a registered project instead of the one here")
 
 	var logsService string
 	var logsJSON bool
@@ -175,18 +184,27 @@ func init() {
 	logsCmd.Flags().BoolVarP(&logsJSON, "json", "j", false, "pretty-print JSON log lines with jq (web only)")
 
 	execCmd := &cobra.Command{
-		Use:                "exec [-s service] <command...>",
+		Use:                "exec [-s service] [-u user] [-p project] [--] <command...>",
 		Short:              "Run a command in a service container (default web)",
 		DisableFlagParsing: true,
 		RunE: func(_ *cobra.Command, args []string) error {
-			svc, rest, err := splitService(args)
+			flags, rest, err := splitExecFlags(args)
 			if err != nil {
 				return err
 			}
 			if len(rest) == 0 {
-				return errors.New("usage: lodev exec [-s service] <command...>")
+				return errors.New("usage: lodev exec [-s service] [-u user] [-p project] [--] <command...>")
 			}
-			return runInService(svc, "", rest)
+			var p *config.Project
+			if flags["project"] != "" {
+				p, err = projectArg([]string{flags["project"]})
+			} else {
+				p, err = currentProject()
+			}
+			if err != nil {
+				return err
+			}
+			return runInProject(p, flags["service"], flags["user"], rest)
 		},
 	}
 	rootCmd.AddCommand(sshCmd, execCmd, logsCmd)

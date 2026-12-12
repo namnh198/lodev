@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -54,33 +53,99 @@ func TestXdebugScript(t *testing.T) {
 	}
 }
 
-func TestSplitService(t *testing.T) {
-	cases := []struct {
-		in      []string
-		svc     string
-		rest    []string
-		wantErr bool
+// stubExec runs exec/ssh against a running shop and returns the docker exec argv tail from "exec" on.
+func stubExec(t *testing.T) *[]string {
+	t.Helper()
+	oldRun, oldUp, oldReady := dockerRun, containerRunning, userReady
+	t.Cleanup(func() { dockerRun, containerRunning, userReady = oldRun, oldUp, oldReady })
+	containerRunning = func(string) bool { return true }
+	userReady = func(*config.Project, string) bool { return true }
+	got := new([]string)
+	dockerRun = func(a ...string) error { *got = a[slices.Index(a, "exec"):]; return nil }
+	return got
+}
+
+func TestExecFlags(t *testing.T) {
+	newShop(t)
+	got := stubExec(t)
+	me, _ := (&config.Project{}).ContainerUser()
+	for _, c := range []struct {
+		args []string
+		want string
 	}{
-		{[]string{"ls"}, "web", []string{"ls"}, false},
-		{[]string{"-s", "db", "mysql"}, "db", []string{"mysql"}, false},
-		{[]string{"--service", "db", "x"}, "db", []string{"x"}, false},
-		{[]string{"--service=db", "x"}, "db", []string{"x"}, false},
-		{[]string{"ls", "-s"}, "web", []string{"ls", "-s"}, false},
-		{[]string{"-s"}, "", nil, true},
-		{[]string{"-s", ""}, "", nil, true},
-		{[]string{"--service="}, "", nil, true},
-		{[]string{"-s", "db"}, "db", []string{}, false},
+		{[]string{"exec", "ls", "-la"}, "exec -T -u " + me + " -w /app web ls -la"},
+		{[]string{"exec", "-u", "root", "id"}, "exec -T -u root -w /app web id"},
+		{[]string{"exec", "--user=root", "ls", "-la"}, "exec -T -u root -w /app web ls -la"},
+		{[]string{"exec", "-u=root", "-s=redis", "id"}, "exec -T -u root redis id"},
+		{[]string{"exec", "-u", "root", "-s", "web", "--", "ls", "-la"}, "exec -T -u root -w /app web ls -la"},
+		{[]string{"exec", "-s", "redis", "-u", "redis", "id"}, "exec -T -u redis redis id"},
+		{[]string{"exec", "--service=redis", "id"}, "exec -T redis id"},
+		{[]string{"exec", "--service", "db", "x"}, "exec -T db x"},
+		{[]string{"exec", "ls", "-s"}, "exec -T -u " + me + " -w /app web ls -s"},
+		{[]string{"exec", "--", "-u"}, "exec -T -u " + me + " -w /app web -u"},
+	} {
+		t.Run(strings.Join(c.args, " "), func(t *testing.T) {
+			*got = nil
+			if err := runRoot(t, c.args...); err != nil || strings.Join(*got, " ") != c.want {
+				t.Errorf("%q %v", *got, err)
+			}
+		})
 	}
-	for _, c := range cases {
-		svc, rest, err := splitService(c.in)
-		if (err != nil) != c.wantErr {
-			t.Errorf("%v: err %v", c.in, err)
-			continue
-		}
-		if !c.wantErr && (svc != c.svc || !reflect.DeepEqual(rest, c.rest)) {
-			t.Errorf("%v: got %q %v", c.in, svc, rest)
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"exec", "-s"}, "-s/--service needs a service name"},
+		{[]string{"exec", "-s", "", "ls"}, "-s/--service needs a service name"},
+		{[]string{"exec", "--service=", "ls"}, "-s/--service needs a service name"},
+		{[]string{"exec", "-u"}, "-u/--user needs a user name"},
+		{[]string{"exec", "--user=", "ls"}, "-u/--user needs a user name"},
+		{[]string{"exec", "-u", "--", "ls"}, "-u/--user needs a user name"},
+		{[]string{"exec", "-u", "-s", "web", "ls"}, "-u/--user needs a user name"},
+		{[]string{"exec", "-p"}, "-p/--project needs a project name"},
+		{[]string{"exec", "-s", "db"}, "usage: lodev exec [-s service] [-u user] [-p project] [--] <command...>"},
+		{[]string{"exec", "-p", "nope", "ls"}, `unknown project "nope" (see: lodev list)`},
+	} {
+		if err := runRoot(t, c.args...); err == nil || err.Error() != c.want {
+			t.Errorf("%q: %v", c.args, err)
 		}
 	}
+}
+
+func TestExecSSHOtherProject(t *testing.T) {
+	t.Setenv("LODEV_HOME", t.TempDir())
+	p, _ := newProjectConfig(t.TempDir(), "shop", "php", "", "", "")
+	config.SaveProject(p)
+	registry.Registry{"shop": {Path: p.Root}}.Save()
+	t.Chdir(t.TempDir()) // not inside any project
+	got := stubExec(t)
+	me, _ := p.ContainerUser()
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"exec", "-p", "shop", "ls"}, "exec -T -u " + me + " -w /app web ls"},
+		{[]string{"exec", "--project=shop", "-u", "root", "ls"}, "exec -T -u root -w /app web ls"},
+		{[]string{"ssh", "-p", "shop"}, "exec -T -u " + me + " -w /app web bash"},
+		{[]string{"ssh", "-u", "root", "shop"}, "exec -T -u root -w /app web bash"},
+	} {
+		t.Run(strings.Join(c.args, " "), func(t *testing.T) {
+			*got = nil
+			if err := runRoot(t, c.args...); err != nil || strings.Join(*got, " ") != c.want {
+				t.Errorf("%q %v", *got, err)
+			}
+		})
+	}
+	t.Run("unknown", func(t *testing.T) {
+		if err := runRoot(t, "ssh", "-p", "nope"); err == nil || err.Error() != `unknown project "nope" (see: lodev list)` {
+			t.Error(err)
+		}
+	})
+	t.Run("both", func(t *testing.T) {
+		if err := runRoot(t, "ssh", "-p", "shop", "shop"); err == nil || err.Error() != "give the project as [name] or -p, not both" {
+			t.Error(err)
+		}
+	})
 }
 
 func TestShowLogs(t *testing.T) {
