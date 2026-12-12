@@ -94,7 +94,8 @@ func confirmTyped(prompt, word string) bool {
 	return readLine(prompt) == word
 }
 
-func stdinTTY() bool {
+// stdinTTY is whether a person is at the terminal; swapped in tests.
+var stdinTTY = func() bool {
 	return term.IsTerminal(int(os.Stdin.Fd()))
 }
 

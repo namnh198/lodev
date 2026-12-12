@@ -42,7 +42,7 @@ Then look at the logs and the Docker commands:
 | Message or symptom | Cause | What to do |
 |---|---|---|
 | `not a lodev project (run lodev create)` | The command ran in a folder with no `.lodev/config.yaml` above it. | `cd` into the project, or name a registered project (`lodev start myshop`). In a new folder, run `lodev create`. |
-| `project is not running. run 'lodev start'` | `ssh`, `exec` or a shortcut (`php`, `composer`…) ran while the web container is down. | `lodev start`. |
+| `project is not running. run 'lodev start'` | A shortcut (`php`, `composer`…), or `ssh` / `exec` without a terminal, ran while the web container is down. | `lodev start`. |
 | `<container> is unhealthy: …` | The web container's checks fail: the project mount, the webserver, php-fpm (or the Next.js server for `nextjs`). The line shows each check's result. | Read `lodev logs -s web`. Also see the `docker logs` and `docker inspect` lines the error prints. |
 | `<container> exited (code N)` or `keeps restarting` | The container stopped or crashes on start. | `lodev logs -s web`, and fix the cause it prints. |
 | `<container> is not healthy after 120s (container_timeout)` | It did not become healthy in time. A first `nextjs` build or a slow `npm install` can take longer. | Wait and check the logs, or raise `container_timeout` in `~/.lodev/config.yaml` (e.g. `3m`). |

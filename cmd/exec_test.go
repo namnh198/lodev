@@ -233,6 +233,9 @@ func TestExecNeedsRunningProject(t *testing.T) {
 	containerRunning = func(string) bool { return false }
 	userReady = func(*config.Project, string) bool { t.Error("probed user"); return false }
 	dockerRun = func(a ...string) error { t.Errorf("docker ran: %q", a); return nil }
+	oldTTY := stdinTTY
+	t.Cleanup(func() { stdinTTY = oldTTY })
+	stdinTTY = func() bool { return false }
 	for _, args := range [][]string{
 		{"exec", "ls"},
 		{"php", "-v"},
@@ -246,4 +249,56 @@ func TestExecNeedsRunningProject(t *testing.T) {
 			t.Errorf("%q: %v", args, err)
 		}
 	}
+}
+
+func TestExecSSHAutoStart(t *testing.T) {
+	root := newShop(t)
+	registry.Registry{"shop": {Path: root}}.Save()
+	registerFor(t, root)
+	got := stubExec(t)
+	oldStart, oldTTY := startFn, stdinTTY
+	t.Cleanup(func() { startFn, stdinTTY = oldStart, oldTTY })
+	var running bool
+	var starts []string
+	containerRunning = func(string) bool { return running }
+	startFn = func(p *config.Project, _ startOpts) error {
+		starts = append(starts, p.Name)
+		running = true
+		return nil
+	}
+
+	for _, args := range [][]string{{"exec", "ls"}, {"ssh"}} {
+		t.Run("terminal "+args[0], func(t *testing.T) {
+			running, starts, *got, stdinTTY = false, nil, nil, func() bool { return true }
+			out, _, restore := ui.Capture(false)
+			err := runRoot(t, args...)
+			restore()
+			if err != nil || !slices.Equal(starts, []string{"shop"}) || len(*got) == 0 {
+				t.Errorf("err %v starts %v docker %q", err, starts, *got)
+			}
+			if !strings.Contains(out.String(), "shop is not running; starting it") {
+				t.Errorf("out %q", out.String())
+			}
+		})
+		t.Run("no terminal "+args[0], func(t *testing.T) {
+			running, starts, *got, stdinTTY = false, nil, nil, func() bool { return false }
+			if err := runRoot(t, args...); err == nil || err.Error() != "project is not running. run 'lodev start'" || starts != nil || *got != nil {
+				t.Errorf("err %v starts %v docker %q", err, starts, *got)
+			}
+		})
+	}
+	t.Run("custom command", func(t *testing.T) {
+		running, starts, *got, stdinTTY = false, nil, nil, func() bool { return true }
+		if err := runRoot(t, "php", "-v"); err == nil || err.Error() != "project is not running. run 'lodev start'" || starts != nil {
+			t.Errorf("err %v starts %v", err, starts)
+		}
+	})
+	// A cloned repo nobody ran lodev create in: its hooks are not trusted yet.
+	t.Run("unregistered", func(t *testing.T) {
+		running, starts, *got, stdinTTY = false, nil, nil, func() bool { return true }
+		registry.Registry{}.Save()
+		if err := runRoot(t, "exec", "ls"); err == nil || err.Error() != "project is not running. run 'lodev start'" || starts != nil {
+			t.Errorf("err %v starts %v", err, starts)
+		}
+	})
 }

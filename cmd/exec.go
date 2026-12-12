@@ -12,6 +12,7 @@ import (
 
 	"lodev/internal/config"
 	"lodev/internal/docker"
+	"lodev/internal/registry"
 	"lodev/internal/ui"
 )
 
@@ -62,6 +63,19 @@ func runInProject(p *config.Project, service, user string, cmd []string) error {
 		os.Exit(exitErr.ExitCode())
 	}
 	return err
+}
+
+// startIfStopped asks for a terminal, so a script never starts a project and its hooks as a side
+// effect, and a registered project, so a cloned repo's hooks run only after lodev create.
+func startIfStopped(p *config.Project) error {
+	if containerRunning(p.WebContainer()) || !stdinTTY() {
+		return nil
+	}
+	if reg, err := registry.Load(); err != nil || !registered(reg, p.Root) {
+		return err
+	}
+	ui.Info("%s is not running; starting it", p.Name)
+	return withLock(func() error { return startFn(p, startOpts{}) })
 }
 
 // execInWeb runs cmd in p's web container like `lodev exec`, returning its exit status as an error.
@@ -160,6 +174,9 @@ func init() {
 			if sshService != "web" {
 				shell = []string{"sh", "-c", "command -v bash >/dev/null && exec bash || exec sh"}
 			}
+			if err := startIfStopped(p); err != nil {
+				return err
+			}
 			return runInProject(p, sshService, sshUser, shell)
 		},
 	}
@@ -202,6 +219,9 @@ func init() {
 				p, err = currentProject()
 			}
 			if err != nil {
+				return err
+			}
+			if err := startIfStopped(p); err != nil {
 				return err
 			}
 			return runInProject(p, flags["service"], flags["user"], rest)
