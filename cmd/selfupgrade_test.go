@@ -300,7 +300,7 @@ func TestSelfUpgradeNightly(t *testing.T) {
 	if !reflect.DeepEqual(f.tags, []string{"nightly"}) || f.latest != 0 {
 		t.Errorf("tags %v, latest calls %d", f.tags, f.latest)
 	}
-	mustContain(t, out, "Upgraded lodev nightly (8f81563) → nightly")
+	mustContain(t, out, "Upgraded lodev nightly (8f81563) → nightly (1a2b3c4)\n")
 	if strings.Contains(out, "Changelog") {
 		t.Errorf("nightly has no changelog link: %q", out)
 	}
@@ -325,9 +325,11 @@ func TestSelfUpgradeNightlyLookupFails(t *testing.T) {
 	f := upgradeFixture(t)
 	Version = "nightly"
 	nightlyCommit = func(context.Context) (string, error) { return "", errors.New("rate limited") }
-	if _, err := runUpgrade(t); err != nil {
+	out, err := runUpgrade(t)
+	if err != nil {
 		t.Fatal(err)
 	}
+	mustContain(t, out, "Upgraded lodev nightly (8f81563) → nightly\n")
 	if !reflect.DeepEqual(f.tags, []string{"nightly"}) {
 		t.Errorf("tags %v", f.tags)
 	}
@@ -335,9 +337,11 @@ func TestSelfUpgradeNightlyLookupFails(t *testing.T) {
 
 func TestSelfUpgradeVersionNightly(t *testing.T) {
 	f := upgradeFixture(t)
-	if _, err := runUpgrade(t, "--version", "nightly"); err != nil {
+	out, err := runUpgrade(t, "--version", "nightly")
+	if err != nil {
 		t.Fatal(err)
 	}
+	mustContain(t, out, "Upgraded lodev v1.2.0 → nightly (1a2b3c4)\n")
 	if !reflect.DeepEqual(f.tags, []string{"nightly"}) || f.latest != 0 {
 		t.Errorf("tags %v, latest calls %d", f.tags, f.latest)
 	}

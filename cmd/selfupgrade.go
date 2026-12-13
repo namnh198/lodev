@@ -74,17 +74,19 @@ func newSelfUpgradeCmd() *cobra.Command {
 			if tag == "" && Version == nightlyTag {
 				tag = nightlyTag
 			}
+			commitNote := "" // " (<commit>)" after the nightly tag in the upgrade message
 			switch tag {
 			case nightlyTag:
 				// nightly is a moving tag: compare commits; when GitHub does not answer, fetch it anyway.
-				if Version == nightlyTag {
-					ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
-					sha, err := nightlyCommit(ctx)
-					cancel()
-					if rev, dirty := buildRevision(); err == nil && !dirty && sha == rev {
-						fmt.Fprintf(c.OutOrStdout(), "lodev %s is already the latest version\n", lodevVersion())
-						return nil
-					}
+				ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+				sha, err := nightlyCommit(ctx)
+				cancel()
+				if err == nil {
+					commitNote = " (" + shortSHA(sha) + ")"
+				}
+				if rev, dirty := buildRevision(); Version == nightlyTag && err == nil && !dirty && sha == rev {
+					fmt.Fprintf(c.OutOrStdout(), "lodev %s is already the latest version\n", lodevVersion())
+					return nil
 				}
 			case "":
 				ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -141,7 +143,7 @@ func newSelfUpgradeCmd() *cobra.Command {
 					return err
 				}
 			}
-			fmt.Fprintf(c.OutOrStdout(), "Upgraded lodev %s → %s\n", lodevVersion(), tag)
+			fmt.Fprintf(c.OutOrStdout(), "Upgraded lodev %s → %s\n", lodevVersion(), tag+commitNote)
 			if u := changelogURL(Version, tag); u != "" {
 				fmt.Fprintf(c.OutOrStdout(), "Changelog: %s\n", u)
 			}
