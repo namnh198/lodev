@@ -117,7 +117,11 @@ func newSelfUpgradeCmd() *cobra.Command {
 				}
 			}
 
-			dl, err := downloadRelease(c.Context(), tag, runtime.GOOS, runtime.GOARCH)
+			line := fmt.Sprintf("Downloading lodev %s (%s/%s)", tag, runtime.GOOS, runtime.GOARCH)
+			progress := func(total int64, r io.Reader) io.Reader {
+				return ui.Progress(c.ErrOrStderr(), stderrIsTerminal(), line, total, r)
+			}
+			dl, err := downloadRelease(c.Context(), tag, runtime.GOOS, runtime.GOARCH, progress)
 			if err != nil {
 				return err
 			}
@@ -128,11 +132,24 @@ func newSelfUpgradeCmd() *cobra.Command {
 				}
 			}
 			fmt.Fprintf(c.OutOrStdout(), "Upgraded lodev %s → %s\n", lodevVersion(), tag)
+			if u := changelogURL(Version, tag); u != "" {
+				fmt.Fprintf(c.OutOrStdout(), "Changelog: %s\n", u)
+			}
 			return nil
 		},
 	}
 	c.Flags().String("version", "", "install this version instead of the latest, e.g. v1.2.0, or nightly (built from main)")
 	return c
+}
+
+// changelogURL is the GitHub compare page from the stable release cur to the newer release tag;
+// "" for a nightly or dev build, the nightly tag, or a tag that is not newer.
+func changelogURL(cur, tag string) string {
+	base, _, _ := strings.Cut(tag, "-") // v0.2.0-rc.1 is compared as v0.2.0
+	if n, err := update.Compare(base, cur); !update.Stable(cur) || err != nil || n <= 0 {
+		return ""
+	}
+	return "https://github.com/namnh198/lodev/compare/" + cur + "..." + tag
 }
 
 // writable reports whether a file can be created in dir (mode bits alone miss ACLs and read-only mounts).

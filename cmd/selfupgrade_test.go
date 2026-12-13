@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -35,15 +38,17 @@ func upgradeFixture(t *testing.T) *upgradeFix {
 	for _, c := range []string{"lodev.bash", "_lodev", "lodev.fish"} {
 		writeFile(t, filepath.Join(f.dl, "completions", c), "c-new")
 	}
-	oldVer, oldExe, oldLatest, oldDl, oldEuid, oldLook, oldSudo := Version, executable, latestVersion, downloadRelease, geteuid, lookSudo, runSudo
+	oldVer, oldExe, oldLatest, oldDl, oldEuid, oldLook, oldSudo, oldTerm := Version, executable, latestVersion, downloadRelease, geteuid, lookSudo, runSudo, stderrIsTerminal
 	t.Cleanup(func() {
-		Version, executable, latestVersion, downloadRelease, geteuid, lookSudo, runSudo = oldVer, oldExe, oldLatest, oldDl, oldEuid, oldLook, oldSudo
+		Version, executable, latestVersion, downloadRelease, geteuid, lookSudo, runSudo, stderrIsTerminal = oldVer, oldExe, oldLatest, oldDl, oldEuid, oldLook, oldSudo, oldTerm
 	})
+	stderrIsTerminal = func() bool { return false } // the same output from a terminal and from CI
 	Version = "v1.2.0"
 	executable = func() (string, error) { return filepath.Join(f.prefix, "bin", "lodev"), nil }
 	latestVersion = func(context.Context) (string, error) { f.latest++; return "v1.3.0", nil }
-	downloadRelease = func(_ context.Context, tag, _, _ string) (string, error) {
+	downloadRelease = func(_ context.Context, tag, _, _ string, progress func(int64, io.Reader) io.Reader) (string, error) {
 		f.downloads++
+		io.Copy(io.Discard, progress(3, strings.NewReader("abc")))
 		f.tags = append(f.tags, tag)
 		// self-upgrade removes the dir it gets; hand it a copy.
 		dir := t.TempDir()
@@ -116,7 +121,8 @@ func TestSelfUpgrade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mustContain(t, out, "Upgraded lodev v1.2.0 → v1.3.0")
+	mustContain(t, out, fmt.Sprintf("Downloading lodev v1.3.0 (%s/%s)\n", runtime.GOOS, runtime.GOARCH),
+		"Upgraded lodev v1.2.0 → v1.3.0\nChangelog: https://github.com/namnh198/lodev/compare/v1.2.0...v1.3.0\n")
 	bin := filepath.Join(f.prefix, "bin", "lodev")
 	if got := readFile(t, bin); got != "new" {
 		t.Errorf("binary = %q", got)
@@ -271,7 +277,7 @@ func TestSelfUpgradeFollowsSymlink(t *testing.T) {
 
 func TestSelfUpgradeDownloadError(t *testing.T) {
 	f := upgradeFixture(t)
-	downloadRelease = func(context.Context, string, string, string) (string, error) {
+	downloadRelease = func(context.Context, string, string, string, func(int64, io.Reader) io.Reader) (string, error) {
 		return "", errors.New("checksum mismatch")
 	}
 	if _, err := runUpgrade(t); err == nil {
@@ -294,6 +300,9 @@ func TestSelfUpgradeNightlyChannel(t *testing.T) {
 		t.Errorf("tags %v, latest calls %d", f.tags, f.latest)
 	}
 	mustContain(t, out, "Upgraded lodev v0.1.0-14-g238f647 → nightly")
+	if strings.Contains(out, "Changelog") {
+		t.Errorf("nightly has no changelog link: %q", out)
+	}
 }
 
 func TestSelfUpgradeVersionNightly(t *testing.T) {
@@ -341,5 +350,21 @@ func TestSelfUpgradeKeepsSymlinkedCompletion(t *testing.T) {
 	}
 	if got := readFile(t, real); got != "c-new" {
 		t.Errorf("symlink target = %q", got)
+	}
+}
+
+func TestChangelogURL(t *testing.T) {
+	for _, c := range []struct{ cur, tag, want string }{
+		{"v0.1.12", "v0.1.13", "https://github.com/namnh198/lodev/compare/v0.1.12...v0.1.13"},
+		{"v0.1.13", "v0.2.0-rc.1", "https://github.com/namnh198/lodev/compare/v0.1.13...v0.2.0-rc.1"},
+		{"v0.1.13", "v0.1.13-rc.1", ""}, // a pre-release of the same version is older
+		{"v0.1.13", "v0.1.12", ""},      // downgrade
+		{"v0.1.13", "nightly", ""},
+		{"v0.1.0-14-g238f647", "v0.1.13", ""}, // nightly build
+		{"dev", "v0.1.13", ""},
+	} {
+		if got := changelogURL(c.cur, c.tag); got != c.want {
+			t.Errorf("changelogURL(%q, %q) = %q, want %q", c.cur, c.tag, got, c.want)
+		}
 	}
 }

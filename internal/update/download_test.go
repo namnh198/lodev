@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -104,11 +105,29 @@ func serveReleaseSig(t *testing.T, tgz []byte, checksums string, sig func(sums s
 
 func download(t *testing.T) (string, error) {
 	t.Helper()
-	dir, err := Download(context.Background(), "v1.3.0", "linux", "amd64")
+	dir, err := Download(context.Background(), "v1.3.0", "linux", "amd64", func(_ int64, r io.Reader) io.Reader { return r })
 	if dir != "" {
 		t.Cleanup(func() { os.RemoveAll(dir) })
 	}
 	return dir, err
+}
+
+// Only the archive goes through progress, with its size.
+func TestDownloadProgress(t *testing.T) {
+	tgz := release(t, map[string]string{"lodev": "bin"})
+	serveRelease(t, tgz, "")
+	var totals []int64
+	dir, err := Download(context.Background(), "v1.3.0", "linux", "amd64", func(total int64, r io.Reader) io.Reader {
+		totals = append(totals, total)
+		return r
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.RemoveAll(dir)
+	if !slices.Equal(totals, []int64{int64(len(tgz))}) {
+		t.Errorf("progress totals %v, want [%d]", totals, len(tgz))
+	}
 }
 
 func TestDownload(t *testing.T) {
@@ -179,7 +198,10 @@ func TestDownloadTimesOut(t *testing.T) {
 	defer func(b string, c *http.Client) { DownloadBase, DownloadClient = b, c }(DownloadBase, DownloadClient)
 	DownloadBase, DownloadClient = srv.URL, &http.Client{Timeout: 100 * time.Millisecond}
 	done := make(chan error, 1)
-	go func() { _, err := Download(context.Background(), "v1.3.0", "linux", "amd64"); done <- err }()
+	go func() {
+		_, err := Download(context.Background(), "v1.3.0", "linux", "amd64", func(_ int64, r io.Reader) io.Reader { return r })
+		done <- err
+	}()
 	select {
 	case err := <-done:
 		if err == nil {

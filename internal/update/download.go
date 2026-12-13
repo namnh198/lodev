@@ -44,17 +44,17 @@ var archiveFiles = map[string]string{
 
 // Download checks tag's checksums.txt against its signature, fetches the release archive, checks the
 // archive's sha256 against checksums.txt, then extracts lodev and its completions into a new temp
-// dir, which the caller removes.
-func Download(ctx context.Context, tag, goos, goarch string) (dir string, err error) {
+// dir, which the caller removes. The archive's body is read through progress, with its size (-1 if unknown).
+func Download(ctx context.Context, tag, goos, goarch string, progress func(total int64, r io.Reader) io.Reader) (dir string, err error) {
 	if _, err := publicKey(releasePublicKey); err != nil {
 		return "", err
 	}
 	// The signature first: an unsigned tag fails before the archive is downloaded.
-	sums, err := fetch(ctx, tag, "checksums.txt")
+	sums, err := fetch(ctx, tag, "checksums.txt", nil)
 	if err != nil {
 		return "", err
 	}
-	sig, err := fetch(ctx, tag, "checksums.txt.sig")
+	sig, err := fetch(ctx, tag, "checksums.txt.sig", nil)
 	if errors.Is(err, errNotFound) {
 		return "", unsigned(tag)
 	}
@@ -65,7 +65,7 @@ func Download(ctx context.Context, tag, goos, goarch string) (dir string, err er
 		return "", unsigned(tag)
 	}
 	name := fmt.Sprintf("lodev_%s_%s_%s", strings.TrimPrefix(tag, "v"), goos, goarch)
-	tgz, err := fetch(ctx, tag, name+".tar.gz")
+	tgz, err := fetch(ctx, tag, name+".tar.gz", progress)
 	if err != nil {
 		return "", err
 	}
@@ -82,7 +82,8 @@ func Download(ctx context.Context, tag, goos, goarch string) (dir string, err er
 	return dir, nil
 }
 
-func fetch(ctx context.Context, tag, file string) ([]byte, error) {
+// fetch reads tag's file, through progress when it is not nil.
+func fetch(ctx context.Context, tag, file string, progress func(int64, io.Reader) io.Reader) ([]byte, error) {
 	u := DownloadBase + "/" + tag + "/" + file
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
@@ -99,7 +100,11 @@ func fetch(ctx context.Context, tag, file string) ([]byte, error) {
 	if resp.StatusCode/100 != 2 {
 		return nil, fmt.Errorf("download %s: HTTP %d", u, resp.StatusCode)
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxFile+1))
+	body := io.LimitReader(resp.Body, maxFile+1)
+	if progress != nil { // outside the limit, so it sees the EOF that ends its bar
+		body = progress(resp.ContentLength, body)
+	}
+	data, err := io.ReadAll(body)
 	if err == nil && len(data) > maxFile {
 		err = fmt.Errorf("download %s: larger than 100 MB", u)
 	}
