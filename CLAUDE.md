@@ -37,13 +37,17 @@ and keeps artifacts in `dist/` (git-ignored) instead of a stray `lodev` binary i
 
 ### Real Docker checks (e2e)
 
+Test on a real project of the type the change touches, never an empty folder: `tests/` (git-ignored)
+holds one checkout per type, each with its `.lodev/config.yaml` (today `tests/magento244`, Magento 2.4.4).
+No project of that type there → ask for one before inventing a stand-in.
+
 `LODEV_HOME` isolates files, never container names, ports or `/etc/hosts`.
 
-1. `docker ps` first; pick a scratch project name no container uses.
+1. `docker ps` first; confirm no `lodev-<name>-web` of the `tests/` project is already running.
 2. Back up `~/.lodev/projects.json`, `~/.lodev/config.yaml`, `/etc/hosts` to the scratchpad.
 3. Build the branch binary with `make build TARGETS=...` (above) and run `dist/bin/<os>_<arch>/lodev`
-   from a scratch project folder.
-4. Clean up: `lodev remove --yes`, delete the scratch data folder, restore the
+   from the `tests/<project>` folder.
+4. Clean up: `lodev remove --yes`, delete the scratch `LODEV_HOME` (keep the `tests/` project), restore the
    backups, run `~/.local/bin/lodev service start` (the installed lodev), then `cmp` each backup.
 
 Done means every backup compares equal and the user's real sites answer as before.
@@ -74,7 +78,7 @@ Done means every backup compares equal and the user's real sites answer as befor
   `dotenv`.
 - `tools/` (`mkdeb`, `pkggen`, `sign`, `webimage`), `packaging/` and `install.sh`: release tooling,
   run through `make` and `.github/workflows/`.
-- `docs/`: the Starlight site (Node, pnpm). `tests/` is a git-ignored scratch project.
+- `docs/`: the Starlight site (Node, pnpm). `tests/` holds git-ignored real projects, one per type, for e2e checks.
 
 A project's life: `lodev create` writes `.lodev/config.yaml` and registers it; `lodev start` scaffolds
 `.lodev/`, renders the compose files from the templates, runs `docker compose`, then the
