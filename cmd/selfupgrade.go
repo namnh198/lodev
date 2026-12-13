@@ -15,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"lodev/internal/config"
 	"lodev/internal/hosts"
 	"lodev/internal/ui"
 	"lodev/internal/update"
@@ -143,6 +144,8 @@ func newSelfUpgradeCmd() *cobra.Command {
 					return err
 				}
 			}
+			// The cached "latest" predates this install; kept, a nightly would warn about the commit it just got.
+			_ = os.Remove(filepath.Join(config.Home(), "update-check.json"))
 			fmt.Fprintf(c.OutOrStdout(), "Upgraded lodev %s → %s\n", lodevVersion(), tag+commitNote)
 			if u := changelogURL(Version, tag); u != "" {
 				fmt.Fprintf(c.OutOrStdout(), "Changelog: %s\n", u)
