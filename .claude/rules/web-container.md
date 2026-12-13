@@ -18,8 +18,8 @@ paths:
   - its `apache/` → `/etc/lodev/webserver.conf` and `/etc/apache2/custom.d` (`:ro`).
   - `~/.lodev/hooks` → `/etc/lodev/hooks/global:ro` (created by `prepareMounts`; `runHooks` runs its
     `<event>.d/` scripts from there).
-- `entrypoint.sh` order: `useradd -m` from `/etc/skel`, `.my.cnf`, global homeadditional, project
-  homeadditional (later wins, nothing deleted), psysh link. It runs on every container start.
+- `entrypoint.sh`: `useradd -m` copies `/etc/skel` on a container's first start only. Every start then
+  writes `.my.cnf`, copies global then project homeadditional (later wins, nothing deleted) and links psysh.
 - `lodev ssh` is a non-login `bash`: only `.bashrc` is read. Hooks, cron and daemons run `sh -c`,
   so aliases and `.bashrc` never reach them; their settings belong in `environment:`.
 - Start logs stay clean: a change that adds a warning to `docker logs` (AH00558, rehash,

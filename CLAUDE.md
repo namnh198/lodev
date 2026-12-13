@@ -99,4 +99,4 @@ A project's life: `lodev create` writes `.lodev/config.yaml` and registers it; `
 - A behaviour change updates its docs page in the same commit (see `docs.md`).
 - Commits: conventional prefix (`feat:`, `fix:`, `refactor:`, `chore:`), lowercase, the subject says
   what the user gets. One commit per logical change; stage files by name.
-- Plans and specs live in `docs/superpowers/` and `.superpowers/` (git-ignored); never commit them.
+- Never commit plans or specs.
