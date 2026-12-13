@@ -21,7 +21,7 @@ func readThrough(t *testing.T, terminal bool, total int64, size int) string {
 	return out.String()
 }
 
-var downloadLine = fmt.Sprintf("Downloading docker-compose v5.7.0 (%s/%s)\n", runtime.GOOS, runtime.GOARCH)
+var downloadLine = fmt.Sprintf("Downloading docker-compose v5.8.1 (%s/%s)\n", runtime.GOOS, runtime.GOARCH)
 
 func TestProgressBar(t *testing.T) {
 	got := readThrough(t, true, 3_000_000, 3_000_000)

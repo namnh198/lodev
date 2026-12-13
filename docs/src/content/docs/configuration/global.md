@@ -150,7 +150,7 @@ A shared service keeps its data in its `lodev-<service>` volume, unless `mount_p
 
 ## Docker Compose and Buildx
 
-- lodev runs its own pinned Docker Compose (v5.7.0) and Buildx (v0.38.2). Every machine behaves the same, whatever Docker plugins it has.
+- lodev runs its own pinned Docker Compose (v5.8.1) and Buildx (v0.39.1). Every machine behaves the same, whatever Docker plugins it has.
 - The first command that needs one downloads it to `~/.lodev/bin/`, sha256-checked, with a progress bar.
 - Upgrading lodev replaces it when the pin changes.
 - If the download fails, lodev warns and uses the system plugin.

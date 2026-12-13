@@ -31,22 +31,22 @@ const (
 
 // Pinned versions; a lodev release bumps them together with pinnedSums.
 const (
-	ComposeVersion = "v5.7.0"
-	BuildxVersion  = "v0.38.2"
+	ComposeVersion = "v5.8.1"
+	BuildxVersion  = "v0.39.1"
 )
 
 // pinnedSums is the sha256 of each pinned asset, copied from the releases' checksums.txt (buildx's
 // macOS ones from checksums-signed.txt). Kept here, not fetched: a release's checksums.txt cannot
 // vouch for an asset served next to it. Swapped in tests.
 var pinnedSums = map[string]string{
-	"docker-compose-darwin-aarch64": "54495ff81dd8cae11861455f0308a293a530149beba8f1d90ff3f295b11cf035",
-	"docker-compose-darwin-x86_64":  "f57fad1fc3a942309b76da99e0a1c49dc97f7c56d4a03593d71bb01577aeeb29",
-	"docker-compose-linux-aarch64":  "15861535d14e26555736b49376c95e14bfd94285366c8446bfac7156a972e76f",
-	"docker-compose-linux-x86_64":   "7758048ad38e580f22559603312874fec8bb638d021a9e64182385fc17cc12a2",
-	"buildx-v0.38.2.darwin-amd64":   "ad2418546e6d168a3e3b59fdf2a24997bc84263abeb4a5d9d0422cfe782743fc",
-	"buildx-v0.38.2.darwin-arm64":   "81702e18713cfd495bfe594943fa57f470eda16c0653ae3de15cd411df273c41",
-	"buildx-v0.38.2.linux-amd64":    "7992ec09413b80ff57ba4e081f56fc833d7bac1d5e71143c6c809e7e6065f6d6",
-	"buildx-v0.38.2.linux-arm64":    "46c0f334772de3cb0b341cc415caf7339fb5cfc8b8438ebcb5a10e7f23800d36",
+	"docker-compose-darwin-aarch64": "775ddf9cfad37b21a29dd83707481d3806c2a83ed2139bc5f19543857d341d81",
+	"docker-compose-darwin-x86_64":  "59ddcb7f6a077b2b11b361fca4c62a1de20fd44054ec6c98188c9bb993db4fbb",
+	"docker-compose-linux-aarch64":  "e169103deb35aa6633a78eca0a2a0658275d573dd689a33c839c71badfa00cce",
+	"docker-compose-linux-x86_64":   "cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359",
+	"buildx-v0.39.1.darwin-amd64":   "52f6c18ba57d1d103aaaecd9c38087af124909c83aa8aa66fd6f130fc6c0619d",
+	"buildx-v0.39.1.darwin-arm64":   "7a7f10602f0826d36b046e8db012b4cbfaa4ba56f9d2a5d374fe5bb7ae864fc4",
+	"buildx-v0.39.1.linux-amd64":    "903090816da68f8bc1a2ff5346dd163a5adacfce4548d003c75df42cd47a9bf4",
+	"buildx-v0.39.1.linux-arm64":    "05c88e0f9152825e609a1cdb391faf14d5f94d23d071eaecb87bae69d98da8b8",
 }
 
 // Release download bases, <base>/<version>/<asset>; swapped in tests.
@@ -108,13 +108,13 @@ func Asset(t Tool, goos, goarch string) string {
 // File is where lodev keeps t; the name has no version, a newer pin replaces it.
 func File(t Tool) string { return filepath.Join(config.Home(), "bin", t.Name()) }
 
-// Installed is the version File(t) reports ("v5.7.0"), or "" when it is missing or does not run.
+// Installed is the version File(t) reports ("v5.8.1"), or "" when it is missing or does not run.
 func Installed(t Tool) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	args := []string{"version", "--short"} // compose: "5.7.0"
+	args := []string{"version", "--short"} // compose: "5.8.1"
 	if t == Buildx {
-		args = []string{"version"} // "github.com/docker/buildx v0.38.2 <commit>"
+		args = []string{"version"} // "github.com/docker/buildx v0.39.1 <commit>"
 	}
 	out, err := exec.CommandContext(ctx, File(t), args...).Output()
 	if err != nil {

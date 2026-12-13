@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	composeScript = "#!/bin/sh\necho 5.7.0\n"
-	buildxScript  = "#!/bin/sh\necho github.com/docker/buildx v0.38.2 abc\n"
+	composeScript = "#!/bin/sh\necho 5.8.1\n"
+	buildxScript  = "#!/bin/sh\necho github.com/docker/buildx v0.39.1 abc\n"
 )
 
 type release struct {
@@ -73,8 +73,8 @@ func TestAsset(t *testing.T) {
 	}{
 		{Compose, "darwin", "arm64", "docker-compose-darwin-aarch64"},
 		{Compose, "linux", "amd64", "docker-compose-linux-x86_64"},
-		{Buildx, "darwin", "arm64", "buildx-v0.38.2.darwin-arm64"},
-		{Buildx, "linux", "amd64", "buildx-v0.38.2.linux-amd64"},
+		{Buildx, "darwin", "arm64", "buildx-v0.39.1.darwin-arm64"},
+		{Buildx, "linux", "amd64", "buildx-v0.39.1.linux-amd64"},
 	} {
 		if got := Asset(c.tool, c.goos, c.arch); got != c.want {
 			t.Errorf("Asset(%s, %s/%s) = %q, want %q", c.tool.Name(), c.goos, c.arch, got, c.want)
@@ -97,7 +97,7 @@ func TestPathDownloadsOnce(t *testing.T) {
 	if fi, _ := os.Stat(p); fi.Mode().Perm() != 0o755 {
 		t.Errorf("mode %v", fi.Mode())
 	}
-	if got := Installed(Compose); got != "v5.7.0" {
+	if got := Installed(Compose); got != "v5.8.1" {
 		t.Errorf("Installed = %q", got)
 	}
 	n := r.requests
@@ -114,7 +114,7 @@ func TestPathReplacesOtherVersion(t *testing.T) {
 			if _, err := Path(Compose); err != nil {
 				t.Fatal(err)
 			}
-			if got := Installed(Compose); got != "v5.7.0" {
+			if got := Installed(Compose); got != "v5.8.1" {
 				t.Errorf("Installed = %q", got)
 			}
 		})
@@ -151,7 +151,7 @@ func TestPathFailureKeepsOldFile(t *testing.T) {
 func TestPathNotPinned(t *testing.T) {
 	r := fakeRelease(t, Compose, composeScript)
 	delete(pinnedSums, r.asset)
-	if _, err := Path(Compose); err == nil || err.Error() != "docker-compose v5.7.0 has no pinned checksum for "+r.asset {
+	if _, err := Path(Compose); err == nil || err.Error() != "docker-compose v5.8.1 has no pinned checksum for "+r.asset {
 		t.Fatalf("err = %v", err)
 	}
 	if r.requests != 0 {

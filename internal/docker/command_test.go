@@ -82,7 +82,7 @@ func TestCommandFallback(t *testing.T) {
 	defer restore()
 	expect(t, []string{"compose", "up"}, "docker", "compose", "up")
 	expect(t, []string{"compose", "ps"}, "docker", "compose", "ps")
-	want := "could not download docker-compose v5.7.0 (offline); using the system one (v5.5.0)"
+	want := "could not download docker-compose v5.8.1 (offline); using the system one (v5.5.0)"
 	if strings.Count(errb.String(), want) != 1 || f.pathCalls != 1 {
 		t.Errorf("warnings %q, download attempts %d", errb.String(), f.pathCalls)
 	}
@@ -92,11 +92,11 @@ func TestCommandNoTool(t *testing.T) {
 	f := stubCommand(t)
 	f.pathErr = errors.New("offline")
 	_, err := command([]string{"compose", "up"})
-	if err == nil || err.Error() != "docker-compose v5.7.0 could not be downloaded (offline) and docker compose is not installed" {
+	if err == nil || err.Error() != "docker-compose v5.8.1 could not be downloaded (offline) and docker compose is not installed" {
 		t.Errorf("err = %v", err)
 	}
 	_, err = command([]string{"build", "."})
-	if err == nil || err.Error() != "docker-buildx v0.38.2 could not be downloaded (offline) and docker buildx is not installed" {
+	if err == nil || err.Error() != "docker-buildx v0.39.1 could not be downloaded (offline) and docker buildx is not installed" {
 		t.Errorf("err = %v", err)
 	}
 }

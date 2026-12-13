@@ -93,7 +93,7 @@ func TestVersionRowsManaged(t *testing.T) {
 	for _, r := range versionRows() {
 		got[r[0]] = r[1]
 	}
-	if got["Docker Compose"] != "v5.7.0 (lodev)" || got["Docker Buildx"] != "v0.38.2 (lodev)" {
+	if got["Docker Compose"] != "v5.8.1 (lodev)" || got["Docker Buildx"] != "v0.39.1 (lodev)" {
 		t.Errorf("rows %v", got)
 	}
 	for _, c := range calls {
