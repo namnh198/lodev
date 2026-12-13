@@ -192,7 +192,7 @@ func createSnapshot(p *config.Project, name string, force bool) error {
 	if err := os.MkdirAll(tmp, 0o700); err != nil {
 		return err
 	}
-	meta := snapshotMeta{Created: time.Now(), Lodev: Version}
+	meta := snapshotMeta{Created: time.Now(), Lodev: lodevVersion()}
 	for _, t := range targets {
 		if err := dumpFile(t, filepath.Join(tmp, snapshotFile(t.service))); err != nil {
 			os.RemoveAll(tmp) // a half snapshot would look like a good one
