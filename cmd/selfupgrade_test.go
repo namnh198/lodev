@@ -38,10 +38,12 @@ func upgradeFixture(t *testing.T) *upgradeFix {
 	for _, c := range []string{"lodev.bash", "_lodev", "lodev.fish"} {
 		writeFile(t, filepath.Join(f.dl, "completions", c), "c-new")
 	}
-	oldVer, oldExe, oldLatest, oldDl, oldEuid, oldLook, oldSudo, oldTerm := Version, executable, latestVersion, downloadRelease, geteuid, lookSudo, runSudo, stderrIsTerminal
+	oldVer, oldExe, oldLatest, oldDl, oldEuid, oldLook, oldSudo, oldTerm, oldNightly, oldRev := Version, executable, latestVersion, downloadRelease, geteuid, lookSudo, runSudo, stderrIsTerminal, nightlyCommit, buildRevision
 	t.Cleanup(func() {
-		Version, executable, latestVersion, downloadRelease, geteuid, lookSudo, runSudo, stderrIsTerminal = oldVer, oldExe, oldLatest, oldDl, oldEuid, oldLook, oldSudo, oldTerm
+		Version, executable, latestVersion, downloadRelease, geteuid, lookSudo, runSudo, stderrIsTerminal, nightlyCommit, buildRevision = oldVer, oldExe, oldLatest, oldDl, oldEuid, oldLook, oldSudo, oldTerm, oldNightly, oldRev
 	})
+	buildRevision = func() (string, bool) { return nightlyOld, false }
+	nightlyCommit = func(context.Context) (string, error) { return nightlyNew, nil }
 	stderrIsTerminal = func() bool { return false } // the same output from a terminal and from CI
 	Version = "v1.2.0"
 	executable = func() (string, error) { return filepath.Join(f.prefix, "bin", "lodev"), nil }
@@ -288,10 +290,9 @@ func TestSelfUpgradeDownloadError(t *testing.T) {
 	}
 }
 
-func TestSelfUpgradeNightlyChannel(t *testing.T) {
+func TestSelfUpgradeNightly(t *testing.T) {
 	f := upgradeFixture(t)
-	defer func(c string) { Channel = c }(Channel)
-	Version, Channel = "v0.1.0-14-g238f647", "nightly"
+	Version = "nightly"
 	out, err := runUpgrade(t)
 	if err != nil {
 		t.Fatal(err)
@@ -299,9 +300,36 @@ func TestSelfUpgradeNightlyChannel(t *testing.T) {
 	if !reflect.DeepEqual(f.tags, []string{"nightly"}) || f.latest != 0 {
 		t.Errorf("tags %v, latest calls %d", f.tags, f.latest)
 	}
-	mustContain(t, out, "Upgraded lodev v0.1.0-14-g238f647 → nightly")
+	mustContain(t, out, "Upgraded lodev nightly (8f81563) → nightly")
 	if strings.Contains(out, "Changelog") {
 		t.Errorf("nightly has no changelog link: %q", out)
+	}
+}
+
+func TestSelfUpgradeNightlyCurrent(t *testing.T) {
+	f := upgradeFixture(t)
+	Version = "nightly"
+	var hasDeadline bool
+	nightlyCommit = func(ctx context.Context) (string, error) { _, hasDeadline = ctx.Deadline(); return nightlyOld, nil }
+	out, err := runUpgrade(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, out, "lodev nightly (8f81563) is already the latest version")
+	if f.downloads != 0 || !hasDeadline {
+		t.Errorf("%d downloads, deadline %v", f.downloads, hasDeadline)
+	}
+}
+
+func TestSelfUpgradeNightlyLookupFails(t *testing.T) {
+	f := upgradeFixture(t)
+	Version = "nightly"
+	nightlyCommit = func(context.Context) (string, error) { return "", errors.New("rate limited") }
+	if _, err := runUpgrade(t); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(f.tags, []string{"nightly"}) {
+		t.Errorf("tags %v", f.tags)
 	}
 }
 

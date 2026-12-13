@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -54,6 +55,34 @@ func Latest(ctx context.Context) (string, error) {
 	return tag, nil
 }
 
+// NightlyURL answers with the commit the rolling nightly tag points at.
+var NightlyURL = "https://api.github.com/repos/namnh198/lodev/commits/nightly"
+
+var shaRe = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+// NightlyCommit is the full SHA the nightly pre-release was built from.
+func NightlyCommit(ctx context.Context) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, NightlyURL, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Accept", "application/vnd.github.sha") // the bare SHA, not the commit JSON
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 100))
+	if err != nil {
+		return "", err
+	}
+	sha := strings.TrimSpace(string(body))
+	if resp.StatusCode != http.StatusOK || !shaRe.MatchString(sha) {
+		return "", fmt.Errorf("%s: no commit SHA (HTTP %d)", NightlyURL, resp.StatusCode)
+	}
+	return sha, nil
+}
+
 // Package databases that mark /usr/bin/lodev as owned by a package.
 var (
 	DpkgInfoDir    = "/var/lib/dpkg/info"
@@ -86,9 +115,11 @@ func DetectManager(exe string) Manager {
 // CacheTTL is how long a check result is reused before GitHub is asked again.
 const CacheTTL = 4 * time.Hour
 
-// Cache is the last update check.
+// Cache is the last update check, made by the lodev Version: a nightly asks for Commit, a release for Latest.
 type Cache struct {
 	CheckedAt time.Time `json:"checked_at"`
+	Version   string    `json:"version"`
+	Commit    string    `json:"commit,omitempty"`
 	Latest    string    `json:"latest"`
 }
 

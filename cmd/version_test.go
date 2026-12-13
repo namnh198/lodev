@@ -22,6 +22,12 @@ func TestLodevVersion(t *testing.T) {
 	if got := lodevVersion(); !strings.HasPrefix(got, "dev") {
 		t.Errorf("dev version: %q", got)
 	}
+	defer func(o func() (string, bool)) { buildRevision = o }(buildRevision)
+	buildRevision = func() (string, bool) { return "8f815633ddbe781717edf3dda4291c86452083c8", false }
+	Version = "nightly"
+	if got := lodevVersion(); got != "nightly (8f81563)" {
+		t.Errorf("nightly version: %q", got)
+	}
 }
 
 func TestVersionRows(t *testing.T) {

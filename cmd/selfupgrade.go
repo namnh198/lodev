@@ -29,6 +29,7 @@ var (
 		return filepath.EvalSymlinks(e)
 	}
 	latestVersion   = update.Latest
+	nightlyCommit   = update.NightlyCommit
 	downloadRelease = update.Download
 	geteuid         = os.Geteuid
 	lookSudo        = func() error { _, err := exec.LookPath("sudo"); return err }
@@ -70,12 +71,21 @@ func newSelfUpgradeCmd() *cobra.Command {
 				return fmt.Errorf("lodev was installed by %s: %s", m.Name, m.Command)
 			}
 			tag, _ := c.Flags().GetString("version")
-			if tag == "" && Channel == nightlyTag {
+			if tag == "" && Version == nightlyTag {
 				tag = nightlyTag
 			}
 			switch tag {
 			case nightlyTag:
-				// nightly is a moving tag: there is no version to compare, so always fetch it.
+				// nightly is a moving tag: compare commits; when GitHub does not answer, fetch it anyway.
+				if Version == nightlyTag {
+					ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+					sha, err := nightlyCommit(ctx)
+					cancel()
+					if rev, dirty := buildRevision(); err == nil && !dirty && sha == rev {
+						fmt.Fprintf(c.OutOrStdout(), "lodev %s is already the latest version\n", lodevVersion())
+						return nil
+					}
+				}
 			case "":
 				ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 				tag, err = latestVersion(ctx)

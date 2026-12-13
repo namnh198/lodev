@@ -23,8 +23,8 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test ./...
-      # Files are named lodev_nightly_<os>_<arch>; the binary reports `git describe` and knows it is nightly.
-      - run: make dist VERSION="$(git describe --tags --match 'v*' --always)" VER=nightly CHANNEL=nightly
+      # Files are named lodev_nightly_<os>_<arch>; the binary reports "nightly" and the commit Go embeds.
+      - run: make dist VERSION=nightly
       # A missing secret fails the job: lodev self-upgrade refuses unsigned releases.
       - name: Sign checksums.txt
         env:

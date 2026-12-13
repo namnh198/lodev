@@ -92,11 +92,11 @@ func TestCacheFresh(t *testing.T) {
 
 func TestCacheRoundTrip(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "sub", "update-check.json")
-	c := Cache{CheckedAt: time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC), Latest: "v1.3.0"}
+	c := Cache{CheckedAt: time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC), Version: "nightly", Commit: "8f81563", Latest: "v1.3.0"}
 	if err := SaveCache(p, c); err != nil {
 		t.Fatal(err)
 	}
-	if got := LoadCache(p); !got.CheckedAt.Equal(c.CheckedAt) || got.Latest != c.Latest {
+	if got := LoadCache(p); !got.CheckedAt.Equal(c.CheckedAt) || got != c {
 		t.Errorf("round trip: %+v", got)
 	}
 	if err := os.WriteFile(p, []byte("not json"), 0o644); err != nil {
@@ -136,4 +136,27 @@ func TestDetectManager(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("/usr/bin/lodev", "pacman", "download the PKGBUILD from https://github.com/namnh198/lodev/releases/latest and run: makepkg -si")
+}
+
+func TestNightlyCommit(t *testing.T) {
+	const sha = "8f815633ddbe781717edf3dda4291c86452083c8"
+	for body, ok := range map[string]bool{sha: true, "not a sha": false, "": false} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if a := r.Header.Get("Accept"); a != "application/vnd.github.sha" {
+				t.Errorf("Accept %q", a)
+			}
+			if body == "" {
+				w.WriteHeader(http.StatusNotFound)
+			}
+			w.Write([]byte(body))
+		}))
+		old := NightlyURL
+		NightlyURL = srv.URL
+		got, err := NightlyCommit(context.Background())
+		NightlyURL = old
+		srv.Close()
+		if ok && (err != nil || got != sha) || !ok && err == nil {
+			t.Errorf("body %q: got %q, %v", body, got, err)
+		}
+	}
 }

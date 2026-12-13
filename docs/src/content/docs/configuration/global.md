@@ -54,7 +54,7 @@ node_version: "24"  # Node.js in the web image, installed with n: lts | latest |
                     # a project's nodejs: overrides it. Changing it rebuilds the image on the next start
 tld: test                     # domains end in .<tld>; first run writes local on Linux, test elsewhere
 container_timeout: 120s       # how long start / service start wait for containers to turn healthy
-update_check: true  # after a command, say when a newer lodev release exists (asks GitHub at most every 4h);
+update_check: true  # after a command, say when a newer lodev release (nightly: commit) exists (asks GitHub at most every 4h);
                     # turn off with `lodev config-global --update-check=false`
 auto_create_db: true  # lodev start/restart create the project's database (CREATE DATABASE IF NOT EXISTS)
                       # and load the `seed` snapshot into it while it has no tables;

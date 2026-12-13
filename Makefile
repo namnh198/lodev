@@ -1,14 +1,13 @@
 # Build, package and install lodev. Run `make help`.
 VERSION ?= $(shell git describe --tags --match 'v*' --always --dirty 2>/dev/null || echo dev)
 VER      = $(VERSION:v%=%)
-CHANNEL ?=
 REPO    ?= namnh198/lodev
 PREFIX  ?= /usr/local
 TARGETS ?= linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64
 
 HOST    := $(shell go env GOOS)_$(shell go env GOARCH)
 HOSTBIN  = dist/bin/$(HOST)/lodev
-LDFLAGS  = -s -w -X lodev/cmd.Version=$(VERSION) -X lodev/cmd.Channel=$(CHANNEL)
+LDFLAGS  = -s -w -X lodev/cmd.Version=$(VERSION)
 LINUX_ARCHES = $(patsubst linux/%,%,$(filter linux/%,$(TARGETS)))
 # Completion scripts for the shell you run make from; release archives and debs ship all three.
 COMPLETION_SHELLS ?= $(notdir $(shell printf %s "$$SHELL"))

@@ -64,9 +64,10 @@ curl -fsSL https://raw.githubusercontent.com/namnh198/lodev/main/install.sh | VE
 
 Or run `lodev self-upgrade --version nightly`.
 
-- A nightly build reports its `git describe` version, e.g. `v0.1.1-3-g238f647`.
-- It shows no new-version notice.
-- `lodev self-upgrade` keeps it on nightly.
+- A nightly build reports `nightly` and its commit, e.g. `nightly (8f81563)`; its web images are tagged `lodev/webserver:nightly`.
+- After a command it says when the `nightly` tag has moved to a newer commit (asks GitHub at most every 4h).
+- `lodev self-upgrade` keeps it on nightly, and stops when it already runs the newest nightly.
+- It does not check `lodev_version_constraint`.
 - Back to stable: `lodev self-upgrade --version v1.2.3`.
 - Nightly has archives only: no `.deb`, Homebrew or `PKGBUILD`.
 

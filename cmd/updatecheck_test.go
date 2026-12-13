@@ -23,9 +23,9 @@ func checkFixture(t *testing.T, latest string, err error) *int {
 	t.Helper()
 	t.Setenv("LODEV_HOME", t.TempDir())
 	calls := new(int)
-	oldVer, oldTerm, oldNow, oldLatest, oldExe := Version, stderrIsTerminal, now, latestVersion, executable
+	oldVer, oldTerm, oldNow, oldLatest, oldExe, oldNightly, oldRev := Version, stderrIsTerminal, now, latestVersion, executable, nightlyCommit, buildRevision
 	t.Cleanup(func() {
-		Version, stderrIsTerminal, now, latestVersion, executable = oldVer, oldTerm, oldNow, oldLatest, oldExe
+		Version, stderrIsTerminal, now, latestVersion, executable, nightlyCommit, buildRevision = oldVer, oldTerm, oldNow, oldLatest, oldExe, oldNightly, oldRev
 	})
 	Version = "v1.2.0"
 	stderrIsTerminal = func() bool { return true }
@@ -39,7 +39,7 @@ func cachePath() string { return filepath.Join(config.Home(), "update-check.json
 
 func writeCache(t *testing.T, age time.Duration, latest string) {
 	t.Helper()
-	if err := update.SaveCache(cachePath(), update.Cache{CheckedAt: checkNow.Add(-age), Latest: latest}); err != nil {
+	if err := update.SaveCache(cachePath(), update.Cache{CheckedAt: checkNow.Add(-age), Version: Version, Latest: latest}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -83,6 +83,50 @@ func TestUpdateCheckCacheStale(t *testing.T) {
 	mustContain(t, runCheck(t, "list", ""), notice)
 	if *calls != 1 {
 		t.Errorf("%d network calls", *calls)
+	}
+}
+
+func TestUpdateCheckCacheOtherVersion(t *testing.T) {
+	calls := checkFixture(t, "v1.3.0", nil)
+	if err := update.SaveCache(cachePath(), update.Cache{CheckedAt: checkNow, Version: "nightly", Latest: "v1.2.0"}); err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, runCheck(t, "list", ""), notice)
+	if c := update.LoadCache(cachePath()); *calls != 1 || c.Version != "v1.2.0" {
+		t.Errorf("%d network calls, cache %+v", *calls, c)
+	}
+}
+
+const (
+	nightlyOld = "8f815633ddbe781717edf3dda4291c86452083c8"
+	nightlyNew = "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d"
+)
+
+// nightlyFixture runs nightly built from nightlyOld; the nightly tag is at tag.
+func nightlyFixture(t *testing.T, tag string) *int {
+	t.Helper()
+	checkFixture(t, "v9.9.9", nil)
+	Version = "nightly"
+	buildRevision = func() (string, bool) { return nightlyOld, false }
+	calls := new(int)
+	nightlyCommit = func(context.Context) (string, error) { *calls++; return tag, nil }
+	return calls
+}
+
+func TestUpdateNoticeNightly(t *testing.T) {
+	calls := nightlyFixture(t, nightlyNew)
+	writeCache(t, 5*time.Hour, "v1.3.0")
+	mustContain(t, runCheck(t, "list", ""), "a newer lodev nightly is available (8f81563 → 1a2b3c4). Run: lodev self-upgrade")
+	want := update.Cache{CheckedAt: checkNow, Version: "nightly", Commit: nightlyNew, Latest: "v1.3.0"}
+	if c := update.LoadCache(cachePath()); *calls != 1 || !c.CheckedAt.Equal(want.CheckedAt) || c.Version != want.Version || c.Commit != want.Commit || c.Latest != want.Latest {
+		t.Errorf("%d calls, cache %+v", *calls, c)
+	}
+}
+
+func TestUpdateNoticeNightlyCurrent(t *testing.T) {
+	nightlyFixture(t, nightlyOld)
+	if got := runCheck(t, "list", ""); got != "" {
+		t.Errorf("stderr %q", got)
 	}
 }
 

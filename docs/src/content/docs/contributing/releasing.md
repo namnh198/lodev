@@ -52,7 +52,7 @@ Until then, lodev's pull fails and it builds locally.
 
 `.github/workflows/nightly.yml` replaces the `nightly` pre-release on every push to `main`:
 
-- It runs `make dist VER=nightly CHANNEL=nightly`.
+- It runs `make dist VERSION=nightly`: the binary reports `nightly` and the commit it was built from.
 - It is never marked latest, so stable users are not affected.
 
 ## Signed releases

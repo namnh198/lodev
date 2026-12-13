@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -20,11 +21,12 @@ var (
 	stderrIsTerminal = func() bool { return term.IsTerminal(int(os.Stderr.Fd())) }
 	now              = time.Now
 	updateTimeout    = 3 * time.Second
-	// updateResult gets the latest tag ("" if unknown) of the check this run started.
+	// updateResult gets what the check this run started found ("" if unknown): the latest tag,
+	// or on nightly the commit the nightly tag is at.
 	updateResult chan string
 )
 
-// startUpdateCheck looks up the latest release in the background, from the cache when it is fresh.
+// startUpdateCheck looks up the latest release (nightly: commit) in the background, from the cache when it is fresh.
 func startUpdateCheck(c *cobra.Command) {
 	updateResult = nil
 	if !updateCheckApplies(c) {
@@ -36,7 +38,7 @@ func startUpdateCheck(c *cobra.Command) {
 }
 
 func updateCheckApplies(c *cobra.Command) bool {
-	if !update.Stable(Version) || runtime.GOOS == "windows" || !stderrIsTerminal() {
+	if !update.Stable(Version) && Version != nightlyTag || runtime.GOOS == "windows" || !stderrIsTerminal() {
 		return false
 	}
 	if slices.Contains([]string{"self-upgrade", "completion", "help", "__complete", "__completeNoDesc"}, c.Name()) ||
@@ -50,27 +52,43 @@ func updateCheckApplies(c *cobra.Command) bool {
 func latestCached() string {
 	p := filepath.Join(config.Home(), "update-check.json")
 	cache := update.LoadCache(p)
-	if cache.Fresh(now()) {
+	nightly := Version == nightlyTag
+	known := func() string {
+		if nightly {
+			return cache.Commit
+		}
 		return cache.Latest
+	}
+	// A cache another lodev wrote (stable ↔ nightly) did not ask for what this one needs.
+	if cache.Version == Version && cache.Fresh(now()) {
+		return known()
 	}
 	// Saved before asking: a request that hangs past the process exit (or fails) must not
 	// make every following command ask again.
-	cache.CheckedAt = now()
+	cache.CheckedAt, cache.Version = now(), Version
 	if err := update.SaveCache(p, cache); err != nil {
 		ui.Debug("update check: %v", err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), updateTimeout)
 	defer cancel()
-	tag, err := latestVersion(ctx)
+	lookup := latestVersion
+	if nightly {
+		lookup = nightlyCommit
+	}
+	found, err := lookup(ctx)
 	if err != nil {
 		ui.Debug("update check: %v", err)
-		return cache.Latest
+		return known()
 	}
-	cache.Latest = tag
+	if nightly {
+		cache.Commit = found
+	} else {
+		cache.Latest = found
+	}
 	if err := update.SaveCache(p, cache); err != nil {
 		ui.Debug("update check: %v", err)
 	}
-	return tag
+	return found
 }
 
 // finishUpdateCheck waits up to wait for the check and tells the user about a newer release.
@@ -82,14 +100,24 @@ func finishUpdateCheck(wait time.Duration) {
 	updateResult = nil
 	select {
 	case latest := <-ch:
-		if !update.Newer(Version, latest) {
-			return
+		var msg string
+		if Version == nightlyTag {
+			rev, dirty := buildRevision()
+			if latest == "" || rev == "" || dirty || latest == rev {
+				return
+			}
+			msg = fmt.Sprintf("a newer lodev nightly is available (%s → %s)", shortSHA(rev), shortSHA(latest))
+		} else {
+			if !update.Newer(Version, latest) {
+				return
+			}
+			msg = fmt.Sprintf("lodev %s is available (you have %s)", latest, Version)
 		}
 		how := "lodev self-upgrade"
 		if exe, err := executable(); err == nil {
 			how = update.DetectManager(exe).Command
 		}
-		ui.Warn("lodev %s is available (you have %s). Run: %s", latest, Version, how)
+		ui.Warn("%s. Run: %s", msg, how)
 	case <-time.After(wait):
 	}
 }

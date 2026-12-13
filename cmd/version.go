@@ -11,23 +11,17 @@ import (
 	"lodev/internal/dockertools"
 )
 
-// Version is set at build time: go build -ldflags "-X lodev/cmd.Version=v1.2.0".
+// Version is set at build time: go build -ldflags "-X lodev/cmd.Version=v1.2.0"; the pre-release
+// built from main is "nightly".
 var Version = "dev"
 
-// Channel is "nightly" for the pre-release built from main (-X lodev/cmd.Channel=nightly), else "".
-var Channel = ""
-
-// lodevVersion is Version, or "dev (<commit>[-dirty])" from the build info Go embeds.
-func lodevVersion() string {
-	if Version != "dev" {
-		return Version
-	}
+// buildRevision is the commit Go embedded at build time ("" outside a git checkout) and whether
+// the tree was modified.
+var buildRevision = func() (rev string, dirty bool) {
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
-		return Version
+		return "", false
 	}
-	var rev string
-	dirty := false
 	for _, s := range info.Settings {
 		switch s.Key {
 		case "vcs.revision":
@@ -36,12 +30,22 @@ func lodevVersion() string {
 			dirty = s.Value == "true"
 		}
 	}
+	return rev, dirty
+}
+
+// shortSHA is a commit's first 7 characters, as git shows it.
+func shortSHA(sha string) string { return sha[:min(7, len(sha))] }
+
+// lodevVersion is Version, or "dev|nightly (<commit>[-dirty])" for builds that are not a release.
+func lodevVersion() string {
+	if Version != "dev" && Version != nightlyTag {
+		return Version
+	}
+	rev, dirty := buildRevision()
 	if rev == "" {
 		return Version
 	}
-	if len(rev) > 7 {
-		rev = rev[:7]
-	}
+	rev = shortSHA(rev)
 	if dirty {
 		rev += "-dirty"
 	}
