@@ -120,6 +120,7 @@ type Cache struct {
 	CheckedAt time.Time `json:"checked_at"`
 	Version   string    `json:"version"`
 	Commit    string    `json:"commit,omitempty"`
+	Rev       string    `json:"rev,omitempty"` // the nightly build that wrote Commit: another build's answer is not trusted
 	Latest    string    `json:"latest"`
 }
 

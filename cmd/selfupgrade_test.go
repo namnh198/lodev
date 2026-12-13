@@ -12,11 +12,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-	"time"
 
-	"lodev/internal/config"
 	"lodev/internal/ui"
-	"lodev/internal/update"
 )
 
 type upgradeFix struct {
@@ -306,23 +303,6 @@ func TestSelfUpgradeNightly(t *testing.T) {
 	mustContain(t, out, "Upgraded lodev nightly (8f81563) → nightly (1a2b3c4)\n")
 	if strings.Contains(out, "Changelog") {
 		t.Errorf("nightly has no changelog link: %q", out)
-	}
-}
-
-// The check cached the nightly commit before the upgrade; left alone it warns that the commit just installed is outdated.
-func TestSelfUpgradeDropsUpdateCache(t *testing.T) {
-	upgradeFixture(t)
-	Version = "nightly"
-	t.Setenv("LODEV_HOME", t.TempDir())
-	p := filepath.Join(config.Home(), "update-check.json")
-	if err := update.SaveCache(p, update.Cache{CheckedAt: time.Now(), Version: "nightly", Commit: nightlyOld}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := runUpgrade(t); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(p); !os.IsNotExist(err) {
-		t.Errorf("update-check.json survived the upgrade: %v", err)
 	}
 }
 

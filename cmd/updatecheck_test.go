@@ -123,6 +123,20 @@ func TestUpdateNoticeNightly(t *testing.T) {
 	}
 }
 
+// A fresh cache written by another build (an older nightly) says nothing about the commit this build is at.
+func TestUpdateNoticeNightlyCacheFromOtherBuild(t *testing.T) {
+	calls := nightlyFixture(t, nightlyOld)
+	if err := update.SaveCache(cachePath(), update.Cache{CheckedAt: checkNow.Add(-time.Hour), Version: "nightly", Commit: nightlyNew}); err != nil {
+		t.Fatal(err)
+	}
+	if got := runCheck(t, "list", ""); got != "" {
+		t.Errorf("stderr %q", got)
+	}
+	if c := update.LoadCache(cachePath()); *calls != 1 || c.Commit != nightlyOld {
+		t.Errorf("%d calls, cache %+v", *calls, c)
+	}
+}
+
 func TestUpdateNoticeNightlyCurrent(t *testing.T) {
 	nightlyFixture(t, nightlyOld)
 	if got := runCheck(t, "list", ""); got != "" {

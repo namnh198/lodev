@@ -59,13 +59,17 @@ func latestCached() string {
 		}
 		return cache.Latest
 	}
-	// A cache another lodev wrote (stable ↔ nightly) did not ask for what this one needs.
-	if cache.Version == Version && cache.Fresh(now()) {
+	rev := ""
+	if nightly {
+		rev, _ = buildRevision()
+	}
+	// A cache another lodev wrote (stable ↔ nightly, or an older nightly build) did not ask for what this one needs.
+	if cache.Version == Version && cache.Rev == rev && cache.Fresh(now()) {
 		return known()
 	}
 	// Saved before asking: a request that hangs past the process exit (or fails) must not
 	// make every following command ask again.
-	cache.CheckedAt, cache.Version = now(), Version
+	cache.CheckedAt, cache.Version, cache.Rev = now(), Version, rev
 	if err := update.SaveCache(p, cache); err != nil {
 		ui.Debug("update check: %v", err)
 	}
