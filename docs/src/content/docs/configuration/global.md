@@ -50,7 +50,7 @@ versions:           # 8 | 8.0 | 8.0.36; only these keys
   elasticsearch: "7.17.28" # built as lodev/elasticsearch:<v>, same plugins; full versions only (no 7 tag)
   rabbitmq: "4"     # rabbitmq:<v>-management
   mongodb: "8"      # mongo:<v>
-node_version: "24"  # Node.js in the web image, installed with n: lts | latest | current | 24 | 22.11;
+node_version: "26"  # Node.js in the web image, installed with n: lts | latest | current | 26 | 22.11;
                     # a project's nodejs: overrides it. Changing it rebuilds the image on the next start
 tld: test                     # domains end in .<tld>; first run writes local on Linux, test elsewhere
 container_timeout: 120s       # how long start / service start wait for containers to turn healthy

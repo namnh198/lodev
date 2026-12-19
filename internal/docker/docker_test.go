@@ -315,8 +315,8 @@ func TestComposeConfigArgs(t *testing.T) {
 }
 
 func TestPHPBuildFlags(t *testing.T) {
-	got := PHPBuildFlags([]string{"8.2", "8.3"}, "24", "H+node24")
-	want := []string{"--label", "lodev.hash=H+node24", "--build-arg", "PHP_VERSIONS=8.2 8.3", "--build-arg", "NODE_VERSION=24"}
+	got := PHPBuildFlags([]string{"8.2", "8.3"}, "26", "H+node26")
+	want := []string{"--label", "lodev.hash=H+node26", "--build-arg", "PHP_VERSIONS=8.2 8.3", "--build-arg", "NODE_VERSION=26"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("got %q", got)
 	}
@@ -354,13 +354,13 @@ func TestEnsurePHPImagePull(t *testing.T) {
 		remoteHash           string
 		wantCalls, wantBuilt []string
 	}{
-		{"stable pulls", "v1.2.0", "24", false, nil, "H+node24", []string{"pull " + remote, "tag " + remote + " lodev/webserver:v1.2.0"}, nil},
-		{"pull fails → build", "v1.2.0", "24", false, errors.New("offline"), "", []string{"pull " + remote}, []string{"lodev/webserver:v1.2.0"}},
-		{"pulled hash differs → build", "v1.2.0", "24", false, nil, "OTHER", []string{"pull " + remote}, []string{"lodev/webserver:v1.2.0"}},
-		{"nightly builds", "v1.2.0-3-gabc", "24", false, nil, "H+node24", nil, []string{"lodev/webserver:v1.2.0-3-gabc"}},
-		{"dev builds", "dev", "24", false, nil, "H+node24", nil, []string{"lodev/webserver:dev"}},
+		{"stable pulls", "v1.2.0", "26", false, nil, "H+node26", []string{"pull " + remote, "tag " + remote + " lodev/webserver:v1.2.0"}, nil},
+		{"pull fails → build", "v1.2.0", "26", false, errors.New("offline"), "", []string{"pull " + remote}, []string{"lodev/webserver:v1.2.0"}},
+		{"pulled hash differs → build", "v1.2.0", "26", false, nil, "OTHER", []string{"pull " + remote}, []string{"lodev/webserver:v1.2.0"}},
+		{"nightly builds", "v1.2.0-3-gabc", "26", false, nil, "H+node26", nil, []string{"lodev/webserver:v1.2.0-3-gabc"}},
+		{"dev builds", "dev", "26", false, nil, "H+node26", nil, []string{"lodev/webserver:dev"}},
 		{"other node builds", "v1.2.0", "22", false, nil, "H+node22", nil, []string{"lodev/webserver:v1.2.0"}},
-		{"rebuild-base builds", "v1.2.0", "24", true, nil, "H+node24", nil, []string{"lodev/webserver:v1.2.0"}},
+		{"rebuild-base builds", "v1.2.0", "26", true, nil, "H+node26", nil, []string{"lodev/webserver:v1.2.0"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			config.ImageTag = c.version

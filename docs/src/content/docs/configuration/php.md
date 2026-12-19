@@ -13,7 +13,7 @@ What it contains:
 
 - PHP 8.2 to 8.6.
 - Composer.
-- Node.js (`node_version`, default 24) with pnpm, Yarn 1.x and grunt-cli.
+- Node.js (`node_version`, default 26) with pnpm, Yarn 1.x and grunt-cli.
 - wp-cli, n98-magerun2, nano, vim-tiny, sqlite3 and patch.
 - Extensions, for each PHP version: bcmath, curl, gd, imagick, intl, mbstring, mysql, soap, xml and zip. Also redis and xdebug (on 8.6, Xdebug is the 3.6 alpha, the only release that supports it), and opcache (built into PHP from 8.5).
 - For native extensions and the services: gcc, g++, make, autoconf, pkg-config, `phpize` and `pecl` (`php<ver>-dev` is installed).
@@ -25,7 +25,7 @@ Where the image comes from:
 - A stable lodev pulls it from `ghcr.io/namnh198/lodev-webserver:<version>` on the first `lodev start`.
 - It builds locally instead (about a minute) when:
   - the build is nightly or dev
-  - `node_version` is not 24
+  - `node_version` is not 26
   - you pass `--rebuild-base`
   - the pull fails
 - PHP 7.4, 8.0 and 8.1 add a small image on top of it, the first time a project uses them: `lodev/webserver:<lodev version>-legacy-<ver>`.

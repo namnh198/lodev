@@ -355,7 +355,7 @@ func TestValidateSharedMountPaths(t *testing.T) {
 
 func TestGlobalNodeVersion(t *testing.T) {
 	g, err := ParseGlobal(nil)
-	if err != nil || g.NodeVersion != "24" {
+	if err != nil || g.NodeVersion != "26" {
 		t.Fatalf("default: %q, %v", g.NodeVersion, err)
 	}
 	for in, ok := range map[string]bool{"lts": true, "22": true, "18.19.0": true, "22; rm": false, "": false} {

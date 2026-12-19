@@ -53,7 +53,7 @@ RUN arch=$(dpkg --print-architecture) && case $arch in \
 
 # Node.js via n, into /usr/local like a project's nodejs: (which reinstalls over it).
 # n keeps downloaded versions in /usr/local/n: a cache mount, so a rebuild skips the download.
-ARG NODE_VERSION=24
+ARG NODE_VERSION=26
 RUN --mount=type=cache,target=/usr/local/n,sharing=locked \
     curl -fsSL -o /usr/local/bin/n https://raw.githubusercontent.com/tj/n/v10.1.0/bin/n \
     && echo "a09599719bd38af5054f87b8f8d3e45150f00b7b5675323aa36b36d324d087b9  /usr/local/bin/n" | sha256sum -c - \

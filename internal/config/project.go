@@ -709,7 +709,7 @@ const RegistryRepo = "ghcr.io/namnh198/lodev-webserver"
 func RegistryImage() string { return RegistryRepo + ":" + ImageTag }
 
 // DefaultNodeVersion is the Node.js in the base image unless node_version says otherwise.
-const DefaultNodeVersion = "24"
+const DefaultNodeVersion = "26"
 
 // PHPImage is the image a project on PHP ver runs.
 func PHPImage(ver string) string {

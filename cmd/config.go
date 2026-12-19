@@ -750,7 +750,7 @@ func newConfigGlobalCmd() *cobra.Command {
 		f.String(s+"-version", "", fmt.Sprintf(`%s version, e.g. %s ("" = default)`, s, config.DefaultVersions[s]))
 	}
 	f.String("container-timeout", "", `how long lodev waits for containers to turn healthy, e.g. 120s or 3m ("" = 120s)`)
-	f.String("node-version", "", `Node.js in the web image: lts | latest | current | 24 | 22.11 ("" = 24)`)
+	f.String("node-version", "", `Node.js in the web image: lts | latest | current | 26 | 22.11 ("" = 26)`)
 	f.String("opensearch-memory", "", `OpenSearch memory limit: 1g | 2g | 3g | 4g ("" = 2g)`)
 	f.String("elasticsearch-memory", "", `Elasticsearch memory limit: 1g | 2g | 3g | 4g ("" = 2g)`)
 	f.String("update-check", "", `check for new lodev versions: true | false ("" = true)`)
