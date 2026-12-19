@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -85,12 +86,13 @@ func runHooks(p *config.Project, event string) error {
 	}
 	steps = append(steps, project...)
 	for _, s := range steps {
-		if err := checkHookScript(event, s); err != nil {
+		argv, err := hookCommand(event, s)
+		if err != nil {
 			return err
 		}
-		full := append([]string{"env", "LODEV_HOOK=" + event, "LODEV_PROJECT=" + p.Name}, s.cmd...)
+		full := append([]string{"env", "LODEV_HOOK=" + event, "LODEV_PROJECT=" + p.Name}, argv...)
 		block := ui.Stream(event + ": " + s.label)
-		err := execInWeb(p, full, block)
+		err = execInWeb(p, full, block)
 		block.End(err)
 		if err != nil {
 			return hookFailed(event, s.label, err)
@@ -108,15 +110,16 @@ func runHostHooks(name, root, event string) error {
 		return err
 	}
 	for _, s := range steps {
-		if err := checkHookScript(event, s); err != nil {
+		argv, err := hookCommand(event, s)
+		if err != nil {
 			return err
 		}
-		c := exec.Command(s.cmd[0])
+		c := exec.Command(argv[0], argv[1:]...)
 		c.Dir = globalHooksDir() // the project folder may be gone
 		c.Env = append(os.Environ(), "LODEV_HOOK="+event, "LODEV_PROJECT="+name, "LODEV_PROJECT_ROOT="+root)
 		block := ui.Stream(event + ": " + s.label)
 		c.Stdout, c.Stderr = block, block
-		err := hostRun(c)
+		err = hostRun(c)
 		block.End(err)
 		if err != nil {
 			return hookFailed(event, s.label, err)
@@ -125,20 +128,31 @@ func runHostHooks(name, root, event string) error {
 	return nil
 }
 
-// checkHookScript refuses a script step whose file is missing or not executable.
-func checkHookScript(event string, s hookStep) error {
+// hookCommand is the argv that runs step s: a script that is not executable runs through its
+// shebang's interpreter, or sh without one, so a hook needs no chmod +x.
+func hookCommand(event string, s hookStep) ([]string, error) {
 	if s.host == "" {
-		return nil
+		return s.cmd, nil
 	}
 	fi, err := os.Stat(s.host)
 	if err != nil {
-		return fmt.Errorf("hook %s: %s does not exist", event, s.label)
+		return nil, fmt.Errorf("hook %s: %s does not exist", event, s.label)
 	}
-	// Its shebang picks the interpreter; lodev does not guess one for a plain file.
-	if fi.Mode()&0o111 == 0 {
-		return fmt.Errorf("hook %s: %s is not executable (chmod +x %s)", event, s.label, s.label)
+	if fi.Mode()&0o111 != 0 {
+		return s.cmd, nil
 	}
-	return nil
+	f, err := os.Open(s.host)
+	if err != nil {
+		return nil, fmt.Errorf("hook %s: %s cannot be read: %w", event, s.label, err)
+	}
+	defer f.Close()
+	first, _ := bufio.NewReader(f).ReadString('\n')
+	if rest, ok := strings.CutPrefix(first, "#!"); ok {
+		if interp := strings.Fields(rest); len(interp) > 0 {
+			return append(interp, s.cmd...), nil
+		}
+	}
+	return append([]string{"sh"}, s.cmd...), nil
 }
 
 func hookFailed(event, label string, err error) error {

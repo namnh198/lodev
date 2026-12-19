@@ -49,7 +49,6 @@ Then look at the logs and the Docker commands:
 | `<container> is not healthy after 120s (container_timeout)` | It did not become healthy in time. A first `nextjs` build or a slow `npm install` can take longer. | Wait and check the logs, or raise `container_timeout` in `~/.lodev/config.yaml` (e.g. `3m`). |
 | `project <name> needs lodev <constraint> (this is <version>): run lodev self-upgrade` | The project's `lodev_version_constraint` excludes this lodev. | `lodev self-upgrade`, or `--version` for a version in the range. |
 | `hook post-start failed: <step>: exit status N` | A hook step failed. The steps after it did not run, and the command was not undone. | Fix the step, then `lodev restart`. Skip hooks once with `--no-hooks`. |
-| `hook <event>: <script> is not executable (chmod +x <script>)` | A script hook is not executable. | `chmod +x` the file. |
 | `hook <event>: lodev-<name>-web is not running` | A hook ran while the web container was down. | Start the project first. |
 | `Run these commands?` answered No, or `not approved: nothing was registered` | `lodev create` did not get approval for the commands the repo runs. | Run `lodev create` again and approve, or review them in [commands the repo runs](../features/repo-commands.md). |
 | `run lodev create in a terminal to review them, or pass --yes` | Run without a terminal. | Review the list, then pass `--yes`. |

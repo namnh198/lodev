@@ -36,16 +36,15 @@ hooks:
 - A step is a shell command, or a script in the project (`script:`).
 - A file in `.lodev/hooks/<event>.d/` runs after the config's steps, e.g. `.lodev/hooks/post-start.d/10-composer.sh`.
 - Skipped in `.d/`: dot files and `.example` files.
-- A script must be executable (`chmod +x`). Its shebang picks the interpreter.
+- A script needs no `chmod +x`. An executable script runs as is. One that is not executable runs through the interpreter its shebang names (`#!/usr/bin/env bash` runs `/usr/bin/env bash <script>`), or `sh` when it has no shebang.
 - A command step runs with `sh -c`.
 
 ## Global hooks
 
 Scripts in `~/.lodev/hooks/<event>.d/` run for every project on that event, before the project's own steps.
 
-- Same rules as a project's `.d/` folder: name order, dot and `.example` files skipped, executable, shebang picks the interpreter.
+- Same rules as a project's `.d/` folder: name order, dot and `.example` files skipped, no `chmod +x` needed, shebang picks the interpreter.
 - `lodev start` creates `~/.lodev/hooks` and mounts it read-only in the web container at `/etc/lodev/hooks/global`. A script runs from there, e.g. `/etc/lodev/hooks/global/post-start.d/10-notify.sh`.
-- A script that is not executable stops the hook with its path: `hook post-start: /Users/you/.lodev/hooks/post-start.d/10-notify.sh is not executable (chmod +x …)`.
 - They are yours, not the repo's: `lodev create` does not list them among the commands the repo runs.
 - `--no-hooks` skips them too.
 - On a stopped project (`db-import`, `snapshot restore`), they are skipped with a line saying so, unless the project has hooks of its own for the event: then the hook fails as below.
@@ -58,10 +57,10 @@ Runs after `lodev remove` has removed the project. The web container is gone by 
 - Only scripts in `~/.lodev/hooks/post-remove.d/` run. A project cannot define this event, so a cloned repo never runs commands on your machine:
   - `hooks: post-remove` in `.lodev/config.yaml` is an error.
   - A project's `.lodev/hooks/post-remove.d/` is ignored, and `lodev create` does not list it.
-- Same file rules as the [global hooks](#global-hooks): name order, dot and `.example` files skipped, executable, shebang picks the interpreter.
+- Same file rules as the [global hooks](#global-hooks): name order, dot and `.example` files skipped, no `chmod +x` needed, shebang picks the interpreter.
 - They run in `~/.lodev/hooks`, with `LODEV_HOOK`, `LODEV_PROJECT` and `LODEV_PROJECT_ROOT` (the project folder, which may no longer exist).
 - They also run for `lodev remove <name>` when the project folder is gone.
-- The project is already removed when they run: a failing or non-executable script prints a warning, stops the scripts after it, and `remove` still succeeds.
+- The project is already removed when they run: a failing script prints a warning, stops the scripts after it, and `remove` still succeeds.
 
 ```bash
 #!/bin/sh

@@ -112,10 +112,11 @@ func TestHookGlobalSteps(t *testing.T) {
 		t.Errorf("steps:\n%q\nwant\n%q", *got, want)
 	}
 
+	// Not executable: its shebang's interpreter runs it.
 	os.Chmod(filepath.Join(g, "10-g.sh"), 0o644)
-	f := filepath.Join(g, "10-g.sh")
-	if err := runHooks(p, "post-start"); err == nil || err.Error() != "hook post-start: "+f+" is not executable (chmod +x "+f+")" {
-		t.Errorf("not executable: %v", err)
+	got = stubHookExec(t, true, nil)
+	if err := runHooks(p, "post-start"); err != nil || !slices.Equal((*got)[0], env("post-start", "/bin/sh", "/etc/lodev/hooks/global/post-start.d/10-g.sh")) {
+		t.Errorf("not executable: %q, %v", *got, err)
 	}
 }
 
@@ -154,12 +155,25 @@ func TestHookScriptChecks(t *testing.T) {
 	if err := runHooks(p, "post-start"); err == nil || err.Error() != "hook post-start: .lodev/hooks/x.sh does not exist" {
 		t.Errorf("missing: %v", err)
 	}
-	writeHookFile(t, p, ".lodev/hooks/x.sh", 0o644)
-	want := "hook post-start: .lodev/hooks/x.sh is not executable (chmod +x .lodev/hooks/x.sh)"
-	if err := runHooks(p, "post-start"); err == nil || err.Error() != want {
-		t.Errorf("not executable: %v", err)
+	// A file that is not executable runs through its shebang's interpreter, or sh without one.
+	x := filepath.Join(p.Root, ".lodev/hooks/x.sh")
+	for _, tc := range []struct {
+		body string
+		want []string
+	}{
+		{"#!/usr/bin/env bash\necho\n", []string{"/usr/bin/env", "bash", "/app/.lodev/hooks/x.sh"}},
+		{"#! /bin/bash -e\n", []string{"/bin/bash", "-e", "/app/.lodev/hooks/x.sh"}},
+		{"echo no shebang\n", []string{"sh", "/app/.lodev/hooks/x.sh"}},
+		{"", []string{"sh", "/app/.lodev/hooks/x.sh"}},
+	} {
+		writeHookFile(t, p, ".lodev/hooks/x.sh", 0o644)
+		os.WriteFile(x, []byte(tc.body), 0o644)
+		got := stubHookExec(t, true, nil)
+		if err := runHooks(p, "post-start"); err != nil || len(*got) != 1 || !slices.Equal((*got)[0], env("post-start", tc.want...)) {
+			t.Errorf("%q: ran %q, %v", tc.body, *got, err)
+		}
 	}
-	os.Chmod(filepath.Join(p.Root, ".lodev/hooks/x.sh"), 0o755)
+	os.Chmod(x, 0o755)
 	got := stubHookExec(t, true, nil)
 	if err := runHooks(p, "post-start"); err != nil || !slices.Equal((*got)[0], env("post-start", "/app/.lodev/hooks/x.sh")) {
 		t.Errorf("script run %q, %v", *got, err)
@@ -430,7 +444,7 @@ func TestRemoveRunsPostRemoveOnHost(t *testing.T) {
 	}
 }
 
-// The remove is done by then: a failing or non-executable script only warns, and stops the rest.
+// The remove is done by then: a failing script only warns, and stops the rest.
 func TestPostRemoveFailureWarns(t *testing.T) {
 	root := newShop(t)
 	deleteFixture(t, nil)
@@ -457,7 +471,8 @@ func TestPostRemoveFailureWarns(t *testing.T) {
 	if err := runRoot(t, "remove", "--yes"); err != nil {
 		t.Fatal(err)
 	}
-	if want := "hook post-remove: " + failing + " is not executable (chmod +x " + failing + ")"; !strings.Contains(e.String(), want) {
+	// Not executable: sh runs it through its shebang, and it fails the same way.
+	if want := "hook post-remove failed: " + failing + ": exit status 3"; !strings.Contains(e.String(), want) {
 		t.Errorf("stderr %q, want %q", e.String(), want)
 	}
 }
