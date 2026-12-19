@@ -14,7 +14,7 @@ Runs steps in the web container at five moments in a project's life.
 | `pre-stop` | before `lodev stop` / `restart` stops the project (a failure keeps it running) |
 | `pre-remove` | before `lodev remove` tears the project down (a failure keeps it); skipped when the project is stopped or its folder is gone |
 | `post-db-import` | after `lodev db-import` into the project's own database |
-| `post-snapshot-restore` | after `lodev snapshot restore`, and after `lodev start` / `restart` loads the `seed` snapshot (before `post-start`) |
+| `post-snapshot-restore` | after `lodev snapshot restore`, and after `lodev start` / `restart` loads the `seed` snapshot or the one `--seed-snapshot` names (before `post-start`) |
 
 `post-remove` is different: it runs on your machine, not in the container. See [post-remove](#post-remove).
 
@@ -80,7 +80,7 @@ echo "removed $LODEV_PROJECT ($LODEV_PROJECT_ROOT)" >> ~/lodev-removed.log
 
 `--no-hooks` skips them:
 
-- `start`: `post-start` (and `post-snapshot-restore` first when it loaded the `seed` snapshot)
+- `start`: `post-start` (and `post-snapshot-restore` first when it loaded a seed snapshot)
 - `stop`: `pre-stop`
 - `restart`: both
 - `remove`: `pre-remove` and `post-remove`

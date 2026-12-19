@@ -483,7 +483,7 @@ func TestStartResetDBFlags(t *testing.T) {
 
 // --seed-snapshot=<name> seeds the empty databases from that snapshot instead of "seed".
 func TestStartSeedSnapshotByName(t *testing.T) {
-	p, restored, _, _ := seedStart(t, map[string]bool{"mysql": true, "mongodb": true})
+	p, restored, _, hooks := seedStart(t, map[string]bool{"mysql": true, "mongodb": true})
 	os.RemoveAll(snapshotDir("shop", "seed"))
 	writeSnapshot(t, "golden", time.Now(), "mysql")
 	out, _, restore := ui.Capture(false)
@@ -492,6 +492,13 @@ func TestStartSeedSnapshotByName(t *testing.T) {
 		t.Fatalf("restored %q %v", *restored, err)
 	}
 	mustContain(t, out.String(), "Seeded shop (mysql) from snapshot golden")
+	var steps []string
+	for _, h := range *hooks {
+		steps = append(steps, h[len(h)-1])
+	}
+	if !slices.Equal(steps, []string{"seeded", "started"}) {
+		t.Errorf("post-snapshot-restore must run after a --seed-snapshot load, before post-start: %q", steps)
+	}
 	*restored = nil
 	if err := start(p, startOpts{}); err != nil || len(*restored) != 0 {
 		t.Errorf("without the flag, only a snapshot named seed seeds: %q %v", *restored, err)
