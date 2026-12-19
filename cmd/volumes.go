@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"lodev/internal/config"
@@ -65,6 +66,9 @@ func ensureVolumes(p *config.Project, g *config.Global, img string) ([]templates
 		vols = append(vols, templates.Volume{Name: cached, Dir: d.Path, Subpath: sub})
 	}
 	if len(vols) > 0 {
+		if err := checkEngine(); err != nil {
+			return nil, err
+		}
 		if err := ensureCachedVolume(p.Name, cached); err != nil {
 			return nil, err
 		}
@@ -100,6 +104,19 @@ func ensureVolumes(p *config.Project, g *config.Global, img string) ([]templates
 		ui.Info("unused volumes: %s (docker volume rm …)", strings.Join(unused, ", "))
 	}
 	return vols, nil
+}
+
+// checkEngine refuses an engine below 26, which cannot mount a volume subpath.
+func checkEngine() error {
+	v, err := dockerServerVersion()
+	if err != nil {
+		return err
+	}
+	major, _, _ := strings.Cut(v, ".")
+	if n, err := strconv.Atoi(major); err != nil || n < 26 {
+		return fmt.Errorf("performance_mode bind needs Docker Engine 26 or later (found %s); upgrade Docker or run lodev config --performance-mode=none", v)
+	}
+	return nil
 }
 
 // ensureCachedVolume creates the project's cached volume, or checks that an existing one is the project's.

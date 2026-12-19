@@ -169,6 +169,11 @@ func Ping() error {
 	return nil
 }
 
+// ServerVersion is the Docker Engine version, e.g. 27.3.1.
+func ServerVersion() (string, error) {
+	return Output("version", "--format", "{{.Server.Version}}")
+}
+
 func ImageExists(tag string) bool {
 	_, err := Output("image", "inspect", tag)
 	return err == nil

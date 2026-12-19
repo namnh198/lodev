@@ -28,8 +28,9 @@ func volumeFixture(t *testing.T, reply func(args string) (string, error)) (p *co
 	}
 	p = &config.Project{Name: "shop", Type: "magento", Root: t.TempDir(), PerformanceMode: "bind", VolumeDirs: []string{"pub/media"}}
 	calls = &[]string{}
-	old, oldDown := dockerOutput, composeDownByName
-	t.Cleanup(func() { dockerOutput, composeDownByName = old, oldDown })
+	old, oldDown, oldVer := dockerOutput, composeDownByName, dockerServerVersion
+	t.Cleanup(func() { dockerOutput, composeDownByName, dockerServerVersion = old, oldDown, oldVer })
+	dockerServerVersion = func() (string, error) { *calls = append(*calls, "server version"); return "26.0.0", nil }
 	composeDownByName = func(project string) error { *calls = append(*calls, "down "+project); return nil }
 	dockerOutput = func(a ...string) (string, error) {
 		s := strings.Join(a, " ")
@@ -280,6 +281,20 @@ func TestEnsureVolumesNoneListsUnused(t *testing.T) {
 		t.Errorf("calls = %v", got)
 	}
 	mustContain(t, out.String(), "unused volumes: lodev-shop-cached")
+}
+
+// Subpath mounts need Docker Engine 26: an older engine stops start before anything is created.
+func TestEnsureVolumesOldEngine(t *testing.T) {
+	p, g, calls := volumeFixture(t, missing)
+	dockerServerVersion = func() (string, error) { return "25.0.5", nil }
+	_, err := ensureVolumes(p, g, "img")
+	want := "performance_mode bind needs Docker Engine 26 or later (found 25.0.5); upgrade Docker or run lodev config --performance-mode=none"
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v, want %s", err, want)
+	}
+	if got := strings.Join(*calls, "\n"); strings.Contains(got, "volume create") || strings.Contains(got, "run ") {
+		t.Errorf("docker calls after the check:\n%s", got)
+	}
 }
 
 func deleteFixture(t *testing.T, reply func(string) (string, error)) *[]string {

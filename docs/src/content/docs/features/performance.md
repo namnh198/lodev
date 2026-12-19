@@ -11,6 +11,7 @@ Keeps some project folders in a Docker volume, which is faster than the bind mou
 - Set it per project: `lodev config --performance-mode=bind|none`.
 - Or for all projects: `lodev config-global --performance-mode=...`.
 - An empty value (`""`) goes back to the next level: project, then global, then the OS default.
+- `bind` needs Docker Engine 26 or later. With an older engine, `lodev start` stops: upgrade Docker or switch the project to `none`.
 
 ## Folders kept in the volume
 

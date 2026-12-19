@@ -395,6 +395,7 @@ var (
 	dbExec               = docker.ExecSQL
 	dbEmpty              = docker.DBEmpty
 	dbVersion            = docker.DBVersion
+	dockerServerVersion  = docker.ServerVersion
 	serviceStates        = docker.ServiceStates
 	composeDownByName    = docker.ComposeDown
 	servicesUpFn         = servicesUp
