@@ -216,6 +216,16 @@ func TestTrustItemsApacheConfig(t *testing.T) {
 	}
 }
 
+// post-remove runs only ~/.lodev/hooks' scripts: a repo's post-remove.d never runs, so it is not asked about.
+func TestTrustItemsSkipsRepoPostRemove(t *testing.T) {
+	p := hookProject(t, nil)
+	writeRepoFile(t, p, ".lodev/hooks/post-remove.d/a.sh", "x")
+	writeRepoFile(t, p, ".lodev/hooks/pre-remove.d/a.sh", "x")
+	if got := trustKeys(t, p); !slices.Equal(got, []string{".lodev/hooks/pre-remove.d/a.sh"}) {
+		t.Fatalf("keys = %v", got)
+	}
+}
+
 func TestTrustItemsSkipsFileNamedLikeHookFolder(t *testing.T) {
 	p := hookProject(t, map[string][]config.HookStep{"post-start": {{Run: "echo hi"}}})
 	writeRepoFile(t, p, ".lodev/hooks/pre-stop.d", "not a folder")

@@ -55,7 +55,8 @@ func trustItems(p *config.Project) ([]trustItem, error) {
 		if fi, err := os.Stat(d); err != nil || !fi.IsDir() { // a file named *.d is no hook folder
 			continue
 		}
-		if ev := strings.TrimSuffix(filepath.Base(d), ".d"); !slices.Contains(events, ev) {
+		// post-remove runs only ~/.lodev/hooks' scripts, never a repo's.
+		if ev := strings.TrimSuffix(filepath.Base(d), ".d"); ev != "post-remove" && !slices.Contains(events, ev) {
 			events = append(events, ev)
 		}
 	}

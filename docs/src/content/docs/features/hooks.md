@@ -55,7 +55,9 @@ Scripts in `~/.lodev/hooks/<event>.d/` run for every project on that event, befo
 
 Runs after `lodev remove` has removed the project. The web container is gone by then, so the scripts run on your machine.
 
-- Only scripts in `~/.lodev/hooks/post-remove.d/` run. A project cannot define this event: `hooks: post-remove` in `.lodev/config.yaml` is an error, so a cloned repo never runs commands on your machine.
+- Only scripts in `~/.lodev/hooks/post-remove.d/` run. A project cannot define this event, so a cloned repo never runs commands on your machine:
+  - `hooks: post-remove` in `.lodev/config.yaml` is an error.
+  - A project's `.lodev/hooks/post-remove.d/` is ignored, and `lodev create` does not list it.
 - Same file rules as the [global hooks](#global-hooks): name order, dot and `.example` files skipped, executable, shebang picks the interpreter.
 - They run in `~/.lodev/hooks`, with `LODEV_HOOK`, `LODEV_PROJECT` and `LODEV_PROJECT_ROOT` (the project folder, which may no longer exist).
 - They also run for `lodev remove <name>` when the project folder is gone.
