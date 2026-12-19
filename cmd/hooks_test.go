@@ -354,3 +354,99 @@ func TestRemoveFolderGoneSkipsPreRemove(t *testing.T) {
 		t.Errorf("not removed: %v", *calls)
 	}
 }
+
+// postRemoveScript writes an executable post-remove script that appends what it sees to $OUT:
+// its event, project, project root, folder, and whether the project was still registered.
+func postRemoveScript(t *testing.T, name, body string) string {
+	t.Helper()
+	f := filepath.Join(globalHooksDir(), "post-remove.d", name)
+	writeFile(t, f, "#!/bin/sh\n"+body)
+	if err := os.Chmod(f, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+const recordPostRemove = `reg=no; grep -q "\"$LODEV_PROJECT\"" "$LODEV_HOME/projects.json" 2>/dev/null && reg=yes
+echo "$LODEV_HOOK $LODEV_PROJECT $LODEV_PROJECT_ROOT $(pwd -P) registered=$reg" >> "$OUT"
+`
+
+func readOut(t *testing.T, f string) string {
+	t.Helper()
+	b, _ := os.ReadFile(f)
+	return string(b)
+}
+
+// post-remove runs the user's ~/.lodev/hooks scripts on the host once the project is gone.
+func TestRemoveRunsPostRemoveOnHost(t *testing.T) {
+	root := newShop(t)
+	calls := deleteFixture(t, nil)
+	register(t, "shop", root)
+	out := filepath.Join(t.TempDir(), "out")
+	t.Setenv("OUT", out)
+	postRemoveScript(t, "10-record.sh", recordPostRemove)
+	hooksDir, _ := filepath.EvalSymlinks(globalHooksDir())
+	rootReal, _ := filepath.EvalSymlinks(root)
+	if err := runRoot(t, "remove", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	want := "post-remove shop " + root + " " + hooksDir + " registered=no\n"
+	if got := readOut(t, out); got != want && got != strings.Replace(want, root, rootReal, 1) {
+		t.Errorf("script saw %q, want %q", got, want)
+	}
+	if !slices.Contains(*calls, "down lodev-shop") {
+		t.Errorf("not removed: %v", *calls)
+	}
+	// --no-hooks skips it.
+	os.Remove(out)
+	register(t, "shop", root)
+	if err := runRoot(t, "remove", "--yes", "--no-hooks"); err != nil || readOut(t, out) != "" {
+		t.Errorf("--no-hooks ran %q %v", readOut(t, out), err)
+	}
+}
+
+// The remove is done by then: a failing or non-executable script only warns, and stops the rest.
+func TestPostRemoveFailureWarns(t *testing.T) {
+	root := newShop(t)
+	deleteFixture(t, nil)
+	out := filepath.Join(t.TempDir(), "out")
+	t.Setenv("OUT", out)
+	failing := postRemoveScript(t, "10-fail.sh", "exit 3\n")
+	postRemoveScript(t, "20-record.sh", recordPostRemove)
+	_, e, restore := ui.Capture(false)
+	defer restore()
+	if err := runRoot(t, "remove", "--yes"); err != nil {
+		t.Fatalf("remove must succeed: %v", err)
+	}
+	if want := "hook post-remove failed: " + failing + ": exit status 3"; !strings.Contains(e.String(), want) {
+		t.Errorf("stderr %q, want %q", e.String(), want)
+	}
+	if readOut(t, out) != "" {
+		t.Errorf("a failing step must stop the rest: %q", readOut(t, out))
+	}
+	os.Chmod(failing, 0o644)
+	e.Reset()
+	register(t, "shop", root)
+	if err := runRoot(t, "remove", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if want := "hook post-remove: " + failing + " is not executable (chmod +x " + failing + ")"; !strings.Contains(e.String(), want) {
+		t.Errorf("stderr %q, want %q", e.String(), want)
+	}
+}
+
+// remove <name> of a project whose folder is gone still runs post-remove: it needs no project config.
+func TestRemoveFolderGoneRunsPostRemove(t *testing.T) {
+	deleteFixture(t, nil)
+	gone := filepath.Join(t.TempDir(), "deleted")
+	register(t, "gone", gone)
+	out := filepath.Join(t.TempDir(), "out")
+	t.Setenv("OUT", out)
+	postRemoveScript(t, "10-record.sh", recordPostRemove)
+	if err := runRoot(t, "remove", "gone", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if got := readOut(t, out); !strings.HasPrefix(got, "post-remove gone "+gone+" ") {
+		t.Errorf("script saw %q", got)
+	}
+}

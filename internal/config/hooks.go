@@ -54,6 +54,10 @@ func insideProject(rel string) bool {
 
 func validateHooks(hooks map[string][]HookStep) error {
 	for _, ev := range slices.Sorted(maps.Keys(hooks)) {
+		// A repo must never make lodev run its commands on the host.
+		if ev == "post-remove" {
+			return fmt.Errorf("hooks: post-remove runs on the host, so a project cannot define it: put the script in ~/.lodev/hooks/post-remove.d/")
+		}
 		if !slices.Contains(HookEvents, ev) {
 			return fmt.Errorf("hooks: unknown event %q (allowed: %s)", ev, strings.Join(HookEvents, ", "))
 		}

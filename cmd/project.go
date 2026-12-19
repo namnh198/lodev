@@ -1028,7 +1028,16 @@ func init() {
 						return fmt.Errorf("%w (lodev remove --no-hooks removes anyway)", err)
 					}
 				}
-				return deleteProject(p, dropDB, keepData, yes)
+				if err := deleteProject(p, dropDB, keepData, yes); err != nil {
+					return err
+				}
+				// The project is gone by now: a failing script cannot undo that, so it only warns.
+				if !removeNoHooks {
+					if err := runHostHooks(p.Name, p.Root, "post-remove"); err != nil {
+						ui.Warn("%v", err)
+					}
+				}
+				return nil
 			})
 		},
 	}
@@ -1037,7 +1046,7 @@ func init() {
 	removeCmd.Flags().BoolVar(&dropVolumes, "volumes", false, "")
 	_ = removeCmd.Flags().MarkDeprecated("volumes", "deleting the volumes is now the default; --keep-data keeps them")
 	removeCmd.Flags().BoolVar(&yes, "yes", false, "skip confirmation")
-	removeCmd.Flags().BoolVar(&removeNoHooks, "no-hooks", false, "do not run the pre-remove hooks")
+	removeCmd.Flags().BoolVar(&removeNoHooks, "no-hooks", false, "do not run the pre-remove and post-remove hooks")
 
 	listCmd := &cobra.Command{
 		Use:     "list",

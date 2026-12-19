@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -84,27 +85,63 @@ func runHooks(p *config.Project, event string) error {
 	}
 	steps = append(steps, project...)
 	for _, s := range steps {
-		if s.host != "" {
-			fi, err := os.Stat(s.host)
-			if err != nil {
-				return fmt.Errorf("hook %s: %s does not exist", event, s.label)
-			}
-			// Its shebang picks the interpreter; lodev does not guess one for a plain file.
-			if fi.Mode()&0o111 == 0 {
-				return fmt.Errorf("hook %s: %s is not executable (chmod +x %s)", event, s.label, s.label)
-			}
+		if err := checkHookScript(event, s); err != nil {
+			return err
 		}
 		ui.Info("▶ %s: %s", event, s.label)
 		full := append([]string{"env", "LODEV_HOOK=" + event, "LODEV_PROJECT=" + p.Name}, s.cmd...)
 		if err := execInWeb(p, full); err != nil {
-			var code interface{ ExitCode() int }
-			if errors.As(err, &code) {
-				return fmt.Errorf("hook %s failed: %s: exit status %d", event, s.label, code.ExitCode())
-			}
-			return fmt.Errorf("hook %s failed: %s: %w", event, s.label, err)
+			return hookFailed(event, s.label, err)
 		}
 	}
 	return nil
+}
+
+// runHostHooks runs ~/.lodev/hooks' scripts for event on the host, for an event that has no web
+// container left; never the project's own steps. The first failing script stops the rest.
+func runHostHooks(name, root, event string) error {
+	dir := filepath.Join(globalHooksDir(), event+".d")
+	steps, err := folderSteps(dir, dir, dir)
+	if err != nil {
+		return err
+	}
+	for _, s := range steps {
+		if err := checkHookScript(event, s); err != nil {
+			return err
+		}
+		ui.Info("▶ %s: %s", event, s.label)
+		c := exec.Command(s.cmd[0])
+		c.Dir = globalHooksDir() // the project folder may be gone
+		c.Env = append(os.Environ(), "LODEV_HOOK="+event, "LODEV_PROJECT="+name, "LODEV_PROJECT_ROOT="+root)
+		if err := hostRun(c); err != nil {
+			return hookFailed(event, s.label, err)
+		}
+	}
+	return nil
+}
+
+// checkHookScript refuses a script step whose file is missing or not executable.
+func checkHookScript(event string, s hookStep) error {
+	if s.host == "" {
+		return nil
+	}
+	fi, err := os.Stat(s.host)
+	if err != nil {
+		return fmt.Errorf("hook %s: %s does not exist", event, s.label)
+	}
+	// Its shebang picks the interpreter; lodev does not guess one for a plain file.
+	if fi.Mode()&0o111 == 0 {
+		return fmt.Errorf("hook %s: %s is not executable (chmod +x %s)", event, s.label, s.label)
+	}
+	return nil
+}
+
+func hookFailed(event, label string, err error) error {
+	var code interface{ ExitCode() int }
+	if errors.As(err, &code) {
+		return fmt.Errorf("hook %s failed: %s: exit status %d", event, label, code.ExitCode())
+	}
+	return fmt.Errorf("hook %s failed: %s: %w", event, label, err)
 }
 
 // isProjectDB reports whether t is the project's own database: its DBName on its SQL service or MongoDB.

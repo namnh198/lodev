@@ -16,6 +16,8 @@ Runs steps in the web container at five moments in a project's life.
 | `post-db-import` | after `lodev db-import` into the project's own database |
 | `post-snapshot-restore` | after `lodev snapshot restore`, and after `lodev start` / `restart` loads the `seed` snapshot (before `post-start`) |
 
+`post-remove` is different: it runs on your machine, not in the container. See [post-remove](#post-remove).
+
 ## Defining steps
 
 Steps come from three places, in this order:
@@ -49,6 +51,22 @@ Scripts in `~/.lodev/hooks/<event>.d/` run for every project on that event, befo
 - On a stopped project (`db-import`, `snapshot restore`), they are skipped with a line saying so, unless the project has hooks of its own for the event: then the hook fails as below.
 - A new script or event folder works at once. A project started by an older lodev lacks the mount: run `lodev restart` once.
 
+## post-remove
+
+Runs after `lodev remove` has removed the project. The web container is gone by then, so the scripts run on your machine.
+
+- Only scripts in `~/.lodev/hooks/post-remove.d/` run. A project cannot define this event: `hooks: post-remove` in `.lodev/config.yaml` is an error, so a cloned repo never runs commands on your machine.
+- Same file rules as the [global hooks](#global-hooks): name order, dot and `.example` files skipped, executable, shebang picks the interpreter.
+- They run in `~/.lodev/hooks`, with `LODEV_HOOK`, `LODEV_PROJECT` and `LODEV_PROJECT_ROOT` (the project folder, which may no longer exist).
+- They also run for `lodev remove <name>` when the project folder is gone.
+- The project is already removed when they run: a failing or non-executable script prints a warning, stops the scripts after it, and `remove` still succeeds.
+
+```bash
+#!/bin/sh
+# ~/.lodev/hooks/post-remove.d/10-notify.sh
+echo "removed $LODEV_PROJECT ($LODEV_PROJECT_ROOT)" >> ~/lodev-removed.log
+```
+
 ## Running
 
 - Steps get `LODEV_HOOK` and `LODEV_PROJECT`.
@@ -63,6 +81,6 @@ Scripts in `~/.lodev/hooks/<event>.d/` run for every project on that event, befo
 - `start`: `post-start` (and `post-snapshot-restore` first when it loaded the `seed` snapshot)
 - `stop`: `pre-stop`
 - `restart`: both
-- `remove`: `pre-remove`
+- `remove`: `pre-remove` and `post-remove`
 - `db-import`: `post-db-import`
 - `snapshot restore`: `post-snapshot-restore`

@@ -41,6 +41,7 @@ func TestValidateHooks(t *testing.T) {
 		{"pre-stop: [{script: /abs.sh}]", `hooks.pre-stop[0]: script "/abs.sh" must be a file inside the project`},
 		{"post-start: [composer install, {script: .lodev/hooks/a.sh}]", ""},
 		{"pre-remove: [php bin/console down]", ""},
+		{"post-remove: [x]", "hooks: post-remove runs on the host, so a project cannot define it: put the script in ~/.lodev/hooks/post-remove.d/"},
 	} {
 		p := base
 		p.Hooks = parse(c.hooks)
