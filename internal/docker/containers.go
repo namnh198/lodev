@@ -82,6 +82,24 @@ func DBEmpty(service, name string) (bool, error) {
 	return n == 0, nil
 }
 
+// DBVersion is the server version of the shared database service, as it reports it; only
+// MariaDB's -MariaDB-<build> suffix is cut (11.4.2-MariaDB-ubu2404 is 11.4.2).
+func DBVersion(service string) (string, error) {
+	args := []string{"exec", config.ServiceContainer(service), service, "-uroot", "-proot", "-N", "-e", "SELECT VERSION()"}
+	if service == "mongodb" {
+		args = []string{"exec", config.ServiceContainer(service), "mongosh", MongoURI, "--quiet", "--eval", "db.version()"}
+	}
+	out, err := output(args...)
+	if err != nil {
+		return "", err
+	}
+	v, _, _ := strings.Cut(strings.TrimSpace(out), "-MariaDB")
+	if v == "" {
+		return "", fmt.Errorf("%s gave no version", config.ServiceContainer(service))
+	}
+	return v, nil
+}
+
 // ComposeDown takes composeProject down by name; without -f compose reads the cwd's compose.yaml and .env, so it runs in an empty dir.
 func ComposeDown(composeProject string) error {
 	ids, err := ProjectContainers(composeProject)

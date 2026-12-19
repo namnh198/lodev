@@ -16,7 +16,6 @@ import (
 
 	"lodev/internal/compress"
 	"lodev/internal/config"
-	"lodev/internal/docker"
 	"lodev/internal/ui"
 )
 
@@ -646,26 +645,12 @@ func TestStartSeedSnapshotServiceMismatch(t *testing.T) {
 	mustContain(t, out.String(), "seed: snapshot "+dir+" holds mariadb, which shop does not use; skipped")
 }
 
-// stubDBVersions makes each database server answer its version query with replies[service],
-// or with fail; it returns the argv of each version query.
-func stubDBVersions(t *testing.T, replies map[string]string, fail error) *[]string {
+// stubDBVersions makes each database server report replies[service] as its version, or fail.
+func stubDBVersions(t *testing.T, replies map[string]string, fail error) {
 	t.Helper()
-	old := dockerOutput
-	t.Cleanup(func() { dockerOutput = old })
-	var asked []string
-	dockerOutput = func(a ...string) (string, error) {
-		if last := a[len(a)-1]; last != "SELECT VERSION()" && last != "db.version()" {
-			return "", nil
-		}
-		asked = append(asked, strings.Join(a, " "))
-		for _, s := range a {
-			if svc, ok := strings.CutPrefix(s, "lodev-"); ok {
-				return replies[svc], fail
-			}
-		}
-		return "", fail
-	}
-	return &asked
+	old := dbVersion
+	t.Cleanup(func() { dbVersion = old })
+	dbVersion = func(service string) (string, error) { return replies[service], fail }
 }
 
 func readMeta(t *testing.T, name string) snapshotMeta {
@@ -680,19 +665,20 @@ func readMeta(t *testing.T, name string) snapshotMeta {
 
 // A snapshot records which server version each database was dumped from, as the server reports it.
 func TestSnapshotCreateRecordsVersions(t *testing.T) {
-	snapshotShop(t, "mariadb, mongodb", "")
-	asked := stubDBVersions(t, map[string]string{"mariadb": "11.4.2-MariaDB-ubu2404\n", "mongodb": "8.0.4\n"}, nil)
-	if _, _, err := runConfig(t, newSnapshotCmd, "create", "before"); err != nil {
-		t.Fatal(err)
-	}
-	if m := readMeta(t, "before"); !maps.Equal(m.Versions, map[string]string{"mariadb": "11.4.2", "mongodb": "8.0.4"}) {
-		t.Errorf("versions %v", m.Versions)
-	}
-	if !slices.Equal(*asked, []string{
-		"exec -i -e MYSQL_PWD=root lodev-mariadb mariadb -uroot -N -e SELECT VERSION()",
-		"exec -i lodev-mongodb mongosh " + docker.MongoURI + " --quiet --eval db.version()",
-	}) {
-		t.Errorf("asked %q", *asked)
+	for services, want := range map[string]map[string]string{
+		"mysql":            {"mysql": "8.0.36-28"},
+		"mariadb, mongodb": {"mariadb": "11.4.2", "mongodb": "8.0.4"},
+	} {
+		t.Run(services, func(t *testing.T) {
+			snapshotShop(t, services, "")
+			stubDBVersions(t, want, nil)
+			if _, _, err := runConfig(t, newSnapshotCmd, "create", "before"); err != nil {
+				t.Fatal(err)
+			}
+			if m := readMeta(t, "before"); !maps.Equal(m.Versions, want) {
+				t.Errorf("versions %v", m.Versions)
+			}
+		})
 	}
 }
 

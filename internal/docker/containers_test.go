@@ -95,6 +95,28 @@ func TestDBEmpty(t *testing.T) {
 	}
 }
 
+// DBVersion keeps the version the server reports, cutting only MariaDB's -MariaDB-<build> suffix.
+func TestDBVersion(t *testing.T) {
+	for _, c := range []struct{ service, reply, argv, want string }{
+		{"mysql", "8.0.36-28\n", "exec lodev-mysql mysql -uroot -proot -N -e SELECT VERSION()", "8.0.36-28"},
+		{"mariadb", "11.4.2-MariaDB-ubu2404\n", "exec lodev-mariadb mariadb -uroot -proot -N -e SELECT VERSION()", "11.4.2"},
+		{"mongodb", "8.0.4\n", "exec lodev-mongodb mongosh mongodb://root:root@localhost:27017/?authSource=admin --quiet --eval db.version()", "8.0.4"},
+	} {
+		got := stubOutput(t, c.reply)
+		if v, err := DBVersion(c.service); err != nil || v != c.want || *got != c.argv {
+			t.Errorf("%s %q: %q %v, argv %q", c.service, c.reply, v, err, *got)
+		}
+	}
+	stubOutput(t, "  \n")
+	if _, err := DBVersion("mysql"); err == nil || err.Error() != "lodev-mysql gave no version" {
+		t.Errorf("empty reply: %v", err)
+	}
+	output = func(...string) (string, error) { return "", errors.New("access denied") }
+	if _, err := DBVersion("mysql"); err == nil || err.Error() != "access denied" {
+		t.Errorf("err %v", err)
+	}
+}
+
 // Down needs no compose file: an empty project directory and no .env keep the cwd's out of it.
 // A stack with neither containers nor networks left is skipped: compose would only warn.
 func TestComposeDown(t *testing.T) {

@@ -18,8 +18,8 @@ import (
 // stubDBStream records docker exec streams: what the "container" got on stdin, and answers dump.
 func stubDBStream(t *testing.T, dump string) (calls *[][]string, stdin *bytes.Buffer) {
 	t.Helper()
-	os, or, oo, oe := dockerStream, containerRunning, dockerOutput, dbExec
-	t.Cleanup(func() { dockerStream, containerRunning, dockerOutput, dbExec = os, or, oo, oe })
+	os, or, oo, oe, ov := dockerStream, containerRunning, dockerOutput, dbExec, dbVersion
+	t.Cleanup(func() { dockerStream, containerRunning, dockerOutput, dbExec, dbVersion = os, or, oo, oe, ov })
 	var c [][]string
 	in := &bytes.Buffer{}
 	dockerStream = func(args []string, r io.Reader, w io.Writer) error {
@@ -35,6 +35,7 @@ func stubDBStream(t *testing.T, dump string) (calls *[][]string, stdin *bytes.Bu
 	containerRunning = func(string) bool { return true }
 	dockerOutput = func(a ...string) (string, error) { c = append(c, a); return "", nil }
 	dbExec = func(db, sql string) error { c = append(c, []string{db + ": " + sql}); return nil }
+	dbVersion = func(string) (string, error) { return "8.0.40", nil }
 	return &c, in
 }
 

@@ -203,7 +203,7 @@ func createSnapshot(p *config.Project, name string, force bool) error {
 		}
 		meta.Services = append(meta.Services, t.service)
 		// The running server's, not the configured version: the two can differ.
-		if v, err := dbVersion(t); err != nil {
+		if v, err := dbVersion(t.service); err != nil {
 			ui.Warn("snapshot %s: the %s version is unknown (%v)", name, t.service, err)
 		} else {
 			meta.Versions[t.service] = v
@@ -409,22 +409,6 @@ func seedEmptyDBs(p *config.Project, seed *snapshotEntry) bool {
 	}
 	ui.Success("Seeded %s (%s) from snapshot %s", p.DBName(), strings.Join(empty, ", "), seed.name)
 	return true
-}
-
-// dbVersion asks t's server for its version, e.g. 11.4.2: MariaDB's -MariaDB-<build> suffix is cut.
-func dbVersion(t dbTarget) (string, error) {
-	args := dbExecArgs(t, t.service, "-uroot", "-N", "-e", "SELECT VERSION()") // the client is named after the service
-	if t.service == "mongodb" {
-		args = dbExecArgs(t, "mongosh", docker.MongoURI, "--quiet", "--eval", "db.version()")
-	}
-	out, err := dockerOutput(args...)
-	if err != nil {
-		return "", err
-	}
-	if v, _, _ := strings.Cut(strings.TrimSpace(out), "-"); v != "" {
-		return v, nil
-	}
-	return "", errors.New("the server gave no version")
 }
 
 // dropDB removes t's database, so tables or collections created after the snapshot go too.
