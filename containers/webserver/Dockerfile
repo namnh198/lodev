@@ -59,7 +59,7 @@ RUN --mount=type=cache,target=/usr/local/n,sharing=locked \
     && echo "a09599719bd38af5054f87b8f8d3e45150f00b7b5675323aa36b36d324d087b9  /usr/local/bin/n" | sha256sum -c - \
     && chmod +x /usr/local/bin/n \
     && N_PREFIX=/usr/local n install "$NODE_VERSION" \
-    && npm install -g pnpm@12.18.0 yarn@1.22.22 grunt-cli@1.5.0 \
+    && npm install -g pnpm@12.30.1 yarn@1.22.22 grunt-cli@1.5.0 \
     && npm cache clean --force \
     && rm -rf /usr/local/include/node /usr/local/share/doc/node /usr/local/share/man/man1/node.1 /usr/local/share/systemtap
 
