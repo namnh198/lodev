@@ -151,3 +151,42 @@ func TestDocWriteIgnoresStaleTmp(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The global config template's mount_paths holds only a comment: setting then removing a key
+// once left an empty map with that comment, which encodes as invalid YAML.
+func TestDocDeleteLastKey(t *testing.T) {
+	tmpl, err := os.ReadFile("../templates/global-config.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	os.WriteFile(path, tmpl, 0o644)
+	d, err := OpenDoc(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Set([]string{"mount_paths", "mysql"}, "/private/tmp/x")
+	if err := d.Write(mustBytes(t, d)); err != nil {
+		t.Fatal(err)
+	}
+	if d, err = OpenDoc(path); err != nil {
+		t.Fatal(err)
+	}
+	d.Delete([]string{"mount_paths", "mysql"})
+	data := mustBytes(t, d)
+	if _, err := ParseGlobal(data); err != nil {
+		t.Fatalf("%v:\n%s", err, data)
+	}
+	if !strings.Contains(string(data), "# mysql: /Volumes/SSD/mysql") {
+		t.Errorf("example comment lost:\n%s", data)
+	}
+}
+
+func mustBytes(t *testing.T, d *Doc) []byte {
+	t.Helper()
+	b, err := d.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}

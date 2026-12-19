@@ -127,6 +127,11 @@ func (d *Doc) Delete(path []string) {
 	}
 	head := m.Content[i].HeadComment
 	m.Content = append(m.Content[:i], m.Content[i+2:]...)
+	if m != d.root && len(m.Content) == 0 {
+		// An empty block map encodes as "{}" on the line after the key's comment: invalid YAML. Null, as in the template.
+		*m = yaml.Node{Kind: yaml.ScalarNode, Tag: "!!null", HeadComment: m.HeadComment, LineComment: m.LineComment, FootComment: m.FootComment}
+		return
+	}
 	// yaml.v3 attaches a file's top comment to the first key; keep it on the new first key.
 	if i == 0 && head != "" && len(m.Content) > 0 {
 		if c := m.Content[0].HeadComment; c != "" {
