@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -28,82 +29,151 @@ func stat(state string) string {
 	return state
 }
 
-// describeRows builds the SERVICE | STAT | URL/PORT | INFO rows; state gives a container's Docker state ("" = none).
-func describeRows(p *config.Project, g *config.Global, state func(string) string, extra []serviceInfo) [][]string {
-	var urls []string
-	for _, d := range p.WebDomains() {
-		urls = append(urls, "https://"+d)
+// projectDescription is what describe shows about a project: its table and -j both render it.
+type projectDescription struct {
+	Name            string             `json:"name"`
+	Path            string             `json:"path"`
+	Type            string             `json:"type"`
+	PHP             string             `json:"php"`
+	Webserver       string             `json:"webserver"`
+	Docroot         string             `json:"docroot"`
+	NodeJS          string             `json:"nodejs"`
+	User            string             `json:"user"`
+	PerformanceMode string             `json:"performance_mode"`
+	VolumeDirs      []string           `json:"volume_dirs"`
+	URLs            []string           `json:"urls"`
+	Services        []describedService `json:"services"`
+	Tools           []describedTool    `json:"tools"`
+}
+
+// describedService is a container the project uses; an empty field does not apply to it.
+type describedService struct {
+	Name     string `json:"name"`
+	Status   string `json:"status"` // Docker's state, stopped when there is no container
+	URL      string `json:"url"`
+	InDocker string `json:"in_docker"`
+	Host     string `json:"host"`  // its published address on the host
+	Ports    string `json:"ports"` // docker ps' ports, for a service of the project's own compose
+	Image    string `json:"image"`
+	User     string `json:"user"`
+	Password string `json:"password"`
+	Database string `json:"database"`
+}
+
+// describedTool is a shared web tool: phpMyAdmin, Mongo Express, Mailpit.
+type describedTool struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+	SMTP string `json:"smtp"`
+}
+
+// describe gathers what describe shows; state gives a container's Docker state ("" = none).
+func describe(p *config.Project, g *config.Global, state func(string) string, extra []serviceInfo) projectDescription {
+	status := func(s string) string { return cmp.Or(s, "stopped") }
+	d := projectDescription{Name: p.Name, Path: p.Root, Type: p.Type, PHP: p.PHP, Webserver: p.Webserver,
+		Docroot: cmp.Or(p.Docroot, "."), NodeJS: p.NodeJS, PerformanceMode: p.EffectivePerformanceMode(g),
+		VolumeDirs: []string{}, URLs: []string{}, Services: []describedService{}, Tools: []describedTool{}}
+	d.User, _ = p.ContainerUser()
+	for _, dir := range p.VolumeDirsFor(g) {
+		d.VolumeDirs = append(d.VolumeDirs, dir.Path)
+	}
+	for _, dom := range p.WebDomains() {
+		d.URLs = append(d.URLs, "https://"+dom)
 	}
 
-	web := []string{"InDocker: web"}
-	if len(urls) > 0 {
-		web = []string{urls[0], "InDocker: web:80"}
+	web := describedService{Name: "web", Status: status(state(p.WebContainer())), InDocker: "web"}
+	if len(d.URLs) > 0 {
+		web.URL, web.InDocker = d.URLs[0], "web:80"
 	}
-	docroot := p.Docroot
-	if docroot == "" {
-		docroot = "."
-	}
-	info := []string{fmt.Sprintf("%s PHP %s", p.Type, p.PHP), "Server: " + p.Webserver, fmt.Sprintf("Docroot: '%s'", docroot)}
-	if p.NodeJS != "" {
-		info = append(info, "Node.js: "+p.NodeJS)
-	}
-	user, _ := p.ContainerUser()
-	info = append(info, "User: "+user)
-	perf := p.EffectivePerformanceMode(g)
-	if dirs := p.VolumeDirsFor(g); len(dirs) > 0 {
-		names := make([]string, len(dirs))
-		for i, d := range dirs {
-			names[i] = d.Path
-		}
-		perf += " (" + strings.Join(names, ", ") + ")"
-	}
-	info = append(info, "Performance: "+perf)
-	rows := [][]string{{"web", stat(state(p.WebContainer())), strings.Join(web, "\n"), strings.Join(info, "\n")}}
-
+	d.Services = append(d.Services, web)
 	if db := p.DB(); db != "" {
-		port := "InDocker: " + db + ":3306"
-		if host := g.DBPort(db); host != "" {
-			port += "\nHost: 127.0.0.1:" + host
+		host := ""
+		if port := g.DBPort(db); port != "" {
+			host = "127.0.0.1:" + port
 		}
-		rows = append(rows, []string{db, stat(state(config.ServiceContainer(db))), port,
-			g.Image(db) + "\nUser/Pass: 'root/root'\nDatabase: " + p.DBName()})
+		d.Services = append(d.Services, describedService{Name: db, Status: status(state(config.ServiceContainer(db))),
+			InDocker: db + ":3306", Host: host, Image: g.Image(db), User: "root", Password: "root", Database: p.DBName()})
 	}
 	if p.Uses("mongodb") {
-		port := "InDocker: mongodb:" + sharedPorts["mongodb"]
+		host := ""
 		if g.Ports.MongoDB != "" {
-			port += "\nHost: 127.0.0.1:" + g.Ports.MongoDB
+			host = "127.0.0.1:" + g.Ports.MongoDB
 		}
-		rows = append(rows, []string{"mongodb", stat(state("lodev-mongodb")), port, g.Image("mongodb") + "\nUser/Pass: 'root/root'"})
+		d.Services = append(d.Services, describedService{Name: "mongodb", Status: status(state("lodev-mongodb")),
+			InDocker: "mongodb:" + sharedPorts["mongodb"], Host: host, Image: g.Image("mongodb"), User: "root", Password: "root"})
 	}
 	for _, svc := range []string{"redis", "opensearch", "elasticsearch", "rabbitmq"} {
 		if !p.Uses(svc) {
 			continue
 		}
-		port, inf := "InDocker: "+svc+":"+sharedPorts[svc], g.Image(svc)
+		s := describedService{Name: svc, Status: status(state(config.ServiceContainer(svc))), InDocker: svc + ":" + sharedPorts[svc], Image: g.Image(svc)}
 		if svc == "rabbitmq" {
-			port, inf = "https://rabbitmq."+g.TLD+"\n"+port, inf+"\nUser/Pass: 'guest/guest'"
+			s.URL, s.User, s.Password = "https://rabbitmq."+g.TLD, "guest", "guest"
 		}
-		rows = append(rows, []string{svc, stat(state(config.ServiceContainer(svc))), port, inf})
+		d.Services = append(d.Services, s)
 	}
-	for _, s := range extra {
-		port := "InDocker: " + s.Name
-		if s.Ports != "" {
-			port += "\n" + s.Ports
-		}
-		rows = append(rows, []string{s.Name, stat(s.State), port, s.Image})
+	for _, e := range extra {
+		d.Services = append(d.Services, describedService{Name: e.Name, Status: status(e.State), InDocker: e.Name, Ports: e.Ports, Image: e.Image})
 	}
 
 	if g.Services["phpmyadmin"] {
-		rows = append(rows, []string{"phpMyAdmin", "", "https://phpmyadmin." + g.TLD, ""})
+		d.Tools = append(d.Tools, describedTool{Name: "phpMyAdmin", URL: "https://phpmyadmin." + g.TLD})
 	}
 	if g.Services["mongo-express"] {
-		rows = append(rows, []string{"Mongo Express", "", "https://mongo." + g.TLD, ""})
+		d.Tools = append(d.Tools, describedTool{Name: "Mongo Express", URL: "https://mongo." + g.TLD})
 	}
 	if g.Services["mailpit"] {
-		rows = append(rows, []string{"Mailpit", "", "https://mailpit." + g.TLD + "\nSMTP: mailpit:1025", ""})
+		d.Tools = append(d.Tools, describedTool{Name: "Mailpit", URL: "https://mailpit." + g.TLD, SMTP: "mailpit:1025"})
 	}
-	if len(urls) > 0 {
-		rows = append(rows, []string{"Project URLs", "", strings.Join(urls, "\n"), ""})
+	return d
+}
+
+// describeRows builds the SERVICE | STAT | URL/PORT | INFO rows; state gives a container's Docker state ("" = none).
+func describeRows(p *config.Project, g *config.Global, state func(string) string, extra []serviceInfo) [][]string {
+	d := describe(p, g, state, extra)
+	var rows [][]string
+	for _, s := range d.Services {
+		var addr, info []string
+		if s.URL != "" {
+			addr = append(addr, s.URL)
+		}
+		addr = append(addr, "InDocker: "+s.InDocker)
+		if s.Host != "" {
+			addr = append(addr, "Host: "+s.Host)
+		}
+		if s.Ports != "" {
+			addr = append(addr, s.Ports)
+		}
+		if s.Name == "web" {
+			info = []string{fmt.Sprintf("%s PHP %s", d.Type, d.PHP), "Server: " + d.Webserver, fmt.Sprintf("Docroot: '%s'", d.Docroot)}
+			if d.NodeJS != "" {
+				info = append(info, "Node.js: "+d.NodeJS)
+			}
+			perf := d.PerformanceMode
+			if len(d.VolumeDirs) > 0 {
+				perf += " (" + strings.Join(d.VolumeDirs, ", ") + ")"
+			}
+			info = append(info, "User: "+d.User, "Performance: "+perf)
+		} else {
+			info = []string{s.Image}
+			if s.User != "" {
+				info = append(info, fmt.Sprintf("User/Pass: '%s/%s'", s.User, s.Password))
+			}
+			if s.Database != "" {
+				info = append(info, "Database: "+s.Database)
+			}
+		}
+		rows = append(rows, []string{s.Name, stat(s.Status), strings.Join(addr, "\n"), strings.Join(info, "\n")})
+	}
+	for _, t := range d.Tools {
+		addr := t.URL
+		if t.SMTP != "" {
+			addr += "\nSMTP: " + t.SMTP
+		}
+		rows = append(rows, []string{t.Name, "", addr, ""})
+	}
+	if len(d.URLs) > 0 {
+		rows = append(rows, []string{"Project URLs", "", strings.Join(d.URLs, "\n"), ""})
 	}
 	return rows
 }
