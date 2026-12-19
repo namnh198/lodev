@@ -24,14 +24,13 @@ func readThrough(t *testing.T, terminal bool, total int64, size int) string {
 var downloadLine = fmt.Sprintf("Downloading docker-compose v5.8.1 (%s/%s)\n", runtime.GOOS, runtime.GOARCH)
 
 func TestProgressBar(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
 	got := readThrough(t, true, 3_000_000, 3_000_000)
-	for _, want := range []string{downloadLine, "100%", "3.0/3.0 MB"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("output lacks %q: %q", want, got)
-		}
+	if !strings.Contains(got, "\r") {
+		t.Errorf("bar must redraw with \\r: %q", got)
 	}
-	if !strings.HasSuffix(got, "\n") || !strings.Contains(got, "\r") {
-		t.Errorf("bar must redraw with \\r and end with a newline: %q", got)
+	if want := fmt.Sprintf("◇  Downloaded docker-compose v5.8.1 (%s/%s)  3.0 MB\n", runtime.GOOS, runtime.GOARCH); !strings.HasSuffix(got, want) {
+		t.Errorf("output %q does not end with %q", got, want)
 	}
 }
 
