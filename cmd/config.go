@@ -235,9 +235,11 @@ func projectJSON(p *config.Project, overrides []string) any {
 		p.PerformanceMode, list(p.VolumeDirs), overrides}
 }
 
-func anyFlagChanged(c *cobra.Command) bool {
+// anyFlagChanged reports whether c got one of its own flags other than except: an inherited one
+// (--debug) changes nothing.
+func anyFlagChanged(c *cobra.Command, except ...string) bool {
 	changed := false
-	c.Flags().Visit(func(*pflag.Flag) { changed = true })
+	c.LocalFlags().VisitAll(func(f *pflag.Flag) { changed = changed || f.Changed && !slices.Contains(except, f.Name) })
 	return changed
 }
 
@@ -466,8 +468,7 @@ func newConfigCmd() *cobra.Command {
 				return errors.New(notAProject)
 			}
 			asJSON, _ := c.Flags().GetBool("json")
-			changes := false
-			c.Flags().Visit(func(f *pflag.Flag) { changes = changes || f.Name != "json" })
+			changes := anyFlagChanged(c, "json")
 			if asJSON && changes {
 				return errors.New("--json only shows the config: run the change without it")
 			}

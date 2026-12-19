@@ -807,3 +807,19 @@ func TestConfigJSONRefusesChanges(t *testing.T) {
 		t.Errorf("%v", err)
 	}
 }
+
+// --debug is lodev's, not the config's: it shows the config like no flag at all.
+func TestConfigDebugIsNoChange(t *testing.T) {
+	root := newShop(t)
+	before := readShop(t, root)
+	out, err := runOut(t, "config", "-j", "--debug")
+	if err != nil || !strings.Contains(out, `"name": "shop"`) {
+		t.Errorf("config -j --debug: %s %v", out, err)
+	}
+	if out, err := runOut(t, "config-global", "--debug"); err != nil || !strings.Contains(out, "KEY") {
+		t.Errorf("config-global --debug: %s %v", out, err)
+	}
+	if readShop(t, root) != before {
+		t.Error("config changed")
+	}
+}
