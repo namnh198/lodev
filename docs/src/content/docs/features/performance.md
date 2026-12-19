@@ -56,4 +56,5 @@ All of a project's folders share one volume, `lodev-<name>-cached`, one subfolde
 - `lodev remove` deletes the project's volumes, after asking. `lodev remove --keep-data` keeps them.
 - `lodev clean` deletes volumes of projects lodev no longer knows.
 - Switching to `none` leaves the volume, and older lodev's per-folder volumes stay after their content is copied. `lodev start` lists those as unused volumes.
+- `lodev clean` deletes those per-folder volumes once the project has its `lodev-<name>-cached` volume and no container mounts them. The cached volume stays.
 - Dropping a folder from `volume_dirs` leaves its subfolder. `lodev start` lists it in `unused folders in lodev-<name>-cached: …`; nothing is deleted.

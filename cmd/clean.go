@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -85,6 +86,32 @@ func oldSnapshots(reg registry.Registry) ([][]string, error) {
 		}
 	}
 	return rows, nil
+}
+
+// oldVolumes are the per-folder volumes an older lodev made for the projects whose folder exists,
+// once start has copied them into the project's cached volume and no container mounts them.
+func oldVolumes(reg registry.Registry) ([]string, error) {
+	all, err := dockerOutput("volume", "ls", "-q", "-f", "label=lodev.project")
+	if err != nil {
+		return nil, err
+	}
+	have := strings.Fields(all)
+	ls, err := dockerOutput("volume", "ls", "-f", "label=lodev.project", "-f", "dangling=true", "--format", `{{.Name}}	{{.Label "lodev.project"}}`)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, l := range strings.Split(ls, "\n") {
+		v, name, ok := strings.Cut(l, "\t")
+		e, known := reg[name]
+		if !ok || !known || v == config.CachedVolume(name) || !slices.Contains(have, config.CachedVolume(name)) {
+			continue
+		}
+		if _, err := os.Stat(e.Path); err == nil {
+			out = append(out, v)
+		}
+	}
+	return out, nil
 }
 
 // removeGone tears gp down as lodev remove would, from its name alone (its config is gone with
@@ -190,6 +217,10 @@ func runClean(c *cobra.Command) error {
 	if err != nil {
 		return err
 	}
+	oldVols, err := oldVolumes(reg)
+	if err != nil {
+		return err
+	}
 	out := c.OutOrStdout()
 	if len(gone) > 0 {
 		rows := make([][]string, len(gone))
@@ -214,6 +245,14 @@ func runClean(c *cobra.Command) error {
 		fmt.Fprintln(out, "Data of projects lodev no longer knows:")
 		printTable(out, []string{"DATA"}, rows)
 	}
+	if len(oldVols) > 0 {
+		rows := make([][]string, len(oldVols))
+		for i, v := range oldVols {
+			rows[i] = []string{v}
+		}
+		fmt.Fprintln(out, "Volumes an older lodev used (start copied them into lodev-<name>-cached):")
+		printTable(out, []string{"VOLUME"}, rows)
+	}
 	if len(oldSnaps) > 0 {
 		fmt.Fprintln(out, "Older snapshots (each project keeps its newest and its seed):")
 		printTable(out, []string{"SNAPSHOT", "SIZE"}, oldSnaps)
@@ -235,7 +274,7 @@ func runClean(c *cobra.Command) error {
 		}
 		fmt.Fprintf(out, "Build cache older than 7 days (of %s reclaimable): Docker's build cache, shared by every project on this machine\n", cache)
 	}
-	if len(cands) == 0 && len(gone) == 0 && len(orphanDirs)+len(orphanVols) == 0 && len(oldSnaps) == 0 && keepCache {
+	if len(cands) == 0 && len(gone) == 0 && len(orphanDirs)+len(orphanVols) == 0 && len(oldVols) == 0 && len(oldSnaps) == 0 && keepCache {
 		fmt.Fprintln(out, "Nothing to clean.")
 		return nil
 	}
@@ -258,7 +297,7 @@ func runClean(c *cobra.Command) error {
 			fail(d, err)
 		}
 	}
-	for _, v := range orphanVols {
+	for _, v := range append(orphanVols, oldVols...) {
 		if err := deleteData(nil, []string{v}); err != nil {
 			fail(v, err)
 		}
@@ -292,7 +331,7 @@ func runClean(c *cobra.Command) error {
 func newCleanCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "clean",
-		Short: "Remove projects whose folder is gone, data of unknown projects, older snapshots, unused lodev images and old build cache",
+		Short: "Remove projects whose folder is gone, data of unknown projects, old per-folder volumes, older snapshots, unused lodev images and old build cache",
 		Args:  cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			return withLock(func() error { return runClean(c) })

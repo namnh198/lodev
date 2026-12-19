@@ -288,6 +288,45 @@ func TestCleanOrphans(t *testing.T) {
 	}
 }
 
+// A registered project's per-folder volumes from an older lodev go once start has copied them into
+// its cached volume and no container mounts them; the cached volume itself always stays.
+func TestCleanOldVolumes(t *testing.T) {
+	calls, _, _ := cleanFixture(t)
+	reply := dockerOutput
+	dockerOutput = func(a ...string) (string, error) {
+		switch s := strings.Join(a, " "); s {
+		case "volume ls -q -f label=lodev.project":
+			return "lodev-shop-cached\nlodev-shop-var\nlodev-shop-generated\nlodev-blog-node_modules", nil
+		case `volume ls -f label=lodev.project -f dangling=true --format {{.Name}}	{{.Label "lodev.project"}}`:
+			// generated is still mounted; blog never started on this lodev, so it has no cached volume.
+			return "lodev-shop-cached\tshop\nlodev-shop-var\tshop\nlodev-blog-node_modules\tblog", nil
+		}
+		return reply(a...)
+	}
+	reg, _ := registry.Load()
+	reg["blog"] = registry.Entry{Path: t.TempDir()}
+	if err := reg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := runConfig(t, newCleanCmd, "--dry-run")
+	if err != nil || !strings.Contains(out, "Volumes an older lodev used (start copied them into lodev-<name>-cached):") ||
+		!strings.Contains(out, "lodev-shop-var") {
+		t.Fatalf("--dry-run: %q %v", out, err)
+	}
+	if _, _, err := runConfig(t, newCleanCmd, "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	var rm []string
+	for _, c := range *calls {
+		if v, ok := strings.CutPrefix(c, "volume rm "); ok && (strings.Contains(v, "shop") || strings.Contains(v, "blog")) {
+			rm = append(rm, v)
+		}
+	}
+	if !slices.Equal(rm, []string{"lodev-shop-var"}) {
+		t.Errorf("removed %q, want only lodev-shop-var", rm)
+	}
+}
+
 // With no project registered (projects.json missing, or another LODEV_HOME), nothing can be told
 // apart from a live project's data, so clean deletes none of it; images still go.
 func TestCleanEmptyRegistryKeepsData(t *testing.T) {
