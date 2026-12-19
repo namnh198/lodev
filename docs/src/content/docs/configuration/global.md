@@ -140,9 +140,15 @@ A shared service keeps its data in its `lodev-<service>` volume, unless `mount_p
   - The service is stopped first.
   - The volume is kept as a backup.
   - If a copy fails, empty the folder before retrying.
+- `service start` refuses to copy the `lodev-mysql` volume into a case-insensitive folder. On macOS, `config-global` warns when you set a MySQL folder.
+  - MySQL 8 refuses data from a Linux volume in a case-insensitive folder ("Different lower_case_table_names settings").
+  - macOS and Windows folders are case-insensitive by default. On macOS, use a case-sensitive APFS volume (Disk Utility), or keep MySQL in its volume. MariaDB and the other services are not affected.
+  - A MySQL that starts for the first time on an empty folder (no `lodev-mysql` volume yet) works. It sets `lower_case_table_names=2` itself. For `1`, add `lower_case_table_names=1` under `[mysqld]` in `lodev.cnf` before that first start. Then import your dumps with `lodev db-import`.
 - Remove the path (`--mysql-mount-path=`) to go back to the volume.
   - The next `service start` stops the service and replaces its volume with the folder it was running on.
-  - It renames that folder to `<folder>.copied-<date>`. Delete it once you have checked the data.
+  - First, it copies the volume's old data to a new volume, `lodev-mysql-before-<date>`. If the service never ran on the folder, that volume holds your real data.
+  - It renames that folder to `<folder>.copied-<date>`.
+  - Delete both once you have checked the data: `docker volume rm lodev-mysql-before-<date>`.
 - Copying back needs the service's container. After `services down`, move the data yourself.
 - Changing a path to another folder moves nothing, and lodev warns.
 - OpenSearch's and Elasticsearch's folders are made world-writable. They run as UID 1000 and do not take ownership of their data folder.

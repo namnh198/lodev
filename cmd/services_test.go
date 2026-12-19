@@ -319,8 +319,9 @@ type dataFix struct {
 func stubServiceData(t *testing.T) *dataFix {
 	t.Helper()
 	f := &dataFix{volumes: map[string]bool{}, container: true}
-	oldRun, oldOut := dockerRun, dockerOutput
-	t.Cleanup(func() { dockerRun, dockerOutput = oldRun, oldOut })
+	oldRun, oldOut, oldCase := dockerRun, dockerOutput, caseInsensitive
+	t.Cleanup(func() { dockerRun, dockerOutput, caseInsensitive = oldRun, oldOut, oldCase })
+	caseInsensitive = func(string) (bool, error) { return false, nil }
 	dockerRun = func(a ...string) error { f.calls = append(f.calls, strings.Join(a, " ")); return f.runErr }
 	dockerOutput = func(a ...string) (string, error) {
 		f.calls = append(f.calls, strings.Join(a, " "))
@@ -393,6 +394,36 @@ func TestPrepareServiceDataKeepsData(t *testing.T) {
 	}
 	if got := runs(f.calls); len(got) > 0 {
 		t.Errorf("touched a folder with data: %v", got)
+	}
+}
+
+// A case-insensitive folder (macOS's default): MySQL 8 refuses a Linux volume's data there (lower_case_table_names).
+func TestPrepareServiceDataCaseInsensitiveMySQL(t *testing.T) {
+	f := stubServiceData(t)
+	f.volumes["lodev-mysql"], f.volumes["lodev-redis"] = true, true
+	caseInsensitive = func(string) (bool, error) { return true, nil }
+	g := mountGlobal(t)
+	err := prepareServiceData(g, []string{"redis", "mysql"})
+	want := "mysql: not copying volume lodev-mysql to " + g.MountPath("mysql") + ": the folder is case-insensitive and MySQL 8 refuses its data there (lower_case_table_names); keep the volume with lodev config-global --mysql-mount-path=, or use a case-sensitive folder"
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v", err)
+	}
+	if got := strings.Join(runs(f.calls), "\n"); !strings.Contains(got, "lodev-redis:/from") || strings.Contains(got, "mysql") {
+		t.Errorf("calls:\n%s", got)
+	}
+}
+
+func TestCaseInsensitive(t *testing.T) {
+	ref := t.TempDir()
+	writeFile(t, filepath.Join(ref, "probe"), "x")
+	_, err := os.Stat(filepath.Join(ref, "PROBE"))
+	dir := t.TempDir()
+	got, gerr := caseInsensitive(dir)
+	if gerr != nil || got != (err == nil) {
+		t.Fatalf("caseInsensitive = %v, %v; want %v", got, gerr, err == nil)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) > 0 {
+		t.Errorf("probe left behind: %v", entries)
 	}
 }
 
@@ -478,21 +509,26 @@ func TestPrepareServiceDataCopiesBack(t *testing.T) {
 	if err := prepareServiceData(g, []string{"mysql"}); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"stop lodev-mysql", "run --rm --user 0 --entrypoint sh -v " + path + ":/from -v lodev-mysql:/to mysql:8.0 -c find /to -mindepth 1 -delete && cp -a /from/. /to/"}
+	kept, _ := filepath.Glob(path + ".copied-*")
+	if len(kept) != 1 {
+		t.Fatalf("folder not renamed: %v", kept)
+	}
+	// The volume's old data goes to a second volume first: it is never only in the folder.
+	backup := "lodev-mysql-before-" + strings.TrimPrefix(kept[0], path+".copied-")
+	want := []string{"stop lodev-mysql", "run --rm --user 0 --entrypoint sh -v " + path + ":/from -v lodev-mysql:/to -v " + backup + ":/keep mysql:8.0 -c cp -a /to/. /keep/ && find /to -mindepth 1 -delete && cp -a /from/. /to/"}
 	if got := runs(f.calls); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("calls:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	if !slices.Contains(f.calls, `inspect -f {{range .Mounts}}{{if eq .Destination "/var/lib/mysql"}}{{.Type}} {{.Source}}{{end}}{{end}} lodev-mysql`) {
 		t.Errorf("data folder not inspected: %v", f.calls)
 	}
-	kept, _ := filepath.Glob(path + ".copied-*")
-	if _, err := os.Stat(path); err == nil || len(kept) != 1 {
-		t.Fatalf("folder not renamed: %v", kept)
+	if _, err := os.Stat(path); err == nil {
+		t.Fatal("folder not renamed")
 	}
 	if _, err := os.Stat(filepath.Join(kept[0], "ibdata1")); err != nil {
 		t.Errorf("data not kept: %v", err)
 	}
-	mustContain(t, out.String(), "Copied "+path+" back to volume lodev-mysql (the folder is kept as "+kept[0]+")")
+	mustContain(t, out.String(), "Copied "+path+" back to volume lodev-mysql (the folder is kept as "+kept[0]+", the volume's old data as volume "+backup+")")
 }
 
 // Without its container lodev cannot tell which folder the data was in: nothing to copy.

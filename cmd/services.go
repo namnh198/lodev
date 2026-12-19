@@ -372,6 +372,18 @@ func warnImageChange(g *config.Global) {
 	}
 }
 
+// caseInsensitive reports whether dir's file system ignores case (macOS's and Windows' default); swapped in tests.
+var caseInsensitive = func(dir string) (bool, error) {
+	f, err := os.CreateTemp(dir, ".lodev-case-")
+	if err != nil {
+		return false, err
+	}
+	f.Close()
+	defer os.Remove(f.Name())
+	_, err = os.Stat(filepath.Join(dir, strings.ToUpper(filepath.Base(f.Name()))))
+	return err == nil, nil
+}
+
 // prepareServiceData creates the data folders of svcs with a mount path and, into an empty folder,
 // copies the service's old named volume once; the volume is kept. A service whose mount path was
 // removed gets its folder copied back into the volume.
@@ -410,6 +422,15 @@ func prepareServiceData(g *config.Global, svcs []string) error {
 		if _, err := dockerOutput("volume", "inspect", vol); err != nil {
 			continue
 		}
+		if svc == "mysql" {
+			ci, err := caseInsensitive(path)
+			if err != nil {
+				return err
+			}
+			if ci {
+				return fmt.Errorf("mysql: not copying volume %s to %s: the folder is case-insensitive and MySQL 8 refuses its data there (lower_case_table_names); keep the volume with lodev config-global --mysql-mount-path=, or use a case-sensitive folder", vol, path)
+			}
+		}
 		// The container is named like the volume; never copy files a running database is writing.
 		if id, _ := dockerOutput("ps", "-aq", "--filter", "name=^"+vol+"$"); id != "" {
 			if _, err := dockerOutput("stop", vol); err != nil {
@@ -444,15 +465,18 @@ func copyBackServiceData(g *config.Global, svc string) error {
 	if _, err := dockerOutput("stop", vol); err != nil {
 		return err
 	}
-	if err := dockerRun("run", "--rm", "--user", "0", "--entrypoint", "sh", "-v", path+":/from", "-v", vol+":/to",
-		g.Image(svc), "-c", "find /to -mindepth 1 -delete && cp -a /from/. /to/"); err != nil {
+	// The folder may hold data the service never started on: keep the volume's old data in a second volume.
+	stamp := time.Now().Format("20060102-150405")
+	backup := vol + "-before-" + stamp
+	if err := dockerRun("run", "--rm", "--user", "0", "--entrypoint", "sh", "-v", path+":/from", "-v", vol+":/to", "-v", backup+":/keep",
+		g.Image(svc), "-c", "cp -a /to/. /keep/ && find /to -mindepth 1 -delete && cp -a /from/. /to/"); err != nil {
 		return fmt.Errorf("copy %s back to volume %s: %w (lodev service start retries)", path, vol, err)
 	}
-	kept := path + ".copied-" + time.Now().Format("20060102-150405")
+	kept := path + ".copied-" + stamp
 	if err := os.Rename(path, kept); err != nil {
 		return err
 	}
-	ui.Info("Copied %s back to volume %s (the folder is kept as %s)", path, vol, kept)
+	ui.Info("Copied %s back to volume %s (the folder is kept as %s, the volume's old data as volume %s)", path, vol, kept, backup)
 	return nil
 }
 

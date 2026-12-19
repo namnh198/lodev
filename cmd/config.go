@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -814,6 +815,9 @@ func newConfigGlobalCmd() *cobra.Command {
 	return c
 }
 
+// hostOS is swapped in tests.
+var hostOS = runtime.GOOS
+
 // saveGlobalChanges applies the flags other than --tld to ~/.lodev/config.yaml and reports them.
 func saveGlobalChanges(c *cobra.Command, changes []change) error {
 	old, err := loadGlobalForEdit()
@@ -833,6 +837,9 @@ func saveGlobalChanges(c *cobra.Command, changes []change) error {
 			ui.Warn("%s data folder changed: move %s to %s before `lodev service start`, or %s starts from its old Docker volume",
 				svc, old.MountPath(svc), g.MountPath(svc), svc)
 		}
+	}
+	if g != nil && hostOS == "darwin" && g.MountPath("mysql") != "" && g.MountPath("mysql") != old.MountPath("mysql") {
+		ui.Warn("MySQL 8 refuses its Docker volume's data on a case-insensitive folder, the macOS default (lower_case_table_names): lodev service start will not copy it into one")
 	}
 	printDiff(c.OutOrStdout(), diff, "Run: lodev service start to apply")
 	if len(diff) == 0 {

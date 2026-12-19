@@ -618,6 +618,22 @@ func TestConfigGlobalMountPathMoveWarns(t *testing.T) {
 	}
 }
 
+func TestConfigGlobalMacMySQLMountWarns(t *testing.T) {
+	newGlobalHome(t, "")
+	old := hostOS
+	t.Cleanup(func() { hostOS = old })
+	hostOS = "darwin"
+	_, errOut, err := runConfig(t, newConfigGlobalCmd, "--mysql-mount-path=/srv/m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, errOut, "MySQL 8 refuses its Docker volume's data on a case-insensitive folder, the macOS default (lower_case_table_names): lodev service start will not copy it into one")
+	hostOS = "linux"
+	if _, errOut, _ = runConfig(t, newConfigGlobalCmd, "--mysql-mount-path=/srv/n"); strings.Contains(errOut, "macOS") {
+		t.Errorf("warned on linux: %s", errOut)
+	}
+}
+
 func TestConfigGlobalNodeVersion(t *testing.T) {
 	newGlobalHome(t, "")
 	out, _, err := runConfig(t, newConfigGlobalCmd, "--node-version=22")
