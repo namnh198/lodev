@@ -2,8 +2,11 @@ package cmd
 
 import (
 	"bytes"
+	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -761,5 +764,46 @@ func TestConfigGlobalElasticsearchMemory(t *testing.T) {
 	}
 	if g, err := config.LoadGlobal(); err != nil || g.Memory.Elasticsearch != "3g" {
 		t.Fatalf("%v %+v", err, g)
+	}
+}
+
+// config -j prints the values lodev uses, typed: the table's keys, local keys and defaults included.
+func TestConfigJSON(t *testing.T) {
+	root := newShop(t)
+	os.WriteFile(filepath.Join(root, ".lodev", "config.local.yaml"), []byte("enable_xdebug: true\n"), 0o644)
+	out, _, err := runConfig(t, newConfigCmd, "-j")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	decodeJSON(t, out, &got)
+	for k, want := range map[string]any{
+		"name": "shop", "php": "8.3", "working_dir": "/app", "container_port": float64(80),
+		"services": []any{"mysql"}, "domains": []any{"shop.test"}, "php_extensions": []any{}, "enable_xdebug": true,
+		"opcache_validate_timestamps": true, "varnish": false, "overrides": []any{"config.local.yaml"},
+	} {
+		if g, _ := json.Marshal(got[k]); string(g) != func() string { b, _ := json.Marshal(want); return string(b) }() {
+			t.Errorf("%s = %s, want %v", k, g, want)
+		}
+	}
+	// The same keys as the table, plus overrides, so the two never drift apart.
+	p, _ := config.LoadProject(root)
+	keys := []string{"overrides"}
+	for _, kv := range projectValues(p, listForTable) {
+		keys = append(keys, kv[0])
+	}
+	slices.Sort(keys)
+	if got := slices.Sorted(maps.Keys(got)); !slices.Equal(got, keys) {
+		t.Errorf("keys\n got %v\nwant %v", got, keys)
+	}
+}
+
+// -j only shows the config: with a flag that changes it, it refuses, so a script never edits by accident.
+func TestConfigJSONRefusesChanges(t *testing.T) {
+	root := newShop(t)
+	before := readShop(t, root)
+	_, _, err := runConfig(t, newConfigCmd, "-j", "--php-version=8.4")
+	if err == nil || err.Error() != "--json only shows the config: run the change without it" || readShop(t, root) != before {
+		t.Errorf("%v", err)
 	}
 }

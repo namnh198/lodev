@@ -203,6 +203,38 @@ func valueRows(rows [][2]string) [][]string {
 	return out
 }
 
+// projectJSON is config -j: the keys projectValues lists, typed, plus the override files laid over config.yaml.
+func projectJSON(p *config.Project, overrides []string) any {
+	list := func(l []string) []string { return append([]string{}, l...) } // [], not null
+	return struct {
+		Name                      string   `json:"name"`
+		Type                      string   `json:"type"`
+		PHP                       string   `json:"php"`
+		Webserver                 string   `json:"webserver"`
+		Docroot                   string   `json:"docroot"`
+		ContainerPort             int      `json:"container_port"`
+		Domains                   []string `json:"domains"`
+		Services                  []string `json:"services"`
+		NodeJS                    string   `json:"nodejs"`
+		PHPExtensions             []string `json:"php_extensions"`
+		Packages                  []string `json:"packages"`
+		User                      string   `json:"user"`
+		WorkingDir                string   `json:"working_dir"`
+		PHPIDEConfig              string   `json:"php_ide_config"`
+		EnableXdebug              bool     `json:"enable_xdebug"`
+		OpcacheValidateTimestamps bool     `json:"opcache_validate_timestamps"`
+		Varnish                   bool     `json:"varnish"`
+		VarnishVersion            string   `json:"varnish_version"`
+		Cron                      bool     `json:"cron"`
+		PerformanceMode           string   `json:"performance_mode"`
+		VolumeDirs                []string `json:"volume_dirs"`
+		Overrides                 []string `json:"overrides"`
+	}{p.Name, p.Type, p.PHP, p.Webserver, p.Docroot, p.EffectiveContainerPort(), list(p.Domains), list(p.Services),
+		p.NodeJS, list(p.PHPExtensions), list(p.Packages), p.User, p.WorkDir(), p.IDEServerName(), p.EnableXdebug,
+		p.OpcacheValidateTimestamps == nil || *p.OpcacheValidateTimestamps, p.Varnish, p.VarnishVersion, p.Cron,
+		p.PerformanceMode, list(p.VolumeDirs), overrides}
+}
+
 func anyFlagChanged(c *cobra.Command) bool {
 	changed := false
 	c.Flags().Visit(func(*pflag.Flag) { changed = true })
@@ -433,21 +465,30 @@ func newConfigCmd() *cobra.Command {
 			if err != nil {
 				return errors.New(notAProject)
 			}
-			if !anyFlagChanged(c) {
+			asJSON, _ := c.Flags().GetBool("json")
+			changes := false
+			c.Flags().Visit(func(f *pflag.Flag) { changes = changes || f.Name != "json" })
+			if asJSON && changes {
+				return errors.New("--json only shows the config: run the change without it")
+			}
+			if !changes {
 				p, err := loadProjectForEdit(root)
 				if err != nil {
 					return err
 				}
-				printTable(c.OutOrStdout(), []string{"KEY", "VALUE"}, valueRows(projectValues(p, listForTable)))
 				files, err := config.OverrideFiles(root)
 				if err != nil {
 					return err
 				}
-				if len(files) > 0 {
-					names := make([]string, len(files))
-					for i, f := range files {
-						names[i] = filepath.Base(f)
-					}
+				names := make([]string, len(files))
+				for i, f := range files {
+					names[i] = filepath.Base(f)
+				}
+				if asJSON {
+					return printJSON(c.OutOrStdout(), projectJSON(p, names))
+				}
+				printTable(c.OutOrStdout(), []string{"KEY", "VALUE"}, valueRows(projectValues(p, listForTable)))
+				if len(names) > 0 {
 					fmt.Fprintln(c.OutOrStdout(), "overrides: "+strings.Join(names, ", "))
 				}
 				return nil
@@ -478,6 +519,7 @@ func newConfigCmd() *cobra.Command {
 		},
 	}
 	f := c.Flags()
+	f.BoolP("json", "j", false, "print the values lodev uses as JSON (local keys, overrides and defaults included)")
 	f.String("type", "", "laravel | wordpress | magento | php")
 	f.String("php-version", "", "PHP version ("+strings.Join(config.SupportedPHP, ", ")+")")
 	f.String("webserver", "", `nginx | apache | none ("" = nginx)`)
