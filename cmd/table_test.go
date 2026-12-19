@@ -33,6 +33,33 @@ func TestRenderTable(t *testing.T) {
 	}
 }
 
+// The table looks as it did when lipgloss drew it: rounded border, bold headers, padded cells,
+// multi-line cells, colored cells measured without their color codes.
+func TestRenderTableLayout(t *testing.T) {
+	got := renderTable([]string{"A", "B"}, nil)
+	if want := "╭───┬───╮\n│ \x1b[1mA\x1b[m │ \x1b[1mB\x1b[m │\n├───┼───┤\n╰───┴───╯"; got != want {
+		t.Errorf("empty table:\n%q\nwant\n%q", got, want)
+	}
+	var buf bytes.Buffer
+	printTable(&buf, []string{"NAME", "STATUS", "DOMAINS"}, [][]string{
+		{"shop", paintStatus("running"), "shop.test\nen.test"},
+		{"blog", "stopped", ""},
+		{"café", "x", "é"},
+	})
+	want := `╭──────┬─────────┬───────────╮
+│ NAME │ STATUS  │ DOMAINS   │
+├──────┼─────────┼───────────┤
+│ shop │ running │ shop.test │
+│      │         │ en.test   │
+│ blog │ stopped │           │
+│ café │ x       │ é         │
+╰──────┴─────────┴───────────╯
+`
+	if buf.String() != want {
+		t.Errorf("table:\n%s\nwant\n%s", buf.String(), want)
+	}
+}
+
 func TestListTable(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
