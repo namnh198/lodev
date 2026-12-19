@@ -718,3 +718,22 @@ func TestSnapshotListVersions(t *testing.T) {
 	mustContain(t, out, "mariadb 11.4.2, mongodb 8.0.4")
 	mustContain(t, out, "mysql -")
 }
+
+// A path seed that fails to load is retried with the same flag: snapshot restore takes no path.
+func TestStartSeedSnapshotPathFailureAdvice(t *testing.T) {
+	p, _, _, _ := seedStart(t, map[string]bool{"mysql": true})
+	os.RemoveAll(snapshotDir("shop", "seed"))
+	dir := snapshotElsewhere(t, "mysql")
+	dockerStream = func(_ []string, r io.Reader, _ io.Writer) error {
+		if r != nil {
+			return errors.New("boom")
+		}
+		return nil
+	}
+	_, stderr, restore := ui.Capture(false)
+	defer restore()
+	if err := start(p, startOpts{seed: dir}); err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, stderr.String(), "seed: restore "+dir+": mysql: boom; run lodev restart --seed-snapshot="+dir+" to try again")
+}

@@ -248,12 +248,11 @@ func swapSnapshot(project, name, tmp string, replace bool) error {
 // restoreSnapshot loads services' dumps from snapshot s over p's databases. Every file is
 // checked before the first drop, so a damaged snapshot changes nothing.
 func restoreSnapshot(p *config.Project, s snapshotEntry, services []string) error {
-	name := s.name
 	paths := map[string]string{} // the file checked is the file restored
 	for _, svc := range services {
 		paths[svc] = snapshotPath(s.dir, svc)
 		if err := checkSnapshotFile(paths[svc]); err != nil {
-			return fmt.Errorf("snapshot %s: %s is damaged (%w); nothing was changed", name, filepath.Base(paths[svc]), err)
+			return fmt.Errorf("snapshot %s: %s is damaged (%w); nothing was changed", s.name, filepath.Base(paths[svc]), err)
 		}
 	}
 	for _, svc := range services {
@@ -268,7 +267,7 @@ func restoreSnapshot(p *config.Project, s snapshotEntry, services []string) erro
 		}
 		f.Close()
 		if err != nil {
-			return fmt.Errorf("restore %s: %s: %w", name, svc, err)
+			return fmt.Errorf("restore %s: %s: %w", s.name, svc, err)
 		}
 	}
 	return nil
@@ -401,7 +400,11 @@ func seedEmptyDBs(p *config.Project, seed *snapshotEntry) bool {
 		return false
 	}
 	if err := restoreSnapshot(p, *seed, empty); err != nil {
-		ui.Warn("seed: %v; run lodev snapshot restore %s to try again", err, seed.name)
+		retry := "lodev snapshot restore " + seed.name
+		if strings.Contains(seed.name, "/") { // a folder: snapshot restore takes only names
+			retry = "lodev restart --seed-snapshot=" + seed.name
+		}
+		ui.Warn("seed: %v; run %s to try again", err, retry)
 		return false
 	}
 	ui.Success("Seeded %s (%s) from snapshot %s", p.DBName(), strings.Join(empty, ", "), seed.name)
