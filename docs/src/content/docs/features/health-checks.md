@@ -7,6 +7,18 @@ Every container has a Docker healthcheck. `lodev start` and `lodev service start
 
 ## Waiting
 
+- The wait shows two blocks, with one line per container:
+  - `Shared services`: traefik, the enabled services and the project's database.
+  - `Project <name>`: the web container, once `docker compose up` has run.
+
+```
+■  Shared services
+│  ◇ lodev-traefik healthy
+│  ■ lodev-mysql unhealthy
+```
+
+- A line spins while it waits, then turns into `◇ … healthy` or `■ … unhealthy`.
+- Piped output, CI, and `LODEV_DEBUG=1` print one plain line per change instead.
 - The wait lasts up to `container_timeout` (default 120s).
 - lodev gives up at once when a container:
   - exits

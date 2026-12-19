@@ -3,18 +3,18 @@ package ui
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
-	"charm.land/bubbles/v2/spinner"
 	"golang.org/x/term"
 )
 
 // Swapped in tests.
 var (
-	spinFrames = spinner.MiniDot.Frames
-	spinEvery  = spinner.MiniDot.FPS
+	spinFrames = frames
+	spinEvery  = 80 * time.Millisecond
 	// termWidth is stdout's width, 0 when unknown.
 	termWidth = func() int {
 		f, ok := out.w.(*os.File)
@@ -35,10 +35,12 @@ const (
 	failed
 )
 
-// Lines shows one status line per label on stdout: spinning while waiting, then ✔ or ✗ with a colored status.
-// On a terminal (debug off) the block is redrawn in place; otherwise each change is a new line.
+// Lines shows a titled block on stdout with one status line per label: spinning while waiting, then
+// ◇ or ■ with a colored status. The title is ◆ while a line waits, ◇ when all are done, ■ if one
+// failed. On a terminal (debug off) the block is redrawn in place; otherwise each change is a new line.
 type Lines struct {
 	mu            sync.Mutex
+	title         string
 	labels, msgs  []string
 	statuses      []string
 	state         []int
@@ -47,11 +49,12 @@ type Lines struct {
 	stop, exited  chan struct{}
 }
 
-// Spin prints the waiting lines and, on a terminal, starts animating them.
-func Spin(labels ...string) *Lines {
-	l := &Lines{labels: labels, msgs: make([]string, len(labels)), statuses: make([]string, len(labels)), state: make([]int, len(labels)),
+// Spin prints the title and the waiting lines and, on a terminal, starts animating them.
+func Spin(title string, labels ...string) *Lines {
+	l := &Lines{title: title, labels: labels, msgs: make([]string, len(labels)), statuses: make([]string, len(labels)), state: make([]int, len(labels)),
 		live: len(labels) > 0 && out.isTerm() && !debug} // debug lines on stderr would break the redraw
 	if !l.live {
+		fmt.Fprintln(out.w, title)
 		for _, s := range labels {
 			fmt.Fprintln(out.w, s)
 		}
@@ -84,26 +87,36 @@ func (l *Lines) tick() {
 func (l *Lines) draw(again bool) {
 	var b strings.Builder
 	if again {
-		fmt.Fprintf(&b, "\x1b[%dA", len(l.labels))
+		fmt.Fprintf(&b, "\x1b[%dA", len(l.labels)+1)
 	}
 	w := 0
 	if l.live {
 		w = termWidth()
 	}
+	code, icon := colorActive, glyphActive
+	if !slices.Contains(l.state, waiting) {
+		code, icon = colorDone, glyphDone
+	}
+	if slices.Contains(l.state, failed) {
+		code, icon = colorFail, glyphFail
+	}
+	title := fit(icon+"  "+l.title, w)
+	fmt.Fprintf(&b, "\r\x1b[2K%s%s\n", paint(code, icon), title[len(icon):])
 	for i := range l.labels {
-		fmt.Fprintf(&b, "\r\x1b[2K%s\n", l.line(i, w))
+		// The gutter takes 3 columns of the width.
+		fmt.Fprintf(&b, "\r\x1b[2K%s  %s\n", paint(colorGutter, glyphBar), l.line(i, max(w-3, 0)))
 	}
 	fmt.Fprint(out.w, b.String())
 }
 
 // line is line i cut to width w (0 = no limit), so it never wraps and breaks the cursor-up redraw.
 func (l *Lines) line(i, w int) string {
-	code, icon, text, status := "94", spinFrames[l.frame%len(spinFrames)], l.labels[i], ""
+	code, icon, text, status := colorActive, spinFrames[l.frame%len(spinFrames)], l.labels[i], ""
 	switch l.state[i] {
 	case done:
-		code, icon, text, status = "32", "✔", l.msgs[i], l.statuses[i]
+		code, icon, text, status = colorDone, glyphDone, l.msgs[i], l.statuses[i]
 	case failed:
-		code, icon, text, status = "31", "✗", l.msgs[i], l.statuses[i]
+		code, icon, text, status = colorFail, glyphFail, l.msgs[i], l.statuses[i]
 	}
 	// Only the icon and the status word are colored, like docker compose.
 	full := icon + " " + text
@@ -125,14 +138,7 @@ func fit(s string, w int) string {
 	return s
 }
 
-func paint(code, s string) string {
-	if out.useColor() {
-		return "\x1b[" + code + "m" + s + "\x1b[0m"
-	}
-	return s
-}
-
-// Done turns line i into "✔ msg status"; Fail into "✗ msg status", the status word colored like the
+// Done turns line i into "◇ msg status"; Fail into "■ msg status", the status word colored like the
 // icon. Calls after Stop, or on a finished line, are ignored.
 func (l *Lines) Done(i int, msg, status string) { l.finish(i, done, msg, status) }
 func (l *Lines) Fail(i int, msg, status string) { l.finish(i, failed, msg, status) }

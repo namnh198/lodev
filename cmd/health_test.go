@@ -112,8 +112,8 @@ func TestWaitWebUsesContainerTimeout(t *testing.T) {
 	}
 }
 
-// TestWaitServicesShowsLines: traefik gets its own line, the shared services one line together;
-// a failed line names the containers that failed.
+// TestWaitServicesShowsLines: one "Shared services" block with a line per container; a failed line
+// names its container.
 func TestWaitServicesShowsLines(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -123,17 +123,15 @@ func TestWaitServicesShowsLines(t *testing.T) {
 		absent   []string
 	}{
 		{"all healthy", []string{"traefik", "mysql", "redis"}, nil,
-			[]string{"waiting lodev-traefik healthy\n", "waiting shared services healthy\n", "✔ lodev-traefik healthy\n", "✔ shared services healthy\n"},
-			[]string{"lodev-mysql", "lodev-redis"}},
-		{"one shared fails", []string{"traefik", "mysql", "redis"}, []string{"lodev-mysql"},
-			[]string{"✔ lodev-traefik healthy\n", "✗ lodev-mysql unhealthy\n"},
-			[]string{"✔ shared services", "lodev-redis"}},
-		{"several fail", []string{"traefik", "mysql", "redis", "opensearch"}, []string{"lodev-traefik", "lodev-mysql", "lodev-opensearch"},
-			[]string{"✗ lodev-traefik unhealthy\n", "✗ lodev-mysql, lodev-opensearch unhealthy\n"},
-			[]string{"✔"}},
-		{"no traefik", []string{"mysql"}, nil,
-			[]string{"waiting shared services healthy\n✔ shared services healthy\n"},
-			[]string{"traefik"}},
+			[]string{"Shared services\nwaiting lodev-traefik healthy\nwaiting lodev-mysql healthy\nwaiting lodev-redis healthy\n",
+				"◇ lodev-traefik healthy\n", "◇ lodev-mysql healthy\n", "◇ lodev-redis healthy\n"},
+			[]string{"■", "shared services"}},
+		{"one fails", []string{"traefik", "mysql", "redis"}, []string{"lodev-mysql"},
+			[]string{"◇ lodev-traefik healthy\n", "■ lodev-mysql unhealthy\n", "◇ lodev-redis healthy\n"},
+			nil},
+		{"several fail", []string{"traefik", "mysql", "opensearch"}, []string{"lodev-traefik", "lodev-mysql", "lodev-opensearch"},
+			[]string{"■ lodev-traefik unhealthy\n", "■ lodev-mysql unhealthy\n", "■ lodev-opensearch unhealthy\n"},
+			[]string{"◇"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			o, _, restore := ui.Capture(false)
@@ -179,7 +177,7 @@ func TestWaitWebShowsLine(t *testing.T) {
 	if err := waitWeb(&config.Project{Name: "shop"}, &config.Global{}); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := o.String(), "waiting lodev-shop-web healthy\n✔ lodev-shop-web healthy\n"; got != want {
+	if got, want := o.String(), "Project shop\nwaiting lodev-shop-web healthy\n◇ lodev-shop-web healthy\n"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
@@ -194,7 +192,7 @@ func TestWaitDBShowsFailure(t *testing.T) {
 	if err := waitDB("mariadb", &config.Global{}); err != boom {
 		t.Fatalf("error %v", err)
 	}
-	if got := o.String(); !strings.HasSuffix(got, "✗ lodev-mariadb unhealthy\n") {
+	if got, want := o.String(), "Shared services\nwaiting lodev-mariadb healthy\n■ lodev-mariadb unhealthy\n"; got != want {
 		t.Errorf("got %q", got)
 	}
 }

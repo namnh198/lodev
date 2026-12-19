@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -86,51 +85,23 @@ func waitHealthy(container string, timeout time.Duration, logsCmd string) error 
 	}
 }
 
-// waitServicesHealthy waits for the shared services side by side and reports every one that failed.
-// traefik gets its own line and the other services one line together; a failed line names the
-// containers that failed.
+// waitServicesHealthy waits for the shared services side by side, one "Shared services" line per
+// container, and reports every one that failed.
 func waitServicesHealthy(services []string, timeout time.Duration) error {
-	type group struct {
-		label, ok string
-		services  []string
+	labels := make([]string, len(services))
+	for i, svc := range services {
+		labels[i] = "waiting " + config.ServiceContainer(svc) + " healthy"
 	}
-	var groups []group
-	shared := slices.DeleteFunc(slices.Clone(services), func(s string) bool { return s == "traefik" })
-	if len(shared) < len(services) {
-		groups = append(groups, group{"waiting lodev-traefik healthy", "lodev-traefik", []string{"traefik"}})
-	}
-	if len(shared) > 0 {
-		groups = append(groups, group{"waiting shared services healthy", "shared services", shared})
-	}
-	labels := make([]string, len(groups))
-	for i, g := range groups {
-		labels[i] = g.label
-	}
-	l := ui.Spin(labels...)
-	errs := make([]error, len(groups))
-	var all sync.WaitGroup
-	for gi, g := range groups {
-		all.Go(func() {
-			gerrs := make([]error, len(g.services))
-			var wg sync.WaitGroup
-			for i, svc := range g.services {
-				wg.Go(func() { gerrs[i] = waitHealthy(config.ServiceContainer(svc), timeout, "lodev service logs "+svc) })
-			}
-			wg.Wait()
-			var failed []string
-			for i, err := range gerrs {
-				if err != nil {
-					failed = append(failed, config.ServiceContainer(g.services[i]))
-				}
-			}
-			if errs[gi] = errors.Join(gerrs...); len(failed) > 0 {
-				l.Fail(gi, strings.Join(failed, ", "), "unhealthy")
-			} else {
-				l.Done(gi, g.ok, "healthy")
-			}
+	l := ui.Spin("Shared services", labels...)
+	errs := make([]error, len(services))
+	var wg sync.WaitGroup
+	for i, svc := range services {
+		wg.Go(func() {
+			errs[i] = waitHealthy(config.ServiceContainer(svc), timeout, "lodev service logs "+svc)
+			finishLine(l, i, config.ServiceContainer(svc), errs[i])
 		})
 	}
-	all.Wait()
+	wg.Wait()
 	l.Stop()
 	return errors.Join(errs...)
 }
@@ -138,18 +109,18 @@ func waitServicesHealthy(services []string, timeout time.Duration) error {
 // waitWeb waits for the project's web container (its lodev-healthcheck).
 func waitWeb(p *config.Project, g *config.Global) error {
 	c := p.WebContainer()
-	return waitShown(c, func() error { return waitHealthyFn(c, g.ContainerWait(), "lodev logs -s web") })
+	return waitShown("Project "+p.Name, c, func() error { return waitHealthyFn(c, g.ContainerWait(), "lodev logs -s web") })
 }
 
 // waitDB waits for the shared database a project uses.
 func waitDB(db string, g *config.Global) error {
 	c := config.ServiceContainer(db)
-	return waitShown(c, func() error { return waitHealthyFn(c, g.ContainerWait(), "lodev service logs "+db) })
+	return waitShown("Shared services", c, func() error { return waitHealthyFn(c, g.ContainerWait(), "lodev service logs "+db) })
 }
 
-// waitShown runs one health wait behind a spinner line for container.
-func waitShown(container string, wait func() error) error {
-	l := ui.Spin("waiting " + container + " healthy")
+// waitShown runs one health wait behind a spinner line for container in a block titled title.
+func waitShown(title, container string, wait func() error) error {
+	l := ui.Spin(title, "waiting "+container+" healthy")
 	err := wait()
 	finishLine(l, 0, container, err)
 	l.Stop()
