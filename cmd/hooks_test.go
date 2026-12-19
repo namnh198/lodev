@@ -11,7 +11,6 @@ import (
 	"github.com/spf13/pflag"
 
 	"lodev/internal/config"
-	"lodev/internal/registry"
 	"lodev/internal/ui"
 )
 
@@ -342,14 +341,9 @@ func TestRemoveRunsPreRemove(t *testing.T) {
 // remove <name> of a project whose folder is gone has no config to read: no pre-remove, not even ~/.lodev/hooks'.
 func TestRemoveFolderGoneSkipsPreRemove(t *testing.T) {
 	calls := deleteFixture(t, nil)
-	writeFile(t, filepath.Join(globalHooksDir(), "pre-remove.d", "10-notify.sh"), "#!/bin/sh\n")
-	os.Chmod(filepath.Join(globalHooksDir(), "pre-remove.d", "10-notify.sh"), 0o755)
+	globalHookScript(t, "pre-remove", "10-notify.sh", "")
 	ran := stubHookExec(t, true, nil)
-	reg, _ := registry.Load()
-	reg["gone"] = registry.Entry{Path: filepath.Join(t.TempDir(), "deleted")}
-	if err := reg.Save(); err != nil {
-		t.Fatal(err)
-	}
+	register(t, "gone", filepath.Join(t.TempDir(), "deleted"))
 	if err := runRoot(t, "remove", "gone", "--yes"); err != nil || len(*ran) != 0 {
 		t.Errorf("ran %q %v", *ran, err)
 	}
@@ -358,11 +352,10 @@ func TestRemoveFolderGoneSkipsPreRemove(t *testing.T) {
 	}
 }
 
-// postRemoveScript writes an executable post-remove script that appends what it sees to $OUT:
-// its event, project, project root, folder, and whether the project was still registered.
-func postRemoveScript(t *testing.T, name, body string) string {
+// globalHookScript writes an executable ~/.lodev/hooks/<event>.d/<name> script running body.
+func globalHookScript(t *testing.T, event, name, body string) string {
 	t.Helper()
-	f := filepath.Join(globalHooksDir(), "post-remove.d", name)
+	f := filepath.Join(globalHooksDir(), event+".d", name)
 	writeFile(t, f, "#!/bin/sh\n"+body)
 	if err := os.Chmod(f, 0o755); err != nil {
 		t.Fatal(err)
@@ -370,6 +363,8 @@ func postRemoveScript(t *testing.T, name, body string) string {
 	return f
 }
 
+// recordPostRemove appends to $OUT what the script sees: its event, project, project root, folder,
+// and whether the project was still registered.
 const recordPostRemove = `reg=no; grep -q "\"$LODEV_PROJECT\"" "$LODEV_HOME/projects.json" 2>/dev/null && reg=yes
 echo "$LODEV_HOOK $LODEV_PROJECT $LODEV_PROJECT_ROOT $(pwd -P) registered=$reg" >> "$OUT"
 `
@@ -387,12 +382,13 @@ func TestRemoveRunsPostRemoveOnHost(t *testing.T) {
 	register(t, "shop", root)
 	out := filepath.Join(t.TempDir(), "out")
 	t.Setenv("OUT", out)
-	postRemoveScript(t, "10-record.sh", recordPostRemove)
+	globalHookScript(t, "post-remove", "10-record.sh", recordPostRemove)
 	hooksDir, _ := filepath.EvalSymlinks(globalHooksDir())
 	rootReal, _ := filepath.EvalSymlinks(root)
 	if err := runRoot(t, "remove", "--yes"); err != nil {
 		t.Fatal(err)
 	}
+	// registered=no: the registry entry is teardown's last step, so the project was gone by then.
 	want := "post-remove shop " + root + " " + hooksDir + " registered=no\n"
 	if got := readOut(t, out); got != want && got != strings.Replace(want, root, rootReal, 1) {
 		t.Errorf("script saw %q, want %q", got, want)
@@ -414,8 +410,8 @@ func TestPostRemoveFailureWarns(t *testing.T) {
 	deleteFixture(t, nil)
 	out := filepath.Join(t.TempDir(), "out")
 	t.Setenv("OUT", out)
-	failing := postRemoveScript(t, "10-fail.sh", "exit 3\n")
-	postRemoveScript(t, "20-record.sh", recordPostRemove)
+	failing := globalHookScript(t, "post-remove", "10-fail.sh", "exit 3\n")
+	globalHookScript(t, "post-remove", "20-record.sh", recordPostRemove)
 	_, e, restore := ui.Capture(false)
 	defer restore()
 	if err := runRoot(t, "remove", "--yes"); err != nil {
@@ -427,7 +423,9 @@ func TestPostRemoveFailureWarns(t *testing.T) {
 	if readOut(t, out) != "" {
 		t.Errorf("a failing step must stop the rest: %q", readOut(t, out))
 	}
-	os.Chmod(failing, 0o644)
+	if err := os.Chmod(failing, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	e.Reset()
 	register(t, "shop", root)
 	if err := runRoot(t, "remove", "--yes"); err != nil {
@@ -445,7 +443,7 @@ func TestRemoveFolderGoneRunsPostRemove(t *testing.T) {
 	register(t, "gone", gone)
 	out := filepath.Join(t.TempDir(), "out")
 	t.Setenv("OUT", out)
-	postRemoveScript(t, "10-record.sh", recordPostRemove)
+	globalHookScript(t, "post-remove", "10-record.sh", recordPostRemove)
 	if err := runRoot(t, "remove", "gone", "--yes"); err != nil {
 		t.Fatal(err)
 	}
