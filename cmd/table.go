@@ -3,19 +3,18 @@ package cmd
 import (
 	"fmt"
 	"io"
-	"os"
 	"regexp"
 	"strings"
 	"unicode/utf8"
 
-	"golang.org/x/term"
+	"lodev/internal/ui"
 )
 
-var ansiCode = regexp.MustCompile(`\x1b\[[0-9;]*m`)
+var sgrCode = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 
-// width counts a cell's visible runes, skipping color codes.
+// cellWidth counts a cell's visible runes, skipping color codes.
 // shortcut: a wide (CJK, emoji) rune counts as one column, measure display width if such cells appear.
-func width(s string) int { return utf8.RuneCountInString(ansiCode.ReplaceAllString(s, "")) }
+func cellWidth(s string) int { return utf8.RuneCountInString(sgrCode.ReplaceAllString(s, "")) }
 
 // renderTable draws a bordered table; a cell may span several lines with "\n".
 func renderTable(headers []string, rows [][]string) string {
@@ -23,7 +22,7 @@ func renderTable(headers []string, rows [][]string) string {
 	for _, r := range append([][]string{headers}, rows...) {
 		for i, c := range r {
 			for _, l := range strings.Split(c, "\n") {
-				widths[i] = max(widths[i], width(l))
+				widths[i] = max(widths[i], cellWidth(l))
 			}
 		}
 	}
@@ -53,7 +52,7 @@ func renderTable(headers []string, rows [][]string) string {
 				if h < len(lines[i]) {
 					c = lines[i][h]
 				}
-				b.WriteString("│ " + c + strings.Repeat(" ", w-width(c)) + " ")
+				b.WriteString("│ " + c + strings.Repeat(" ", w-cellWidth(c)) + " ")
 			}
 			b.WriteString("│")
 		}
@@ -61,7 +60,7 @@ func renderTable(headers []string, rows [][]string) string {
 	}
 	bold := make([]string, len(headers))
 	for i, h := range headers {
-		bold[i] = "\x1b[1m" + h + "\x1b[m"
+		bold[i] = ui.Paint("1", h)
 	}
 	out := []string{rule("╭", "┬", "╮"), line(bold), rule("├", "┼", "┤")}
 	for _, r := range rows {
@@ -75,16 +74,12 @@ var statusColors = map[string]string{"running": "32", "stopped": "31", "exited":
 
 func paintStatus(status string) string {
 	if code, ok := statusColors[status]; ok {
-		return "\x1b[" + code + "m" + status + "\x1b[m"
+		return ui.Paint(code, status)
 	}
 	return status
 }
 
-// printTable writes the table to w, dropping colors w cannot show (a pipe, NO_COLOR).
+// printTable writes the table to w (stdout or a test buffer); ui.Paint left colors off a pipe and NO_COLOR.
 func printTable(w io.Writer, headers []string, rows [][]string) {
-	s := renderTable(headers, rows)
-	if f, ok := w.(*os.File); !ok || !term.IsTerminal(int(f.Fd())) || os.Getenv("NO_COLOR") != "" {
-		s = ansiCode.ReplaceAllString(s, "")
-	}
-	fmt.Fprintln(w, s)
+	fmt.Fprintln(w, renderTable(headers, rows))
 }

@@ -33,3 +33,13 @@ func (s *stream) paint(code, text string) string {
 
 // paint colors text for stdout.
 func paint(code, text string) string { return out.paint(code, text) }
+
+// Paint colors text with an SGR code (e.g. "32" green, "1" bold) when stdout gets color.
+func Paint(code, text string) string { return paint(code, text) }
+
+// ForceColor makes stdout get color, for tests in other packages; the returned func undoes it.
+func ForceColor() (restore func()) {
+	old := out
+	out = &stream{w: old.w, color: true, tty: old.isTerm(), decided: true}
+	return func() { out = old }
+}

@@ -36,8 +36,10 @@ func TestRenderTable(t *testing.T) {
 // The table looks as it did when lipgloss drew it: rounded border, bold headers, padded cells,
 // multi-line cells, colored cells measured without their color codes.
 func TestRenderTableLayout(t *testing.T) {
+	restore := ui.ForceColor()
 	got := renderTable([]string{"A", "B"}, nil)
-	if want := "╭───┬───╮\n│ \x1b[1mA\x1b[m │ \x1b[1mB\x1b[m │\n├───┼───┤\n╰───┴───╯"; got != want {
+	restore()
+	if want := "╭───┬───╮\n│ \x1b[1mA\x1b[0m │ \x1b[1mB\x1b[0m │\n├───┼───┤\n╰───┴───╯"; got != want {
 		t.Errorf("empty table:\n%q\nwant\n%q", got, want)
 	}
 	var buf bytes.Buffer
@@ -134,8 +136,12 @@ func TestServiceStatus(t *testing.T) {
 	}
 }
 
-// list shows a running project in green and a stopped one in red; printTable drops the color off a terminal.
+// list shows a running project in green and a stopped one in red, when stdout gets color.
 func TestPaintStatus(t *testing.T) {
+	if got := paintStatus("running"); got != "running" {
+		t.Errorf("colored without a terminal: %q", got)
+	}
+	t.Cleanup(ui.ForceColor())
 	for status, code := range map[string]string{"running": "\x1b[32m", "stopped": "\x1b[31m", "exited": "\x1b[31m"} {
 		if got := paintStatus(status); !strings.HasPrefix(got, code) || !strings.Contains(got, status) {
 			t.Errorf("%s: %q", status, got)
