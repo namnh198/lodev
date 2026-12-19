@@ -318,7 +318,8 @@ func seedOf(project, name string) (*snapshotEntry, error) {
 }
 
 // snapshotAt reads the snapshot folder at path (relative to the current folder, or ~/), and checks
-// that it holds every dump its meta.json lists. The folder is only read, never copied.
+// every dump its meta.json lists, whole: --reset-db drops the databases before the seed loads.
+// The folder is only read, never copied.
 func snapshotAt(path string) (*snapshotEntry, error) {
 	dir := path
 	if rest, ok := strings.CutPrefix(path, "~/"); ok {
@@ -334,13 +335,19 @@ func snapshotAt(path string) (*snapshotEntry, error) {
 	}
 	e := snapshotEntry{name: path, dir: dir}
 	b, err := os.ReadFile(filepath.Join(dir, "meta.json"))
-	if err != nil || json.Unmarshal(b, &e.meta) != nil || len(e.meta.Services) == 0 {
-		return nil, fmt.Errorf("--seed-snapshot %s is not a lodev snapshot folder (no readable meta.json)", path)
+	if err != nil || json.Unmarshal(b, &e.meta) != nil {
+		return nil, fmt.Errorf("--seed-snapshot %s is not a lodev snapshot folder: it has no readable meta.json (pass a folder lodev snapshot create made)", path)
+	}
+	if len(e.meta.Services) == 0 {
+		return nil, fmt.Errorf("--seed-snapshot %s: its meta.json lists no databases (pass a folder lodev snapshot create made)", path)
 	}
 	for _, svc := range e.meta.Services {
 		f := snapshotPath(dir, svc)
 		if _, err := os.Stat(f); err != nil {
-			return nil, fmt.Errorf("--seed-snapshot %s: %s is missing", path, filepath.Base(f))
+			return nil, fmt.Errorf("--seed-snapshot %s: %s is missing (the folder is incomplete; copy the whole snapshot)", path, filepath.Base(f))
+		}
+		if err := checkSnapshotFile(f); err != nil {
+			return nil, fmt.Errorf("--seed-snapshot %s: %s is damaged (%w); nothing was changed", path, filepath.Base(f), err)
 		}
 	}
 	return &e, nil

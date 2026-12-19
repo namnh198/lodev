@@ -598,19 +598,30 @@ func TestStartSeedSnapshotFromPath(t *testing.T) {
 
 // A folder that is not a whole snapshot stops start before it builds or touches anything.
 func TestStartSeedSnapshotBadPath(t *testing.T) {
-	p, restored, _, _ := seedStart(t, map[string]bool{"mysql": true})
+	p, restored, sql, _ := seedStart(t, map[string]bool{"mysql": true})
 	built := false
 	ensurePHPImage = func(string, string, bool) error { built = true; return nil }
 	empty := t.TempDir()
 	incomplete := snapshotElsewhere(t, "mysql", "mongodb")
 	os.Remove(filepath.Join(incomplete, "mongodb.archive.gz"))
+	noDBs := t.TempDir()
+	os.WriteFile(filepath.Join(noDBs, "meta.json"), []byte(`{"services": []}`), 0o644)
+	// A damaged dump is found before --reset-db drops anything.
+	damaged := snapshotElsewhere(t, "mysql")
+	b, _ := os.ReadFile(filepath.Join(damaged, "mysql.sql.gz"))
+	os.WriteFile(filepath.Join(damaged, "mysql.sql.gz"), b[:len(b)-8], 0o644)
+	notSnapshot := " is not a lodev snapshot folder: it has no readable meta.json (pass a folder lodev snapshot create made)"
 	for path, want := range map[string]string{
-		empty:                        "--seed-snapshot " + empty + " is not a lodev snapshot folder (no readable meta.json)",
-		filepath.Join(empty, "nope"): "--seed-snapshot " + filepath.Join(empty, "nope") + " is not a lodev snapshot folder (no readable meta.json)",
-		incomplete:                   "--seed-snapshot " + incomplete + ": mongodb.archive.zst is missing",
+		empty:                        "--seed-snapshot " + empty + notSnapshot,
+		filepath.Join(empty, "nope"): "--seed-snapshot " + filepath.Join(empty, "nope") + notSnapshot,
+		noDBs:                        "--seed-snapshot " + noDBs + ": its meta.json lists no databases (pass a folder lodev snapshot create made)",
+		incomplete:                   "--seed-snapshot " + incomplete + ": mongodb.archive.zst is missing (the folder is incomplete; copy the whole snapshot)",
+		damaged:                      "--seed-snapshot " + damaged + ": mysql.sql.gz is damaged (unexpected EOF); nothing was changed",
 	} {
-		if err := start(p, startOpts{seed: path}); err == nil || err.Error() != want || built || len(*restored) != 0 {
-			t.Errorf("%s: built %v, restored %q, %v", path, built, *restored, err)
+		built, *restored, *sql = false, nil, nil
+		err := start(p, startOpts{seed: path, resetDB: true})
+		if err == nil || err.Error() != want || built || len(*restored) != 0 || len(*sql) != 0 {
+			t.Errorf("%s: built %v, restored %q, sql %q, %v", path, built, *restored, *sql, err)
 		}
 	}
 }
