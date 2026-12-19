@@ -47,7 +47,8 @@ func firstRunSetup() {
 	if _, err := os.Stat(config.GlobalPath()); !errors.Is(err, fs.ErrNotExist) {
 		return
 	}
-	ui.Info("First run: setting up lodev in %s", config.Home())
+	// On stderr: the command that triggered the setup may be printing JSON.
+	ui.Note("First run: setting up lodev in %s", config.Home())
 	data, err := templates.FS.ReadFile("global-config.yaml")
 	if setupOS == "linux" { // macOS resolves .local through mDNS (slow); Linux reads /etc/hosts first
 		data = regexp.MustCompile(`(?m)^tld: test\b`).ReplaceAll(data, []byte("tld: local"))
@@ -62,7 +63,7 @@ func firstRunSetup() {
 		ui.Warn("could not write %s: %v", config.GlobalPath(), err)
 		return
 	}
-	ui.Success("✔ Created %s", config.GlobalPath())
+	ui.Note("✔ Created %s", config.GlobalPath())
 	if reg, err := registry.Load(); err != nil || reg.Save() != nil {
 		ui.Warn("could not write projects.json: %v", err)
 	}
@@ -81,7 +82,7 @@ func firstRunSetup() {
 	switch {
 	case hasMkcert():
 	case dockerPing() != nil:
-		ui.Info("Docker is not running: lodev creates its local CA on the first `lodev start`.")
+		ui.Note("Docker is not running: lodev creates its local CA on the first `lodev start`.")
 	default:
 		if err := setupCA(); err != nil {
 			ui.Warn("could not create the local CA (lodev retries on start): %v", err)

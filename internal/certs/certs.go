@@ -79,11 +79,9 @@ func runMkcert(args ...string) error {
 	if err != nil {
 		return err
 	}
-	if fresh {
+	if fresh { // on stderr: the first run's command may be printing JSON on stdout
 		ca := filepath.Join(caDir(), "rootCA.pem")
-		fmt.Println()
-		ui.Info("%s", trustHint(runtime.GOOS, ca))
-		fmt.Println()
+		ui.Note("\n%s\n", trustHint(runtime.GOOS, ca))
 	}
 	return nil
 }

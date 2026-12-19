@@ -76,6 +76,9 @@ func Warn(format string, a ...any)    { print(err, "33", "warning: ", format, a.
 func Success(format string, a ...any) { print(out, "32", "", format, a...) }
 func Info(format string, a ...any)    { print(out, "94", "", format, a...) }
 
+// Note is Info on stderr: status a command prints besides its output, so stdout stays its own (-j).
+func Note(format string, a ...any) { print(err, "94", "", format, a...) }
+
 func Debug(format string, a ...any) {
 	if debug {
 		print(err, "90", "", format, a...)

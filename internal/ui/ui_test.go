@@ -38,6 +38,15 @@ func TestLevels(t *testing.T) {
 	}
 }
 
+// Note is Info's look on stderr, so a command's stdout stays only its output.
+func TestNote(t *testing.T) {
+	out, err := setup(t, true, true)
+	Note("x")
+	if out.String() != "" || err.String() != "\x1b[94mx\x1b[0m\n" {
+		t.Fatalf("out %q err %q", out.String(), err.String())
+	}
+}
+
 func TestNoColor(t *testing.T) {
 	out, err := setup(t, false, false)
 	SetDebug(true)

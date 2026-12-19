@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"lodev/internal/ui"
 )
 
 // runOut runs lodev args and returns what it printed on stdout.
@@ -34,7 +36,7 @@ func decodeJSON(t *testing.T, out string, v any) {
 	}
 }
 
-type listJSON struct {
+type listOutput struct {
 	Projects []struct {
 		Name    string   `json:"name"`
 		Status  string   `json:"status"`
@@ -63,7 +65,7 @@ func TestListJSON(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var got listJSON
+		var got listOutput
 		decodeJSON(t, out, &got)
 		if len(got.Projects) != 2 {
 			t.Fatalf("projects %+v", got.Projects)
@@ -141,4 +143,24 @@ func TestDescribeJSON(t *testing.T) {
 	if out, err := runOut(t, "describe", "shop", "--json"); err != nil || !strings.Contains(out, `"name": "shop"`) {
 		t.Errorf("describe shop --json: %s %v", out, err)
 	}
+}
+
+// The first run's setup lines go to stderr, so even the very first list -j prints only JSON on stdout.
+func TestFirstRunKeepsStdoutForJSON(t *testing.T) {
+	stubSetup(t, true, nil)
+	old := firstRun
+	t.Cleanup(func() { firstRun = old })
+	firstRun = firstRunSetup // TestMain turns it off for every other test
+	t.Chdir(t.TempDir())
+	o, e, restore := ui.Capture(false)
+	defer restore()
+	out, err := runOut(t, "list", "-j")
+	if err != nil {
+		t.Fatal(err)
+	}
+	decodeJSON(t, out, &listOutput{})
+	if o.String() != "" {
+		t.Errorf("stdout got setup lines: %q", o.String())
+	}
+	mustContain(t, e.String(), "First run: setting up lodev in", "Created")
 }
