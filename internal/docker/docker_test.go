@@ -2,6 +2,8 @@ package docker
 
 import (
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -67,8 +69,8 @@ func TestLegacyBuildArgs(t *testing.T) {
 func fakeImages(t *testing.T, labels map[string]string) *[]string {
 	t.Helper()
 	var built []string
-	oi, ob, oh, or := inspect, build, phpHash, run
-	t.Cleanup(func() { inspect, build, phpHash, run = oi, ob, oh, or })
+	oi, ob, oh, or := inspect, build, phpHash, runTo
+	t.Cleanup(func() { inspect, build, phpHash, runTo = oi, ob, oh, or })
 	phpHash = func() (string, error) { return "H", nil }
 	inspect = func(format, tag string) string {
 		if format == "{{.Id}}" {
@@ -185,7 +187,7 @@ func TestEnsureProjectImageGlobalPart(t *testing.T) {
 	writeFiles(t, home, "web-images/Dockerfile")
 	fakeImages(t, map[string]string{"lodev/webserver:dev#id": "BASE"})
 	var cmds []string
-	run = func(args ...string) error { cmds = append(cmds, strings.Join(args, " ")); return nil }
+	runTo = func(_ io.Writer, args ...string) error { cmds = append(cmds, strings.Join(args, " ")); return nil }
 	if tag, err := EnsureProjectImage(p, false); err != nil || tag != "lodev/shop-web" || len(cmds) != 1 {
 		t.Fatalf("tag %q err %v cmds %q", tag, err, cmds)
 	}
@@ -270,7 +272,7 @@ func TestEnsureProjectImage(t *testing.T) {
 			labels := map[string]string{"lodev/webserver:dev#id": "BASE"}
 			fakeImages(t, labels)
 			var cmds []string
-			run = func(args ...string) error { cmds = append(cmds, strings.Join(args, " ")); return nil }
+			runTo = func(_ io.Writer, args ...string) error { cmds = append(cmds, strings.Join(args, " ")); return nil }
 			if c.existing {
 				labels["lodev/shop-web#id"] = "IMG"
 				labels["lodev/shop-web"] = "stale"
@@ -374,5 +376,33 @@ func TestEnsurePHPImagePull(t *testing.T) {
 				t.Errorf("calls %q built %q, want %q %q", *calls, *built, c.wantCalls, c.wantBuilt)
 			}
 		})
+	}
+}
+
+// docker pull and image builds run in stream blocks (on stderr), like compose.
+func TestPullAndBuildStream(t *testing.T) {
+	old := runTo
+	t.Cleanup(func() { runTo = old })
+	var ran []string
+	runTo = func(w io.Writer, args ...string) error {
+		ran = append(ran, strings.Join(args, " "))
+		fmt.Fprintln(w, "step")
+		return nil
+	}
+	_, e, restore := ui.Capture(false)
+	defer restore()
+	if err := pull("ghcr.io/x:v1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := BuildImage("mkcert", func(d string) []string { return []string{"build", "-t", "lodev/mkcert", d} }); err != nil {
+		t.Fatal(err)
+	}
+	if len(ran) != 2 || ran[0] != "pull ghcr.io/x:v1" || !strings.HasPrefix(ran[1], "build -t lodev/mkcert ") {
+		t.Errorf("ran %q", ran)
+	}
+	for _, want := range []string{"docker pull ghcr.io/x:v1\nstep\n◇ docker pull ghcr.io/x:v1 [", "docker build lodev/mkcert\nstep\n◇ docker build lodev/mkcert ["} {
+		if !strings.Contains(e.String(), want) {
+			t.Errorf("no %q in %q", want, e.String())
+		}
 	}
 }

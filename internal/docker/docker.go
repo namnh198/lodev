@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -205,7 +206,16 @@ func BuildImage(sub string, args func(dir string) []string) error {
 	if err := containers.Extract(sub, dir); err != nil {
 		return err
 	}
-	return Run(args(dir)...)
+	a := args(dir)
+	return streamed(a[slices.Index(a, "-t")+1], a...)
+}
+
+// streamed runs a non-interactive docker call in a stream block titled "docker <command> <what>".
+func streamed(what string, args ...string) error {
+	s := ui.Stream("docker " + args[0] + " " + what)
+	err := runTo(s, args...)
+	s.End(err)
+	return err
 }
 
 // Swapped in tests.
@@ -220,7 +230,8 @@ var (
 	}
 	build   = BuildImage
 	run     = Run
-	pull    = func(ref string) error { return Run("pull", ref) }
+	runTo   = RunTo
+	pull    = func(ref string) error { return streamed(ref, "pull", ref) }
 	tag     = func(src, dst string) error { _, err := Output("tag", src, dst); return err }
 	phpHash = func() (string, error) { return containers.Hash("webserver") }
 )
@@ -229,7 +240,6 @@ var (
 // (build it here instead) when the pull fails or the image is not the one these assets build.
 func pullBase(base, hash string) bool {
 	remote := config.RegistryImage()
-	ui.Info("Pulling %s...", remote)
 	if err := pull(remote); err != nil {
 		ui.Info("could not pull %s (%v); building it here", remote, err)
 		return false
@@ -275,7 +285,6 @@ func EnsurePHPImage(ver, node string, rebuild bool) error {
 	if !rebuild && inspect(`{{index .Config.Labels "lodev.base"}}`, img) == baseID {
 		return nil
 	}
-	ui.Info("Building %s...", img)
 	return build("webserver", func(dir string) []string { return LegacyBuildArgs(ver, baseID, rebuild, dir) })
 }
 
@@ -379,8 +388,7 @@ func EnsureProjectImage(p *config.Project, rebuild bool) (string, error) {
 		return "", err
 	}
 	if rebuild || inspect(`{{index .Config.Labels "lodev.hash"}}`, tag) != hash {
-		ui.Info("Building %s...", tag)
-		if err := run(ProjectBuildArgs(tag, hash, dfPath, ctx, rebuild)...); err != nil {
+		if err := streamed(tag, ProjectBuildArgs(tag, hash, dfPath, ctx, rebuild)...); err != nil {
 			return "", fmt.Errorf("building %s failed; check .lodev/web-images/, ~/.lodev/web-images/ and php_extensions/packages: %w", tag, err)
 		}
 	}
