@@ -150,6 +150,13 @@ func TestEnsureVolumesHintFollowsEmptyFolders(t *testing.T) {
 	if _, err := ensureVolumes(p, g, "img"); err != nil {
 		t.Fatal(err)
 	}
+	// A package.json without a lockfile (laravel ships one) does not mean the project uses its packages.
+	mustContain(t, out.String(), "node_modules: starts empty", "hint: lodev config --performance-mode=none turns it off")
+	out.Reset()
+	writeFile(t, filepath.Join(p.Root, "yarn.lock"), "")
+	if _, err := ensureVolumes(p, g, "img"); err != nil {
+		t.Fatal(err)
+	}
 	mustContain(t, out.String(), "hint: run lodev npm install; lodev config --performance-mode=none turns it off")
 	if strings.Contains(out.String(), "setup:di:compile") {
 		t.Errorf("di:compile hint for a copied generated: %s", out)

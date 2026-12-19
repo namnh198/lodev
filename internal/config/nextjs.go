@@ -30,6 +30,16 @@ func (p *Project) nodeInstall() (pm, install string) {
 	return "pnpm", "pnpm install"
 }
 
+// HasNodeLockfile reports whether the project pins its packages, a sign it uses them.
+func (p *Project) HasNodeLockfile() bool {
+	for _, l := range nodeLockfiles {
+		if exists(filepath.Join(p.Root, l.file)) {
+			return true
+		}
+	}
+	return false
+}
+
 // NodePackageManager is pnpm, yarn or npm, from the project's lockfile; pnpm without one.
 func (p *Project) NodePackageManager() string { pm, _ := p.nodeInstall(); return pm }
 

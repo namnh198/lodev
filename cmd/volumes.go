@@ -145,7 +145,7 @@ func reportFilled(p *config.Project, report, empty []string) {
 		ui.Info("%s", l)
 	}
 	var hint []string
-	if p.Type != "nextjs" && slices.Contains(empty, "node_modules") { // its daemon installs with the lockfile's manager; npm would make a package-lock.json
+	if p.Type != "nextjs" && slices.Contains(empty, "node_modules") && p.HasNodeLockfile() { // its daemon installs with the lockfile's manager; npm would make a package-lock.json
 		hint = append(hint, "run lodev npm install")
 	}
 	if p.Type == "magento" && slices.Contains(empty, "generated") {
