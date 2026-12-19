@@ -809,9 +809,9 @@ func recreateServices(p *config.Project, svcs []string) error {
 	return projectCompose(p, append([]string{"up", "-d", "--force-recreate", "--no-deps"}, svcs...)...)
 }
 
-// stopProject stops p's containers and drops its routes: Traefik answers 404 for a stopped project.
+// stopProject removes p's containers (volumes are kept) and drops its routes: Traefik answers 404 for a stopped project.
 func stopProject(p *config.Project) error {
-	if err := projectCompose(p, "stop"); err != nil {
+	if err := projectCompose(p, "down", "--remove-orphans"); err != nil {
 		return err
 	}
 	return removeProjectRoutes(p.Name)
@@ -969,7 +969,7 @@ func init() {
 	var stopNoHooks bool
 	stopCmd := &cobra.Command{
 		Use:   "stop [name]",
-		Short: "Stop the project container (current folder or [name])",
+		Short: "Stop and remove the project containers (current folder or [name]); volumes are kept",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			p, err := projectArg(args)

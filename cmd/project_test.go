@@ -900,13 +900,17 @@ func TestRestartChecksVersionFirst(t *testing.T) {
 	}
 }
 
-func TestStopRemovesRoutes(t *testing.T) {
+func TestStopRemovesContainersAndRoutes(t *testing.T) {
 	newShop(t)
+	calls := stubDocker(t, "")
 	writeFile(t, projectRouteFile("shop"), "x")
 	rootCmd.SetArgs([]string{"stop", "--no-hooks"})
 	defer rootCmd.SetArgs(nil)
 	if err := rootCmd.Execute(); err != nil {
 		t.Fatal(err)
+	}
+	if len(*calls) != 1 || !strings.HasSuffix((*calls)[0], " down --remove-orphans") {
+		t.Errorf("docker calls = %q; want one compose down --remove-orphans", *calls)
 	}
 	if _, err := os.Stat(projectRouteFile("shop")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("route file kept: %v", err)

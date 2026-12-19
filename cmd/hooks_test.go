@@ -232,15 +232,15 @@ func runCmdWithHooks(t *testing.T, hooksYAML string, fail map[string]error, args
 func TestStopRunsPreStop(t *testing.T) {
 	hooks := "hooks:\n  pre-stop: [\"php bin/console down\"]\n"
 	calls, err := runCmdWithHooks(t, hooks, nil, "stop")
-	if err != nil || !slices.Equal(calls, []string{"hook php bin/console down", "docker stop"}) {
+	if err != nil || !slices.Equal(calls, []string{"hook php bin/console down", "docker --remove-orphans"}) {
 		t.Errorf("stop: %q %v", calls, err)
 	}
 	calls, err = runCmdWithHooks(t, hooks, map[string]error{"php bin/console down": exitStatus(1)}, "stop")
-	if err == nil || !strings.HasSuffix(err.Error(), "(lodev stop --no-hooks stops anyway)") || slices.Contains(calls, "docker stop") {
+	if err == nil || !strings.HasSuffix(err.Error(), "(lodev stop --no-hooks stops anyway)") || slices.Contains(calls, "docker --remove-orphans") {
 		t.Errorf("failing pre-stop: %q %v", calls, err)
 	}
 	calls, err = runCmdWithHooks(t, hooks, nil, "stop", "--no-hooks")
-	if err != nil || !slices.Equal(calls, []string{"docker stop"}) {
+	if err != nil || !slices.Equal(calls, []string{"docker --remove-orphans"}) {
 		t.Errorf("--no-hooks: %q %v", calls, err)
 	}
 }
@@ -275,13 +275,13 @@ func TestPreStopSkippedWhenStopped(t *testing.T) {
 	var calls []string
 	dockerRun = func(a ...string) error { calls = append(calls, a[len(a)-1]); return nil }
 	startFn = func(*config.Project, startOpts) error { calls = append(calls, "start"); return nil }
-	if err := restartProject(p, startOpts{}); err != nil || !slices.Equal(calls, []string{"stop", "start"}) {
+	if err := restartProject(p, startOpts{}); err != nil || !slices.Equal(calls, []string{"--remove-orphans", "start"}) {
 		t.Errorf("restart a stopped project: %q %v", calls, err)
 	}
 	calls = nil
 	rootCmd.SetArgs([]string{"stop"})
 	t.Cleanup(func() { rootCmd.SetArgs(nil) })
-	if err := rootCmd.Execute(); err != nil || !slices.Equal(calls, []string{"stop"}) {
+	if err := rootCmd.Execute(); err != nil || !slices.Equal(calls, []string{"--remove-orphans"}) {
 		t.Errorf("stop a stopped project: %q %v", calls, err)
 	}
 }
