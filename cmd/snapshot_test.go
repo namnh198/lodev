@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -15,6 +16,7 @@ import (
 
 	"lodev/internal/compress"
 	"lodev/internal/config"
+	"lodev/internal/docker"
 	"lodev/internal/ui"
 )
 
@@ -131,7 +133,7 @@ func TestSnapshotList(t *testing.T) {
 	writeSnapshot(t, "new", now, "mysql", "mongodb")
 	out, _, err := runConfig(t, newSnapshotCmd, "list")
 	if err != nil || !strings.Contains(out, "NAME") || !strings.Contains(out, "DATABASES") || strings.Index(out, "new") > strings.Index(out, "old") ||
-		!strings.Contains(out, "mysql, mongodb") {
+		!strings.Contains(out, "mysql -, mongodb -") {
 		t.Errorf("list:\n%s %v", out, err)
 	}
 }
@@ -624,4 +626,84 @@ func TestStartSeedSnapshotServiceMismatch(t *testing.T) {
 		t.Fatalf("restored %q %v", *restored, err)
 	}
 	mustContain(t, out.String(), "seed: snapshot "+dir+" holds mariadb, which shop does not use; skipped")
+}
+
+// stubDBVersions makes each database server answer its version query with replies[service],
+// or with fail; it returns the argv of each version query.
+func stubDBVersions(t *testing.T, replies map[string]string, fail error) *[]string {
+	t.Helper()
+	old := dockerOutput
+	t.Cleanup(func() { dockerOutput = old })
+	var asked []string
+	dockerOutput = func(a ...string) (string, error) {
+		if last := a[len(a)-1]; last != "SELECT VERSION()" && last != "db.version()" {
+			return "", nil
+		}
+		asked = append(asked, strings.Join(a, " "))
+		for _, s := range a {
+			if svc, ok := strings.CutPrefix(s, "lodev-"); ok {
+				return replies[svc], fail
+			}
+		}
+		return "", fail
+	}
+	return &asked
+}
+
+func readMeta(t *testing.T, name string) snapshotMeta {
+	t.Helper()
+	var m snapshotMeta
+	b, err := os.ReadFile(filepath.Join(snapshotDir("shop", name), "meta.json"))
+	if err != nil || json.Unmarshal(b, &m) != nil {
+		t.Fatalf("meta %s %v", b, err)
+	}
+	return m
+}
+
+// A snapshot records which server version each database was dumped from, as the server reports it.
+func TestSnapshotCreateRecordsVersions(t *testing.T) {
+	snapshotShop(t, "mariadb, mongodb", "")
+	asked := stubDBVersions(t, map[string]string{"mariadb": "11.4.2-MariaDB-ubu2404\n", "mongodb": "8.0.4\n"}, nil)
+	if _, _, err := runConfig(t, newSnapshotCmd, "create", "before"); err != nil {
+		t.Fatal(err)
+	}
+	if m := readMeta(t, "before"); !maps.Equal(m.Versions, map[string]string{"mariadb": "11.4.2", "mongodb": "8.0.4"}) {
+		t.Errorf("versions %v", m.Versions)
+	}
+	if !slices.Equal(*asked, []string{
+		"exec -i -e MYSQL_PWD=root lodev-mariadb mariadb -uroot -N -e SELECT VERSION()",
+		"exec -i lodev-mongodb mongosh " + docker.MongoURI + " --quiet --eval db.version()",
+	}) {
+		t.Errorf("asked %q", *asked)
+	}
+}
+
+// A version is not worth losing a dump over: the snapshot is made without it, with a warning.
+func TestSnapshotCreateVersionUnknown(t *testing.T) {
+	snapshotShop(t, "mysql", "")
+	stubDBVersions(t, nil, errors.New("access denied"))
+	_, stderr, err := runConfig(t, newSnapshotCmd, "create", "before")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, stderr, "snapshot before: the mysql version is unknown (access denied)")
+	if m := readMeta(t, "before"); len(m.Versions) != 0 || !slices.Equal(m.Services, []string{"mysql"}) {
+		t.Errorf("meta %+v", m)
+	}
+}
+
+// list shows each database's type and version; a snapshot from an older lodev has no version.
+func TestSnapshotListVersions(t *testing.T) {
+	snapshotShop(t, "mysql", "")
+	now := time.Now()
+	writeSnapshot(t, "old", now.Add(-time.Hour), "mysql")
+	writeSnapshot(t, "new", now, "mariadb", "mongodb")
+	b, _ := json.Marshal(snapshotMeta{Created: now, Services: []string{"mariadb", "mongodb"}, Versions: map[string]string{"mariadb": "11.4.2", "mongodb": "8.0.4"}})
+	os.WriteFile(filepath.Join(snapshotDir("shop", "new"), "meta.json"), b, 0o644)
+	out, _, err := runConfig(t, newSnapshotCmd, "list")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, out, "mariadb 11.4.2, mongodb 8.0.4")
+	mustContain(t, out, "mysql -")
 }

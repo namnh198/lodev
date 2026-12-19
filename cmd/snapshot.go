@@ -32,6 +32,8 @@ type snapshotMeta struct {
 	Created  time.Time `json:"created"`
 	Services []string  `json:"services"`
 	Lodev    string    `json:"lodev"`
+	// Versions is each service's server version at the dump; a snapshot from an older lodev has none.
+	Versions map[string]string `json:"versions,omitempty"`
 }
 
 // snapshotTargets are the project's own databases: its SQL database and its MongoDB one.
@@ -193,13 +195,19 @@ func createSnapshot(p *config.Project, name string, force bool) error {
 	if err := os.MkdirAll(tmp, 0o700); err != nil {
 		return err
 	}
-	meta := snapshotMeta{Created: time.Now(), Lodev: lodevVersion()}
+	meta := snapshotMeta{Created: time.Now(), Lodev: lodevVersion(), Versions: map[string]string{}}
 	for _, t := range targets {
 		if err := dumpFile(t, filepath.Join(tmp, snapshotFile(t.service))); err != nil {
 			os.RemoveAll(tmp) // a half snapshot would look like a good one
 			return fmt.Errorf("snapshot %s: %s: %w", name, t.service, err)
 		}
 		meta.Services = append(meta.Services, t.service)
+		// The running server's, not the configured version: the two can differ.
+		if v, err := dbVersion(t); err != nil {
+			ui.Warn("snapshot %s: the %s version is unknown (%v)", name, t.service, err)
+		} else {
+			meta.Versions[t.service] = v
+		}
 	}
 	b, _ := json.MarshalIndent(meta, "", "  ")
 	if err := os.WriteFile(filepath.Join(tmp, "meta.json"), b, 0o644); err != nil {
@@ -393,6 +401,22 @@ func seedEmptyDBs(p *config.Project, seed *snapshotEntry) bool {
 	return true
 }
 
+// dbVersion asks t's server for its version, e.g. 11.4.2: MariaDB's -MariaDB-<build> suffix is cut.
+func dbVersion(t dbTarget) (string, error) {
+	args := dbExecArgs(t, t.service, "-uroot", "-N", "-e", "SELECT VERSION()") // the client is named after the service
+	if t.service == "mongodb" {
+		args = dbExecArgs(t, "mongosh", docker.MongoURI, "--quiet", "--eval", "db.version()")
+	}
+	out, err := dockerOutput(args...)
+	if err != nil {
+		return "", err
+	}
+	if v, _, _ := strings.Cut(strings.TrimSpace(out), "-"); v != "" {
+		return v, nil
+	}
+	return "", errors.New("the server gave no version")
+}
+
 // dropDB removes t's database, so tables or collections created after the snapshot go too.
 func dropDB(t dbTarget) error {
 	if t.service == "mongodb" {
@@ -442,7 +466,11 @@ func newSnapshotCmd() *cobra.Command {
 			}
 			rows := make([][]string, len(snaps))
 			for i, s := range snaps {
-				rows[i] = []string{s.name, s.meta.Created.Format("2006-01-02 15:04"), humanSize(s.size), strings.Join(s.meta.Services, ", ")}
+				dbs := make([]string, len(s.meta.Services))
+				for j, svc := range s.meta.Services {
+					dbs[j] = svc + " " + cmp.Or(s.meta.Versions[svc], "-")
+				}
+				rows[i] = []string{s.name, s.meta.Created.Format("2006-01-02 15:04"), humanSize(s.size), strings.Join(dbs, ", ")}
 			}
 			printTable(c.OutOrStdout(), []string{"NAME", "CREATED", "SIZE", "DATABASES"}, rows)
 			return nil
