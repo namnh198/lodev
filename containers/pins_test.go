@@ -76,8 +76,8 @@ func TestWebImageTools(t *testing.T) {
 	}
 }
 
-// Every supported PHP has a minimum package version in install-php.sh (the PHP2Shell fixes,
-// CVE-2026-109618/109619), so a build never ships an unpatched PHP from a stale mirror or cache.
+// Every supported PHP has a minimum package version in install-php.sh (its latest security
+// release), so a build never ships an unpatched PHP from a stale mirror or cache.
 func TestPHPPatchedFloor(t *testing.T) {
 	b, err := FS.ReadFile("webserver/install-php.sh")
 	if err != nil {

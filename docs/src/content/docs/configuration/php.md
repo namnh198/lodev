@@ -33,9 +33,10 @@ Where the image comes from:
 
 ### Security fixes
 
-- Every PHP version is built with the PHP2Shell fixes (CVE-2026-109618/109619).
-  - 8.2.35, 8.3.36, 8.4.27, 8.5.12, 8.6.0 or newer.
-  - deb.sury.org's backports for 7.4, 8.0 and 8.1.
+- PHP 8.2 to 8.6 are built with the 17 Dec 2026 security release.
+  - 8.2.37, 8.3.38, 8.4.29, 8.5.14, 8.6.1 or newer.
+- PHP 7.4, 8.0 and 8.1 are end of life: they get deb.sury.org's backports of it.
+  - 7.4.33-43, 8.0.30-37, 8.1.34-20 or newer.
 - The build stops if a version comes out older.
 
 ## Changing and rebuilding

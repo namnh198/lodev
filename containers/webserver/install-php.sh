@@ -25,16 +25,16 @@ apt-get update --error-on=any
 apt-get install -y --no-install-recommends "${pkgs[@]}"
 
 for v in "$@"; do
-  # The PHP2Shell fixes (CVE-2026-109618/109619): 8.2+ upstream, 7.4-8.1 as sury backports.
+  # 8.2+: the 17 Dec 2026 security release. 7.4-8.1 are EOL: sury's backports of it.
   case $v in
-    7.4) min=1:7.4.33-31 ;;
-    8.0) min=1:8.0.30-25 ;;
-    8.1) min=8.1.34-9 ;;
-    8.2) min=8.2.35 ;;
-    8.3) min=8.3.36 ;;
-    8.4) min=8.4.27 ;;
-    8.5) min=8.5.12 ;;
-    8.6) min=8.6.0 ;;
+    7.4) min=1:7.4.33-43 ;;
+    8.0) min=1:8.0.30-37 ;;
+    8.1) min=8.1.34-20 ;;
+    8.2) min=8.2.37 ;;
+    8.3) min=8.3.38 ;;
+    8.4) min=8.4.29 ;;
+    8.5) min=8.5.14 ;;
+    8.6) min=8.6.1 ;;
     *) echo "lodev-install-php: no patched minimum known for PHP $v" >&2; exit 1 ;;
   esac
   have=$(dpkg-query -W -f '${Version}' "php$v-cli")
