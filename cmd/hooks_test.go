@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"lodev/internal/config"
+	"lodev/internal/registry"
 	"lodev/internal/ui"
 )
 
@@ -283,5 +284,73 @@ func TestPreStopSkippedWhenStopped(t *testing.T) {
 	t.Cleanup(func() { rootCmd.SetArgs(nil) })
 	if err := rootCmd.Execute(); err != nil || !slices.Equal(calls, []string{"stop"}) {
 		t.Errorf("stop a stopped project: %q %v", calls, err)
+	}
+}
+
+// removeWithHooks runs lodev remove on the shop project with hooksYAML, the web container up or
+// not, and returns the hook steps and teardown calls in the order they ran.
+func removeWithHooks(t *testing.T, hooksYAML string, running bool, fail map[string]error, args ...string) ([]string, error) {
+	t.Helper()
+	root := newShop(t)
+	calls := deleteFixture(t, nil)
+	writeShop(t, root, shopConf+hooksYAML)
+	oldUp, oldReady := containerRunning, userReady
+	t.Cleanup(func() { containerRunning, userReady = oldUp, oldReady })
+	containerRunning = func(string) bool { return running }
+	userReady = func(*config.Project, string) bool { return true }
+	dockerRun = func(a ...string) error {
+		if slices.Contains(a, "env") {
+			*calls = append(*calls, "hook "+a[len(a)-1])
+			return fail[a[len(a)-1]]
+		}
+		return nil
+	}
+	err := runRoot(t, append([]string{"remove", "--yes"}, args...)...)
+	var got []string
+	for _, c := range *calls {
+		if strings.HasPrefix(c, "hook ") || strings.HasPrefix(c, "down ") {
+			got = append(got, c)
+		}
+	}
+	return got, err
+}
+
+func TestRemoveRunsPreRemove(t *testing.T) {
+	hooks := "hooks:\n  pre-remove: [\"php bin/console down\"]\n"
+	calls, err := removeWithHooks(t, hooks, true, nil)
+	if err != nil || !slices.Equal(calls, []string{"hook php bin/console down", "down lodev-shop"}) {
+		t.Errorf("remove: %q %v", calls, err)
+	}
+	calls, err = removeWithHooks(t, hooks, true, map[string]error{"php bin/console down": exitStatus(1)})
+	if err == nil || err.Error() != "hook pre-remove failed: php bin/console down: exit status 1 (lodev remove --no-hooks removes anyway)" || slices.Contains(calls, "down lodev-shop") {
+		t.Errorf("failing pre-remove must keep the project: %q %v", calls, err)
+	}
+	calls, err = removeWithHooks(t, hooks, true, nil, "--no-hooks")
+	if err != nil || !slices.Equal(calls, []string{"down lodev-shop"}) {
+		t.Errorf("--no-hooks: %q %v", calls, err)
+	}
+	// A stopped project has nothing to prepare, as for pre-stop.
+	calls, err = removeWithHooks(t, hooks, false, nil)
+	if err != nil || !slices.Equal(calls, []string{"down lodev-shop"}) {
+		t.Errorf("stopped: %q %v", calls, err)
+	}
+}
+
+// remove <name> of a project whose folder is gone has no config to read: no pre-remove, not even ~/.lodev/hooks'.
+func TestRemoveFolderGoneSkipsPreRemove(t *testing.T) {
+	calls := deleteFixture(t, nil)
+	writeFile(t, filepath.Join(globalHooksDir(), "pre-remove.d", "10-notify.sh"), "#!/bin/sh\n")
+	os.Chmod(filepath.Join(globalHooksDir(), "pre-remove.d", "10-notify.sh"), 0o755)
+	ran := stubHookExec(t, true, nil)
+	reg, _ := registry.Load()
+	reg["gone"] = registry.Entry{Path: filepath.Join(t.TempDir(), "deleted")}
+	if err := reg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := runRoot(t, "remove", "gone", "--yes"); err != nil || len(*ran) != 0 {
+		t.Errorf("ran %q %v", *ran, err)
+	}
+	if !slices.Contains(*calls, "down lodev-gone") {
+		t.Errorf("not removed: %v", *calls)
 	}
 }

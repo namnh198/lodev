@@ -998,7 +998,7 @@ func init() {
 	restartCmd.Flags().StringVarP(&restartServices, "service", "s", "", "recreate only these comma-separated services, without hooks (a list with web restarts everything)")
 	restartCmd.MarkFlagsMutuallyExclusive("all", "service")
 
-	var dropDB, keepData, dropVolumes, yes bool
+	var dropDB, keepData, dropVolumes, yes, removeNoHooks bool
 	removeCmd := &cobra.Command{
 		Use:     "remove [name]",
 		Aliases: []string{"down"},
@@ -1006,7 +1006,8 @@ func init() {
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			p, err := projectArg(args)
-			if len(args) > 0 && errors.Is(err, fs.ErrNotExist) {
+			folderGone := len(args) > 0 && errors.Is(err, fs.ErrNotExist)
+			if folderGone {
 				// Its folder is gone: remove by the registered name, as lodev clean does.
 				reg, rerr := registry.Load()
 				if rerr != nil {
@@ -1020,7 +1021,15 @@ func init() {
 			if err != nil {
 				return err
 			}
-			return withLock(func() error { return deleteProject(p, dropDB, keepData, yes) })
+			return withLock(func() error {
+				// A stopped project has nothing to prepare, and one whose folder is gone has no hooks.
+				if !removeNoHooks && !folderGone && containerRunning(p.WebContainer()) {
+					if err := runHooks(p, "pre-remove"); err != nil {
+						return fmt.Errorf("%w (lodev remove --no-hooks removes anyway)", err)
+					}
+				}
+				return deleteProject(p, dropDB, keepData, yes)
+			})
 		},
 	}
 	removeCmd.Flags().BoolVar(&dropDB, "db", false, "also drop the project database")
@@ -1028,6 +1037,7 @@ func init() {
 	removeCmd.Flags().BoolVar(&dropVolumes, "volumes", false, "")
 	_ = removeCmd.Flags().MarkDeprecated("volumes", "deleting the volumes is now the default; --keep-data keeps them")
 	removeCmd.Flags().BoolVar(&yes, "yes", false, "skip confirmation")
+	removeCmd.Flags().BoolVar(&removeNoHooks, "no-hooks", false, "do not run the pre-remove hooks")
 
 	listCmd := &cobra.Command{
 		Use:     "list",

@@ -3,7 +3,7 @@ title: "Hooks"
 description: "Run commands at lifecycle points of a project."
 ---
 
-Runs steps in the web container at four moments in a project's life.
+Runs steps in the web container at five moments in a project's life.
 
 - Runs as your user, in `working_dir`.
 - Needs the web container running (see the last section).
@@ -12,6 +12,7 @@ Runs steps in the web container at four moments in a project's life.
 |---|---|
 | `post-start` | after `lodev start` / `restart`, once the web container is healthy |
 | `pre-stop` | before `lodev stop` / `restart` stops the project (a failure keeps it running) |
+| `pre-remove` | before `lodev remove` tears the project down (a failure keeps it); skipped when the project is stopped or its folder is gone |
 | `post-db-import` | after `lodev db-import` into the project's own database |
 | `post-snapshot-restore` | after `lodev snapshot restore`, and after `lodev start` / `restart` loads the `seed` snapshot (before `post-start`) |
 
@@ -62,5 +63,6 @@ Scripts in `~/.lodev/hooks/<event>.d/` run for every project on that event, befo
 - `start`: `post-start` (and `post-snapshot-restore` first when it loaded the `seed` snapshot)
 - `stop`: `pre-stop`
 - `restart`: both
+- `remove`: `pre-remove`
 - `db-import`: `post-db-import`
 - `snapshot restore`: `post-snapshot-restore`

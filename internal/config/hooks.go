@@ -11,7 +11,7 @@ import (
 )
 
 // HookEvents are the moments a project's hooks run.
-var HookEvents = []string{"post-start", "pre-stop", "post-db-import", "post-snapshot-restore"}
+var HookEvents = []string{"post-start", "pre-stop", "pre-remove", "post-db-import", "post-snapshot-restore"}
 
 // HookStep is one hook step: a shell command (a YAML string) or a project script ({script: path}).
 type HookStep struct {

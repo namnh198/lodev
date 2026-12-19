@@ -34,12 +34,13 @@ func TestValidateHooks(t *testing.T) {
 		return h
 	}
 	for _, c := range []struct{ hooks, want string }{
-		{"post-build: [x]", `hooks: unknown event "post-build" (allowed: post-start, pre-stop, post-db-import, post-snapshot-restore)`},
+		{"post-build: [x]", `hooks: unknown event "post-build" (allowed: post-start, pre-stop, pre-remove, post-db-import, post-snapshot-restore)`},
 		{`post-start: [""]`, "hooks.post-start[0] is empty"},
 		{"post-start: [{run: x}]", `hooks.post-start[0]: only "script" is allowed`},
 		{"post-start: [ok, {script: ../x.sh}]", `hooks.post-start[1]: script "../x.sh" must be a file inside the project`},
 		{"pre-stop: [{script: /abs.sh}]", `hooks.pre-stop[0]: script "/abs.sh" must be a file inside the project`},
 		{"post-start: [composer install, {script: .lodev/hooks/a.sh}]", ""},
+		{"pre-remove: [php bin/console down]", ""},
 	} {
 		p := base
 		p.Hooks = parse(c.hooks)
