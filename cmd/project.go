@@ -700,7 +700,7 @@ func publish(p *config.Project, reg registry.Registry, in templates.ProjectInput
 	return svcs, nil
 }
 
-func deleteProject(p *config.Project, dropDB, keepData, yes bool) error {
+func deleteProject(p *config.Project, dropDB, keepData, yes, preRemove bool) error {
 	reg, err := registry.Load()
 	if err != nil {
 		return err
@@ -708,6 +708,12 @@ func deleteProject(p *config.Project, dropDB, keepData, yes bool) error {
 	// A copy (clone, worktree, cp -R) shares the name; never tear down the original.
 	if err := reg.Conflict(p); err != nil {
 		return fmt.Errorf("refusing to delete: %w", err)
+	}
+	// After the check: a copy's web container name is the original's. A stopped project has nothing to prepare.
+	if preRemove && containerRunning(p.WebContainer()) {
+		if err := runHooks(p, "pre-remove"); err != nil {
+			return fmt.Errorf("%w (lodev remove --no-hooks removes anyway)", err)
+		}
 	}
 	if err := teardown(reg, p.Name); err != nil {
 		return err
@@ -1022,13 +1028,8 @@ func init() {
 				return err
 			}
 			return withLock(func() error {
-				// A stopped project has nothing to prepare, and one whose folder is gone has no hooks.
-				if !removeNoHooks && !folderGone && containerRunning(p.WebContainer()) {
-					if err := runHooks(p, "pre-remove"); err != nil {
-						return fmt.Errorf("%w (lodev remove --no-hooks removes anyway)", err)
-					}
-				}
-				if err := deleteProject(p, dropDB, keepData, yes); err != nil {
+				// A project whose folder is gone has no hooks to read.
+				if err := deleteProject(p, dropDB, keepData, yes, !removeNoHooks && !folderGone); err != nil {
 					return err
 				}
 				// The project is gone by now: a failing script cannot undo that, so it only warns.

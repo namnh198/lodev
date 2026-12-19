@@ -243,7 +243,7 @@ func deleteFixture(t *testing.T, reply func(string) (string, error)) *[]string {
 func TestDeleteStopsProjectWithoutComposeFile(t *testing.T) {
 	calls := deleteFixture(t, nil)
 	p, _ := newProjectConfig(t.TempDir(), "shop", "php", "8.3", "", "")
-	if err := deleteProject(p, false, false, true); err != nil {
+	if err := deleteProject(p, false, false, true, false); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.ContainsFunc(*calls, func(c string) bool { return c == "down lodev-shop" }) {
@@ -296,7 +296,7 @@ func TestDeleteRemovesData(t *testing.T) {
 	calls := deleteFixture(t, labelled)
 	home, snaps := shopData(t)
 	p, _ := newProjectConfig(t.TempDir(), "shop", "php", "8.3", "", "")
-	if err := deleteProject(p, false, false, true); err != nil {
+	if err := deleteProject(p, false, false, true, false); err != nil {
 		t.Fatal(err)
 	}
 	for _, d := range []string{home, snaps} {
@@ -314,7 +314,7 @@ func TestDeleteKeepData(t *testing.T) {
 	p, _ := newProjectConfig(t.TempDir(), "shop", "php", "8.3", "", "")
 	out, _, restore := ui.Capture(false)
 	defer restore()
-	if err := deleteProject(p, false, true, false); err != nil {
+	if err := deleteProject(p, false, true, false, false); err != nil {
 		t.Fatal(err)
 	}
 	for _, d := range []string{home, snaps} {
@@ -335,7 +335,7 @@ func TestDeleteUnconfirmedKeepsData(t *testing.T) {
 	p, _ := newProjectConfig(t.TempDir(), "shop", "php", "8.3", "", "")
 	out, _, restore := ui.Capture(false)
 	defer restore()
-	if err := deleteProject(p, false, false, false); err != nil {
+	if err := deleteProject(p, false, false, false, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(home); err != nil || strings.Contains(strings.Join(*calls, "\n"), "volume rm") {

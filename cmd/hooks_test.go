@@ -289,11 +289,14 @@ func TestPreStopSkippedWhenStopped(t *testing.T) {
 
 // removeWithHooks runs lodev remove on the shop project with hooksYAML, the web container up or
 // not, and returns the hook steps and teardown calls in the order they ran.
-func removeWithHooks(t *testing.T, hooksYAML string, running bool, fail map[string]error, args ...string) ([]string, error) {
+func removeWithHooks(t *testing.T, hooksYAML string, running bool, fail map[string]error, setup func(), args ...string) ([]string, error) {
 	t.Helper()
 	root := newShop(t)
 	calls := deleteFixture(t, nil)
 	writeShop(t, root, shopConf+hooksYAML)
+	if setup != nil {
+		setup()
+	}
 	oldUp, oldReady := containerRunning, userReady
 	t.Cleanup(func() { containerRunning, userReady = oldUp, oldReady })
 	containerRunning = func(string) bool { return running }
@@ -317,20 +320,20 @@ func removeWithHooks(t *testing.T, hooksYAML string, running bool, fail map[stri
 
 func TestRemoveRunsPreRemove(t *testing.T) {
 	hooks := "hooks:\n  pre-remove: [\"php bin/console down\"]\n"
-	calls, err := removeWithHooks(t, hooks, true, nil)
+	calls, err := removeWithHooks(t, hooks, true, nil, nil)
 	if err != nil || !slices.Equal(calls, []string{"hook php bin/console down", "down lodev-shop"}) {
 		t.Errorf("remove: %q %v", calls, err)
 	}
-	calls, err = removeWithHooks(t, hooks, true, map[string]error{"php bin/console down": exitStatus(1)})
+	calls, err = removeWithHooks(t, hooks, true, map[string]error{"php bin/console down": exitStatus(1)}, nil)
 	if err == nil || err.Error() != "hook pre-remove failed: php bin/console down: exit status 1 (lodev remove --no-hooks removes anyway)" || slices.Contains(calls, "down lodev-shop") {
 		t.Errorf("failing pre-remove must keep the project: %q %v", calls, err)
 	}
-	calls, err = removeWithHooks(t, hooks, true, nil, "--no-hooks")
+	calls, err = removeWithHooks(t, hooks, true, nil, nil, "--no-hooks")
 	if err != nil || !slices.Equal(calls, []string{"down lodev-shop"}) {
 		t.Errorf("--no-hooks: %q %v", calls, err)
 	}
 	// A stopped project has nothing to prepare, as for pre-stop.
-	calls, err = removeWithHooks(t, hooks, false, nil)
+	calls, err = removeWithHooks(t, hooks, false, nil, nil)
 	if err != nil || !slices.Equal(calls, []string{"down lodev-shop"}) {
 		t.Errorf("stopped: %q %v", calls, err)
 	}
@@ -448,5 +451,16 @@ func TestRemoveFolderGoneRunsPostRemove(t *testing.T) {
 	}
 	if got := readOut(t, out); !strings.HasPrefix(got, "post-remove gone "+gone+" ") {
 		t.Errorf("script saw %q", got)
+	}
+}
+
+// A copy of a project (clone, worktree) shares its name, so its web container is the original's:
+// remove must refuse before pre-remove runs anything in there.
+func TestRemoveCopyRunsNoPreRemove(t *testing.T) {
+	original := t.TempDir()
+	writeFile(t, config.ProjectPath(original), shopConf)
+	calls, err := removeWithHooks(t, "hooks:\n  pre-remove: [\"php bin/console down\"]\n", true, nil, func() { register(t, "shop", original) })
+	if err == nil || !strings.HasPrefix(err.Error(), "refusing to delete") || len(calls) != 0 {
+		t.Errorf("copy: %q %v", calls, err)
 	}
 }

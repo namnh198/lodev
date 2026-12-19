@@ -169,7 +169,7 @@ func TestDeleteRefusesCopyOfAnotherProject(t *testing.T) {
 	reg.Save()
 
 	copyP, _ := newProjectConfig(t.TempDir(), "shop", "php", "", "", "")
-	err := deleteProject(copyP, true, false, true)
+	err := deleteProject(copyP, true, false, true, false)
 	if err == nil || !strings.Contains(err.Error(), orig) {
 		t.Fatalf("delete of a copy must refuse and name the original: %v", err)
 	}
@@ -201,7 +201,7 @@ func TestDeleteRemovesProjectImage(t *testing.T) {
 			got = a
 			return "", rmiErr
 		}
-		if err := deleteProject(p, false, false, true); err != nil {
+		if err := deleteProject(p, false, false, true, false); err != nil {
 			t.Fatalf("delete failed with rmi err %v: %v", rmiErr, err)
 		}
 		if strings.Join(got, " ") != "rmi lodev/shop-web" {
@@ -209,7 +209,7 @@ func TestDeleteRemovesProjectImage(t *testing.T) {
 		}
 	}
 	dockerOutput = func(...string) (string, error) { return "", errors.New("conflict: image in use") }
-	if err := deleteProject(p, false, false, true); err == nil {
+	if err := deleteProject(p, false, false, true, false); err == nil {
 		t.Fatal("other rmi errors must surface")
 	}
 }
@@ -922,7 +922,7 @@ func TestDeleteRemovesRoutes(t *testing.T) {
 	stubDocker(t, "")
 	p, _ := newProjectConfig(t.TempDir(), "shop", "php", "8.3", "", "")
 	writeFile(t, projectRouteFile("shop"), "x")
-	if err := deleteProject(p, false, false, true); err != nil {
+	if err := deleteProject(p, false, false, true, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(projectRouteFile("shop")); !errors.Is(err, fs.ErrNotExist) {
