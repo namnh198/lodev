@@ -189,7 +189,7 @@ func TestHookStepsStream(t *testing.T) {
 		}
 		return stubbed(w, a...)
 	}
-	o, _, restore := ui.Capture(false)
+	_, o, restore := ui.Capture(false)
 	defer restore()
 	if err := runHooks(p, "post-start"); err == nil || err.Error() != "hook post-start failed: two: exit status 3" {
 		t.Errorf("err = %v", err)

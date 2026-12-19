@@ -994,7 +994,7 @@ func TestServicesComposeStreamsLogsAttached(t *testing.T) {
 		fmt.Fprintln(w, "Container lodev-redis Error")
 		return errors.New("exit status 1")
 	}
-	o, _, restore := ui.Capture(false)
+	_, o, restore := ui.Capture(false)
 	defer restore()
 	if err := servicesCompose("up", "-d", "redis"); err == nil || err.Error() != "exit status 1" {
 		t.Errorf("err = %v", err)

@@ -180,3 +180,22 @@ func TestPromptsReadLines(t *testing.T) {
 
 // plain is every frame drawn, without the carriage returns raw mode needs.
 func plain(s string) string { return strings.ReplaceAll(s, "\r", "") }
+
+// A title wider than the terminal wraps: the redraw moves up over every row, not every line.
+func TestPromptRedrawCountsWrappedRows(t *testing.T) {
+	asTerminal(t)
+	old := termWidth
+	t.Cleanup(func() { termWidth = old })
+	termWidth = func(io.Writer) int { return 10 }
+	var out bytes.Buffer
+	// "◆  " and the 25-column title take 3 rows, the 2 options and └ one each.
+	if _, err := Select(strings.NewReader("j\r"), &out, strings.Repeat("t", 25), []string{"a", "b"}, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "\r\x1b[5A\x1b[J") {
+		t.Errorf("redraw does not move up 5 rows: %q", out.String())
+	}
+	if n := rows("\x1b[36m◆\x1b[0m  "+strings.Repeat("t", 7), 10); n != 1 {
+		t.Errorf("color codes counted as columns: %d rows", n)
+	}
+}

@@ -3,6 +3,7 @@ package ui
 import (
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -16,8 +17,9 @@ func clock(t *testing.T) {
 	now = func() time.Time { at = at.Add(12 * time.Second); return at }
 }
 
+// Stream output goes to stderr, so a command's stdout (lodev exec > file) stays its own.
 func TestStreamPlainPassesOutputThrough(t *testing.T) {
-	o, _ := setup(t, false, false)
+	so, o := setup(t, false, false)
 	clock(t)
 	s := Stream("compose up")
 	fmt.Fprint(s, "a\nb")
@@ -28,10 +30,13 @@ func TestStreamPlainPassesOutputThrough(t *testing.T) {
 	if got, want := o.String(), "compose up\na\nb\n■ compose up [12s]\n"; got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
+	if so.Len() != 0 {
+		t.Fatalf("stdout %q", so.String())
+	}
 }
 
 func TestStreamPlainWhenDebug(t *testing.T) {
-	o, _ := setup(t, false, false)
+	_, o := setup(t, false, false)
 	setTTY(true)
 	SetDebug(true)
 	clock(t)
@@ -45,7 +50,7 @@ func TestStreamPlainWhenDebug(t *testing.T) {
 
 func streamLive(t *testing.T, lines int, end error) string {
 	t.Helper()
-	o, _ := setup(t, false, false)
+	_, o := setup(t, false, false)
 	setTTY(true)
 	clock(t)
 	s := Stream("compose up")
@@ -88,20 +93,41 @@ func TestStreamLiveDumpsFullOutputOnFailure(t *testing.T) {
 }
 
 func TestStreamLiveCutsLinesToWidth(t *testing.T) {
-	o, _ := setup(t, false, false)
+	_, o := setup(t, false, false)
 	setTTY(true)
 	old := termWidth
-	termWidth = func() int { return 10 }
+	termWidth = func(io.Writer) int { return 10 }
 	t.Cleanup(func() { termWidth = old })
-	s := Stream("compose up")
+	s := Stream("compose up the long project")
+	if !strings.HasPrefix(o.String(), "\r\x1b[2K◆  compos\n") {
+		t.Errorf("header not cut to 10 columns: %q", o.String())
+	}
 	fmt.Fprint(s, "abcdefghijkl\r\n")
 	if !strings.HasSuffix(o.String(), "\r\x1b[2K│  abcdef\n") {
 		t.Errorf("line not cut to 10 columns: %q", o.String())
 	}
 }
 
+// A progress line redrawn with a bare \r shows each state in the window; a \r\n split across
+// writes is one line end.
+func TestStreamLiveBareCarriageReturnEndsLine(t *testing.T) {
+	_, o := setup(t, false, false)
+	setTTY(true)
+	s := Stream("pull")
+	fmt.Fprint(s, "\r10%\r")
+	if !strings.HasSuffix(o.String(), "\r\x1b[2K│  10%\n") {
+		t.Errorf("10%% not shown: %q", o.String())
+	}
+	fmt.Fprint(s, "20%\r")
+	fmt.Fprint(s, "\ndone\n")
+	want := "\r\x1b[2K│  10%\n\r\x1b[2K│  20%\n\r\x1b[2K│  done\n"
+	if !strings.HasSuffix(o.String(), want) {
+		t.Errorf("got %q, want suffix %q", o.String(), want)
+	}
+}
+
 func TestStreamLiveColor(t *testing.T) {
-	o, _ := setup(t, true, false)
+	_, o := setup(t, false, true)
 	setTTY(true)
 	clock(t)
 	s := Stream("up")

@@ -129,9 +129,9 @@ func newSelfUpgradeCmd() *cobra.Command {
 				}
 			}
 
-			line := fmt.Sprintf("Downloading lodev %s (%s/%s)", tag, runtime.GOOS, runtime.GOARCH)
+			what := fmt.Sprintf("lodev %s (%s/%s)", tag, runtime.GOOS, runtime.GOARCH)
 			progress := func(total int64, r io.Reader) io.Reader {
-				return ui.Progress(c.ErrOrStderr(), stderrIsTerminal(), line, total, r)
+				return ui.Progress(c.ErrOrStderr(), stderrIsTerminal(), "Downloading "+what, "Downloaded "+what, total, r)
 			}
 			dl, err := downloadRelease(c.Context(), tag, runtime.GOOS, runtime.GOARCH, progress)
 			if err != nil {

@@ -21,75 +21,86 @@ type Streamed struct {
 	partial string       // live: the line not yet ended
 	window  []string
 	lastNL  bool // plain: the last byte written ended a line
+	lastCR  bool // live: the last byte written was \r, so a leading \n ends no new line
 }
 
 // Stream starts a block titled title.
 func Stream(title string) *Streamed {
-	s := &Streamed{title: title, start: now(), live: out.isTerm() && !debug, lastNL: true}
+	s := &Streamed{title: title, start: now(), live: err.isTerm() && !debug, lastNL: true}
 	if s.live {
-		fmt.Fprintf(out.w, "\r\x1b[2K%s  %s\n", paint(colorActive, glyphActive), title)
+		head := fit(glyphActive+"  "+title, termWidth(err.w))
+		fmt.Fprintf(err.w, "\r\x1b[2K%s%s\n", err.paint(colorActive, glyphActive), head[len(glyphActive):])
 	} else {
-		fmt.Fprintln(out.w, title)
+		fmt.Fprintln(err.w, title)
 	}
 	return s
 }
 
-// Write takes output; exec.Cmd writes from one goroutine when Stdout and Stderr are the same writer.
+// Write takes output, on stderr like ui.Note; exec.Cmd writes from one goroutine when Stdout and
+// Stderr are the same writer.
 func (s *Streamed) Write(p []byte) (int, error) {
 	if !s.live {
 		if len(p) > 0 {
 			s.lastNL = p[len(p)-1] == '\n'
 		}
-		return out.w.Write(p)
+		return err.w.Write(p)
+	}
+	if len(p) == 0 {
+		return 0, nil
 	}
 	s.full.Write(p)
-	lines := strings.Split(s.partial+string(p), "\n")
-	s.partial = lines[len(lines)-1]
-	if len(lines) == 1 {
-		return len(p), nil
+	data := string(p)
+	if s.lastCR {
+		data = strings.TrimPrefix(data, "\n") // the second half of a \r\n split across writes
 	}
-	prev := len(s.window)
+	s.lastCR = p[len(p)-1] == '\r'
+	// A bare \r (a progress line redrawn in place) ends a line too, so each state shows.
+	data = strings.ReplaceAll(strings.ReplaceAll(s.partial+data, "\r\n", "\n"), "\r", "\n")
+	lines := strings.Split(data, "\n")
+	s.partial = lines[len(lines)-1]
+	prev, added := len(s.window), 0
 	for _, l := range lines[:len(lines)-1] {
-		l = strings.TrimRight(l, "\r")
-		if i := strings.LastIndex(l, "\r"); i >= 0 { // a progress line redrawn with \r: keep its last state
-			l = l[i+1:]
+		if l != "" { // a blank line would only waste a row of the small window
+			s.window, added = append(s.window, l), added+1
 		}
-		s.window = append(s.window, l)
+	}
+	if added == 0 {
+		return len(p), nil
 	}
 	s.window = s.window[max(len(s.window)-streamWindow, 0):]
 	var b strings.Builder
 	if prev > 0 {
 		fmt.Fprintf(&b, "\x1b[%dA", prev)
 	}
-	w := max(termWidth()-3, 0) // the gutter takes 3 columns
+	w := max(termWidth(err.w)-3, 0) // the gutter takes 3 columns
 	for _, l := range s.window {
-		fmt.Fprintf(&b, "\r\x1b[2K%s  %s\n", paint(colorGutter, glyphBar), paint(colorDim, fit(l, w)))
+		fmt.Fprintf(&b, "\r\x1b[2K%s  %s\n", err.paint(colorGutter, glyphBar), err.paint(colorDim, fit(l, w)))
 	}
-	fmt.Fprint(out.w, b.String())
+	fmt.Fprint(err.w, b.String())
 	return len(p), nil
 }
 
 // End finishes the block: ◇ title [elapsed] when err is nil, else ■ title [elapsed] and, on a
 // terminal, the whole output.
-func (s *Streamed) End(err error) {
+func (s *Streamed) End(failure error) {
 	code, icon := colorDone, glyphDone
-	if err != nil {
+	if failure != nil {
 		code, icon = colorFail, glyphFail
 	}
 	elapsed := now().Sub(s.start).Round(time.Second)
 	if !s.live {
 		if !s.lastNL {
-			fmt.Fprintln(out.w)
+			fmt.Fprintln(err.w)
 		}
-		fmt.Fprintf(out.w, "%s %s [%s]\n", paint(code, icon), s.title, elapsed)
+		fmt.Fprintf(err.w, "%s %s [%s]\n", err.paint(code, icon), s.title, elapsed)
 		return
 	}
-	line := fmt.Sprintf("%s  %s [%s]", paint(code, icon), s.title, elapsed)
-	fmt.Fprintf(out.w, "\x1b[%dA\r\x1b[2K%s\n\x1b[J", len(s.window)+1, line)
-	if err != nil && s.full.Len() > 0 {
-		out.w.Write(s.full.Bytes())
+	line := fmt.Sprintf("%s  %s [%s]", err.paint(code, icon), s.title, elapsed)
+	fmt.Fprintf(err.w, "\x1b[%dA\r\x1b[2K%s\n\x1b[J", len(s.window)+1, line)
+	if failure != nil && s.full.Len() > 0 {
+		err.w.Write(s.full.Bytes())
 		if !bytes.HasSuffix(s.full.Bytes(), []byte("\n")) {
-			fmt.Fprintln(out.w)
+			fmt.Fprintln(err.w)
 		}
 	}
 }

@@ -190,7 +190,7 @@ type prompt struct {
 	in    io.Reader
 	out   *stream
 	pend  []byte
-	lines int // lines of the last frame, to move back over it
+	lines int // terminal rows of the last frame, to move back over it
 	mark  func(string) bool
 }
 
@@ -213,7 +213,30 @@ func (p *prompt) draw(lines []string) {
 	}
 	b.WriteString("\x1b[J" + strings.Join(lines, "\r\n"))
 	fmt.Fprint(p.out.w, b.String())
-	p.lines = len(lines)
+	p.lines = 0
+	w := termWidth(p.out.w)
+	for _, l := range lines {
+		p.lines += rows(l, w)
+	}
+}
+
+// rows is how many terminal rows line takes at width w (0 = unknown: one): a long title wraps.
+func rows(line string, w int) int {
+	n, esc := 0, false
+	for _, r := range line {
+		switch {
+		case r == '\x1b':
+			esc = true
+		case esc:
+			esc = r < '@' || r > '~' || r == '[' // an SGR sequence ends at its final letter
+		default:
+			n++
+		}
+	}
+	if w <= 0 || n <= w {
+		return 1
+	}
+	return (n + w - 1) / w
 }
 
 // done collapses the prompt to "◇ title" and the dimmed answer, or "■ title" when not ok.

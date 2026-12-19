@@ -2,14 +2,15 @@ package ui
 
 import (
 	"fmt"
+	"io"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 )
 
-// setTTY makes stdout count as a terminal, as setup's buffers never are.
-func setTTY(on bool) { out.decide(); out.tty = on }
+// setTTY makes stdout and stderr count as terminals, as setup's buffers never are.
+func setTTY(on bool) { out.decide(); out.tty = on; err.decide(); err.tty = on }
 
 func TestSpinPlain(t *testing.T) {
 	o, _ := setup(t, false, false)
@@ -115,7 +116,7 @@ func TestSpinLiveFitsWidth(t *testing.T) {
 	o, _ := setup(t, false, false)
 	setTTY(true)
 	oldW, oldE := termWidth, spinEvery
-	termWidth, spinEvery = func() int { return 10 }, time.Millisecond
+	termWidth, spinEvery = func(io.Writer) int { return 10 }, time.Millisecond
 	t.Cleanup(func() { termWidth, spinEvery = oldW, oldE })
 	l := Spin("Project a-very-long-project", "waiting lodev-a-very-long-project-web healthy")
 	time.Sleep(5 * time.Millisecond)

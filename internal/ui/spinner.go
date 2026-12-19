@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -15,17 +16,17 @@ import (
 var (
 	spinFrames = frames
 	spinEvery  = 80 * time.Millisecond
-	// termWidth is stdout's width, 0 when unknown.
-	termWidth = func() int {
-		f, ok := out.w.(*os.File)
+	// termWidth is w's width when it is a terminal, else 0.
+	termWidth = func(w io.Writer) int {
+		f, ok := w.(*os.File)
 		if !ok {
 			return 0
 		}
-		w, _, err := term.GetSize(int(f.Fd()))
+		cols, _, err := term.GetSize(int(f.Fd()))
 		if err != nil {
 			return 0
 		}
-		return w
+		return cols
 	}
 )
 
@@ -91,7 +92,7 @@ func (l *Lines) draw(again bool) {
 	}
 	w := 0
 	if l.live {
-		w = termWidth()
+		w = termWidth(out.w)
 	}
 	code, icon := colorActive, glyphActive
 	if !slices.Contains(l.state, waiting) {
