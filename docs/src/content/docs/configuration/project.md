@@ -43,7 +43,7 @@ Reference for every key in a project's `.lodev/config.yaml`, and the local overr
 | `cron` | bool | `false` | Runs `cron_jobs`, or the type's default job. A `php` project needs `cron_jobs`. |
 | `cron_jobs` | list | the type's default job | Crontab lines: five schedule fields and a command, or an `@` macro and a command. |
 | `performance_mode` | string | the global value: `bind` on macOS, `none` elsewhere | `bind` or `none`. |
-| `volume_dirs` | list | none | More project folders kept in the project's Docker volume, `lodev-<name>-cached`, besides the type's. Relative paths, not `.lodev`, not nested in each other. Ignored when `performance_mode` is `none`. |
+| `volume_dirs` | list | none | More project folders kept in the project's Docker volume, `lodev-<name>-cached`, besides the type's. Relative paths, not `.lodev`, not `cached`, not nested in each other. Ignored when `performance_mode` is `none`. |
 | `web_extra_daemons` | list of `{name, command, directory}` | none | `name`: a-z, 0-9, `-`, unique, not starting with `-`; `nextjs` is reserved. `command`: required, one line. `directory`: optional absolute path, default `working_dir`. |
 | `web_extra_exposed_ports` | list of `{name, container_port}` | none | Needs a webserver. `name`: a host label (a-z, 0-9, `-`, not starting with `svc-`), served at `<name>.<first domain>`. `container_port`: 1 to 65535, not 80; names and ports unique. |
 | `environment` | map of string to string | none | Variables for the web container. Names: A-Z, a-z, 0-9, `_`, not starting with a digit. `LODEV_*` is reserved. `.lodev/.env` overrides a value. |

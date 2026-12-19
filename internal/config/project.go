@@ -283,6 +283,10 @@ func (p *Project) checkVolumeDirs() error {
 			d == ".lodev" || strings.HasPrefix(d, ".lodev/") {
 			return fmt.Errorf("volume_dirs %q must be a folder inside the project, not .lodev (segments of a-z, 0-9, . _ -, joined by /)", d)
 		}
+		// An older lodev named this folder's volume lodev-<name>-cached, the name of the shared volume now.
+		if d == "cached" {
+			return fmt.Errorf("volume_dirs %q is reserved; move the folder elsewhere and list that path", d)
+		}
 		all = append(all, d)
 	}
 	for i, a := range all {

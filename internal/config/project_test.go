@@ -680,6 +680,7 @@ func TestValidateVolumeDirs(t *testing.T) {
 		"same volume":   {"php", []string{"a-b", "a/b"}},
 		"in default":    {"magento", []string{"var/log"}},
 		"in node":       {"php", []string{"node_modules/x"}},
+		"cached":        {"php", []string{"cached"}},
 	}
 	for name, c := range bad {
 		p := valid()
