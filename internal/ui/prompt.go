@@ -31,6 +31,14 @@ var rawInput = func(in io.Reader) (restore func(), ok bool) {
 	return func() { term.Restore(int(f.Fd()), old) }, true
 }
 
+// FakeTerminal makes prompts read keys as from a raw terminal, for tests in other packages; the
+// returned func undoes it.
+func FakeTerminal() (restore func()) {
+	old := rawInput
+	rawInput = func(io.Reader) (func(), bool) { return func() {}, true }
+	return func() { rawInput = old }
+}
+
 // Select asks to pick one of opts, def first selected: ↑/↓ or k/j move, Enter picks.
 func Select(in io.Reader, out io.Writer, title string, opts []string, def string) (string, error) {
 	restore, ok := rawInput(in)

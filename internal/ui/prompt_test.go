@@ -11,9 +11,7 @@ import (
 // asTerminal makes prompts read keys as from a raw terminal.
 func asTerminal(t *testing.T) {
 	t.Helper()
-	old := rawInput
-	t.Cleanup(func() { rawInput = old })
-	rawInput = func(io.Reader) (func(), bool) { return func() {}, true }
+	t.Cleanup(FakeTerminal())
 }
 
 // screen is what stays on the terminal: the text after the last erase, without carriage returns.

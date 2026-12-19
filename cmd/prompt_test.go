@@ -5,8 +5,10 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"lodev/internal/config"
+	"lodev/internal/ui"
 )
 
 func newAskProject(t *testing.T) *config.Project {
@@ -90,4 +92,21 @@ func TestAskProjectRootDocrootShowsDot(t *testing.T) {
 	if p.Docroot != "" {
 		t.Fatalf("docroot %q", p.Docroot)
 	}
+}
+
+// On a terminal type and webserver are arrow-key lists; the other answers are typed.
+func TestAskProjectSelectsTypeAndWebserver(t *testing.T) {
+	t.Cleanup(ui.FakeTerminal())
+	p := newAskProject(t)
+	var out bytes.Buffer
+	// name: Enter; type: down twice (laravel → magento); php, docroot: Enter; webserver: down (→ apache).
+	keys := iotest.OneByteReader(strings.NewReader("\rjj\r\r\rj\r"))
+	if err := askProject(keys, &out, p, map[string]bool{}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Type != "magento" || p.Webserver != "apache" || p.Docroot != "pub" {
+		t.Errorf("%+v", p)
+	}
+	got := strings.ReplaceAll(out.String(), "\r", "")
+	mustContain(t, got, "◆  Project type\n│  ● laravel\n│  ○ wordpress\n", "◆  Webserver\n│  ● nginx\n│  ○ apache\n│  ○ none\n")
 }
