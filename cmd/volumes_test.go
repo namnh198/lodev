@@ -133,8 +133,27 @@ func TestEnsureVolumesFillSources(t *testing.T) {
 	mustContain(t, out.String(), "var: copied from volume lodev-shop-var",
 		"generated: starts empty (host files are untouched, the container no longer sees them)",
 		"pub/media: copied from volume lodev-shop-pub-media", "app/etc: copied from the host",
-		"run lodev npm install", "lodev magento setup:di:compile if you need generated code up front",
-		"lodev config --performance-mode=none turns it off")
+		"hint: lodev magento setup:di:compile if you need generated code up front; lodev config --performance-mode=none turns it off")
+}
+
+// Each hint names a folder that starts empty; copied folders need no rebuild.
+func TestEnsureVolumesHintFollowsEmptyFolders(t *testing.T) {
+	p, g, _ := volumeFixture(t, func(s string) (string, error) {
+		if strings.HasPrefix(s, "volume ls") {
+			return "lodev-shop-generated", nil
+		}
+		return missing(s)
+	})
+	writeFile(t, filepath.Join(p.Root, "package.json"), "{}")
+	out, _, restore := ui.Capture(false)
+	defer restore()
+	if _, err := ensureVolumes(p, g, "img"); err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, out.String(), "hint: run lodev npm install; lodev config --performance-mode=none turns it off")
+	if strings.Contains(out.String(), "setup:di:compile") {
+		t.Errorf("di:compile hint for a copied generated: %s", out)
+	}
 }
 
 func TestEnsureVolumesHintDaemons(t *testing.T) {

@@ -34,7 +34,8 @@ func ensureVolumes(p *config.Project, g *config.Global, img string) ([]templates
 	}
 	cached := config.CachedVolume(p.Name)
 	var vols []templates.Volume
-	sources := map[string]string{} // subfolder → its report line
+	sources := map[string]string{}   // subfolder → its report line
+	emptyDirs := map[string]string{} // subfolder → folder, for those that start empty
 	args := []string{"run", "--rm", "--user", "0", "--entrypoint", "sh", "-v", cached + ":/c"}
 	var script strings.Builder
 	for _, d := range p.VolumeDirsFor(g) {
@@ -59,6 +60,7 @@ func ensureVolumes(p *config.Project, g *config.Global, img string) ([]templates
 			sources[sub] = d.Path + ": copied from the host"
 		default:
 			fill = "mkdir /c/" + sub
+			emptyDirs[sub] = d.Path
 			sources[sub] = d.Path + ": starts empty (host files are untouched, the container no longer sees them)"
 		}
 		// A failed fill leaves no subfolder, so the next start retries it.
@@ -78,18 +80,21 @@ func ensureVolumes(p *config.Project, g *config.Global, img string) ([]templates
 		if err != nil {
 			return nil, fmt.Errorf("prepare volume %s: %w", cached, err)
 		}
-		var report, extra []string
+		var report, extra, empty []string
 		for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
 			if l == "" {
 				continue
 			}
 			if sub, ok := strings.CutPrefix(l, "filled "); ok {
 				report = append(report, sources[sub])
+				if d, ok := emptyDirs[sub]; ok {
+					empty = append(empty, d)
+				}
 			} else if !slices.ContainsFunc(vols, func(v templates.Volume) bool { return v.Subpath == l }) {
 				extra = append(extra, l)
 			}
 		}
-		reportFilled(p, report)
+		reportFilled(p, report, empty)
 		if len(extra) > 0 {
 			ui.Info("unused folders in %s: %s", cached, strings.Join(extra, ", "))
 		}
@@ -131,8 +136,8 @@ func ensureCachedVolume(project, name string) error {
 	return err
 }
 
-// reportFilled prints the subfolders filled on this start, then what to run next.
-func reportFilled(p *config.Project, report []string) {
+// reportFilled prints the subfolders filled on this start, then what to run next for the empty ones.
+func reportFilled(p *config.Project, report, empty []string) {
 	if len(report) == 0 {
 		return
 	}
@@ -140,10 +145,10 @@ func reportFilled(p *config.Project, report []string) {
 		ui.Info("%s", l)
 	}
 	var hint []string
-	if p.Type != "nextjs" { // its daemon installs with the lockfile's manager; npm would make a package-lock.json
+	if p.Type != "nextjs" && slices.Contains(empty, "node_modules") { // its daemon installs with the lockfile's manager; npm would make a package-lock.json
 		hint = append(hint, "run lodev npm install")
 	}
-	if p.Type == "magento" {
+	if p.Type == "magento" && slices.Contains(empty, "generated") {
 		hint = append(hint, "lodev magento setup:di:compile if you need generated code up front")
 	}
 	hint = append(hint, "lodev config --performance-mode=none turns it off")
