@@ -280,18 +280,27 @@ func serviceRows(g *config.Global, states map[string]string, custom []string) []
 	return rows
 }
 
-// printServices prints the shared-service table; with Docker down every service shows stopped.
-func printServices(w io.Writer) error {
+// sharedServiceRows are the shared services' NAME, STATUS, URL/PORT rows; with Docker down every
+// service shows stopped.
+func sharedServiceRows() ([][]string, error) {
 	g, err := config.LoadGlobal()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	states, _ := serviceStates() // Docker down: nil, so every service shows stopped
 	custom, err := customServices(servicesFullFile())
 	if err != nil && !errors.Is(err, fs.ErrNotExist) { // no merged file before the first service start
 		ui.Warn("custom services not listed: %v", err)
 	}
-	rows := serviceRows(g, states, custom)
+	return serviceRows(g, states, custom), nil
+}
+
+// printServices prints the shared-service table; with Docker down every service shows stopped.
+func printServices(w io.Writer) error {
+	rows, err := sharedServiceRows()
+	if err != nil {
+		return err
+	}
 	for _, r := range rows {
 		r[1] = paintStatus(r[1])
 	}

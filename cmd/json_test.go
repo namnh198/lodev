@@ -1,0 +1,111 @@
+package cmd
+
+import (
+	"bytes"
+	"encoding/json"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// runOut runs lodev args and returns what it printed on stdout.
+func runOut(t *testing.T, args ...string) (string, error) {
+	t.Helper()
+	var out bytes.Buffer
+	rootCmd.SetOut(&out)
+	t.Cleanup(func() { rootCmd.SetOut(nil) })
+	err := runRoot(t, args...)
+	return out.String(), err
+}
+
+// decodeJSON decodes the one JSON value out holds into v, refusing color codes and trailing text.
+func decodeJSON(t *testing.T, out string, v any) {
+	t.Helper()
+	if strings.Contains(out, "\x1b[") {
+		t.Fatalf("color codes in JSON output:\n%s", out)
+	}
+	d := json.NewDecoder(strings.NewReader(out))
+	if err := d.Decode(v); err != nil {
+		t.Fatalf("not JSON: %v\n%s", err, out)
+	}
+	if d.More() {
+		t.Fatalf("more than one JSON value:\n%s", out)
+	}
+}
+
+type listJSON struct {
+	Projects []struct {
+		Name    string   `json:"name"`
+		Status  string   `json:"status"`
+		Type    string   `json:"type"`
+		Domains []string `json:"domains"`
+		Path    string   `json:"path"`
+	} `json:"projects"`
+	Services []struct {
+		Name    string `json:"name"`
+		Status  string `json:"status"`
+		Address string `json:"address"`
+	} `json:"services"`
+}
+
+func TestListJSON(t *testing.T) {
+	root := newShop(t)
+	register(t, "shop", root)
+	gone := filepath.Join(t.TempDir(), "gone")
+	register(t, "gone", gone)
+	writeGlobalFile(t, "ports:\n  dashboard: 9999\n  mysql: \"3307\"\nservices:\n  mysql: true\n")
+	old := serviceStates
+	t.Cleanup(func() { serviceStates = old })
+	serviceStates = func() (map[string]string, error) { return map[string]string{"traefik": "running"}, nil }
+	for _, flag := range []string{"-j", "--json"} {
+		out, err := runOut(t, "list", flag)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got listJSON
+		decodeJSON(t, out, &got)
+		if len(got.Projects) != 2 {
+			t.Fatalf("projects %+v", got.Projects)
+		}
+		g, s := got.Projects[0], got.Projects[1]
+		// A CLI-only project has no domains: an empty list, not the table's "CLI" or null.
+		if g.Name != "gone" || g.Type != "missing" || g.Path != gone || g.Status != "stopped" || g.Domains == nil || len(g.Domains) != 0 {
+			t.Errorf("gone %+v", g)
+		}
+		if s.Name != "shop" || s.Type != "php" || s.Path != root {
+			t.Errorf("shop %+v", s)
+		}
+		if !slices.ContainsFunc(got.Services, func(v struct {
+			Name    string `json:"name"`
+			Status  string `json:"status"`
+			Address string `json:"address"`
+		}) bool {
+			return v.Name == "traefik" && v.Status == "running" && v.Address == "http://localhost:9999"
+		}) || !strings.Contains(out, `"address": "127.0.0.1:3307"`) {
+			t.Errorf("services %+v", got.Services)
+		}
+	}
+}
+
+// With no projects and a broken global config, list -j still prints its object: empty lists, not null.
+func TestListJSONEmpty(t *testing.T) {
+	newShop(t)
+	writeGlobalFile(t, "ports: [\n")
+	out, err := runOut(t, "list", "-j")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(out) != "{\n  \"projects\": [],\n  \"services\": []\n}" {
+		t.Errorf("out %q", out)
+	}
+}
+
+// Without -j the table is what it always was.
+func TestListTableUnchanged(t *testing.T) {
+	register(t, "shop", newShop(t))
+	out, err := runOut(t, "list")
+	if err != nil || !strings.Contains(out, "NAME") || strings.HasPrefix(strings.TrimSpace(out), "{") {
+		t.Errorf("table:\n%s %v", out, err)
+	}
+}

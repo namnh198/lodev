@@ -1070,6 +1070,7 @@ func init() {
 	removeCmd.Flags().BoolVar(&yes, "yes", false, "skip confirmation")
 	removeCmd.Flags().BoolVar(&removeNoHooks, "no-hooks", false, "do not run the pre-remove and post-remove hooks")
 
+	var listJSON bool
 	listCmd := &cobra.Command{
 		Use:     "list",
 		Aliases: []string{"ps"},
@@ -1080,27 +1081,62 @@ func init() {
 			if err != nil {
 				return err
 			}
-			var rows [][]string
+			type project struct {
+				Name    string   `json:"name"`
+				Status  string   `json:"status"`
+				Type    string   `json:"type"`
+				Domains []string `json:"domains"`
+				Path    string   `json:"path"`
+			}
+			projects := []project{}
 			for _, name := range reg.Names() {
 				e := reg[name]
 				typ := "missing"
 				if p, err := config.LoadProject(e.Path); err == nil {
 					typ = p.Type
 				}
-				domains := strings.Join(e.Domains, "\n")
+				projects = append(projects, project{name, status(name), typ, append([]string{}, e.Domains...), e.Path})
+			}
+			// The projects are listed either way; a broken global config only hides the services.
+			services, svcErr := sharedServiceRows()
+			if svcErr != nil {
+				ui.Warn("shared services not listed: %v", svcErr)
+			}
+			if listJSON {
+				type service struct {
+					Name    string `json:"name"`
+					Status  string `json:"status"`
+					Address string `json:"address"`
+				}
+				out := struct {
+					Projects []project `json:"projects"`
+					Services []service `json:"services"`
+				}{projects, []service{}}
+				for _, r := range services {
+					out.Services = append(out.Services, service{r[0], r[1], r[2]})
+				}
+				return printJSON(c.OutOrStdout(), out)
+			}
+			var rows [][]string
+			for _, p := range projects {
+				domains := strings.Join(p.Domains, "\n")
 				if domains == "" {
 					domains = "CLI"
 				}
-				rows = append(rows, []string{name, paintStatus(status(name)), typ, domains, commands.ShortPath(e.Path)})
+				rows = append(rows, []string{p.Name, paintStatus(p.Status), p.Type, domains, commands.ShortPath(p.Path)})
 			}
 			printTable(c.OutOrStdout(), []string{"NAME", "STATUS", "TYPE", "DOMAINS", "PATH"}, rows)
 			fmt.Fprintln(c.OutOrStdout())
-			if err := printServices(c.OutOrStdout()); err != nil { // the projects are listed; a broken global config only hides the services
-				ui.Warn("shared services not listed: %v", err)
+			if svcErr == nil {
+				for _, r := range services {
+					r[1] = paintStatus(r[1])
+				}
+				printTable(c.OutOrStdout(), []string{"NAME", "STATUS", "URL/PORT"}, services)
 			}
 			return nil
 		},
 	}
+	listCmd.Flags().BoolVarP(&listJSON, "json", "j", false, "print JSON: the projects and the shared services")
 
 	rootCmd.AddCommand(createCmd, startCmd, stopCmd, restartCmd, removeCmd, listCmd)
 }
