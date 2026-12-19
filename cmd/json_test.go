@@ -94,6 +94,8 @@ func TestListJSON(t *testing.T) {
 func TestListJSONEmpty(t *testing.T) {
 	newShop(t)
 	writeGlobalFile(t, "ports: [\n")
+	_, stderr, restore := ui.Capture(false)
+	defer restore()
 	out, err := runOut(t, "list", "-j")
 	if err != nil {
 		t.Fatal(err)
@@ -101,6 +103,7 @@ func TestListJSONEmpty(t *testing.T) {
 	if strings.TrimSpace(out) != "{\n  \"projects\": [],\n  \"services\": []\n}" {
 		t.Errorf("out %q", out)
 	}
+	mustContain(t, stderr.String(), "warning: shared services not listed:")
 }
 
 // Without -j the table is what it always was.
@@ -163,4 +166,31 @@ func TestFirstRunKeepsStdoutForJSON(t *testing.T) {
 		t.Errorf("stdout got setup lines: %q", o.String())
 	}
 	mustContain(t, e.String(), "First run: setting up lodev in", "Created")
+}
+
+// A running project with a service of its own: statuses are Docker's, and its service has ports and image.
+func TestDescribeJSONRunningWithExtraService(t *testing.T) {
+	root := newShop(t)
+	register(t, "shop", root)
+	containerState = func(string) string { return "running" }
+	dockerOutput = func(a ...string) (string, error) {
+		if a[0] == "ps" {
+			return "web\trunning\t\tlodev-shop\nadminer\trunning\t0.0.0.0:8080->8080/tcp\tadminer:4", nil
+		}
+		return "", nil
+	}
+	out, err := runOut(t, "describe", "-j")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got projectDescription
+	decodeJSON(t, out, &got)
+	want := []describedService{
+		{Name: "web", Status: "running", URL: "https://shop.test", InDocker: "web:80"},
+		{Name: "mysql", Status: "running", InDocker: "mysql:3306", Image: "mysql:8.0", User: "root", Password: "root", Database: "shop"},
+		{Name: "adminer", Status: "running", InDocker: "adminer", Ports: "0.0.0.0:8080->8080/tcp", Image: "adminer:4"},
+	}
+	if !slices.Equal(got.Services, want) {
+		t.Errorf("services\n got %+v\nwant %+v", got.Services, want)
+	}
 }

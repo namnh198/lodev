@@ -141,3 +141,36 @@ func rowsHave(rows [][]string, name string) bool {
 	}
 	return false
 }
+
+// The table, cell by cell, as it was before describe gathered its data in projectDescription.
+func TestDescribeRowsExact(t *testing.T) {
+	t.Setenv("LODEV_HOME", t.TempDir())
+	g, _ := config.LoadGlobal()
+	g.Ports.MySQL = "3306"
+	g.PerformanceMode = "none"
+	p := describeProject("nginx", "mysql", "rabbitmq")
+	p.NodeJS, p.User = "20", "dev"
+	rows := describeRows(p, g, func(c string) string {
+		if c == "lodev-rabbitmq" {
+			return ""
+		}
+		return "running"
+	}, []serviceInfo{{"adminer", "exited", "8080/tcp", "adminer"}})
+	want := [][]string{
+		{"web", "OK", "https://laravel.test\nInDocker: web:80", "laravel PHP 8.4\nServer: nginx\nDocroot: 'public'\nNode.js: 20\nUser: dev\nPerformance: none"},
+		{"mysql", "OK", "InDocker: mysql:3306\nHost: 127.0.0.1:3306", "mysql:8.0\nUser/Pass: 'root/root'\nDatabase: laravel"},
+		{"rabbitmq", "stopped", "https://rabbitmq.test\nInDocker: rabbitmq:5672", g.Image("rabbitmq") + "\nUser/Pass: 'guest/guest'"},
+		{"adminer", "exited", "InDocker: adminer\n8080/tcp", "adminer"},
+		{"phpMyAdmin", "", "https://phpmyadmin.test", ""},
+		{"Mailpit", "", "https://mailpit.test\nSMTP: mailpit:1025", ""},
+		{"Project URLs", "", "https://laravel.test", ""},
+	}
+	if len(rows) != len(want) {
+		t.Fatalf("rows %q", rows)
+	}
+	for i := range want {
+		if !slices.Equal(rows[i], want[i]) {
+			t.Errorf("row %d\n got %q\nwant %q", i, rows[i], want[i])
+		}
+	}
+}
