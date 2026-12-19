@@ -62,6 +62,25 @@ func askProject(in io.Reader, out io.Writer, p *config.Project, set map[string]b
 	return p.Validate()
 }
 
+// confirm is true when yes was passed, else asks title on the terminal (default No).
+func confirm(title string, yes bool) (bool, error) {
+	if yes {
+		return true, nil
+	}
+	return ui.Confirm(os.Stdin, os.Stdout, title, false)
+}
+
+// confirmTyped is ui.ErrAborted unless yes was passed or the user types "yes" at title.
+func confirmTyped(title string, yes bool) error {
+	if yes {
+		return nil
+	}
+	if ok, err := ui.ConfirmTyped(os.Stdin, os.Stdout, title, "yes"); err != nil || !ok {
+		return ui.ErrAborted
+	}
+	return nil
+}
+
 // selectFlags are asked as a list on a terminal; the rest are typed.
 var selectFlags = []string{"type", "webserver"}
 

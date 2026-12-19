@@ -281,10 +281,8 @@ func runClean(c *cobra.Command) error {
 	if dry {
 		return nil
 	}
-	if !yes {
-		if ok, err := ui.Confirm(os.Stdin, os.Stdout, "Delete these?", false); err != nil || !ok {
-			return err
-		}
+	if ok, err := confirm("Delete these?", yes); err != nil || !ok {
+		return err
 	}
 	// One item that fails is reported; the rest still go.
 	failed := 0

@@ -933,12 +933,12 @@ func init() {
 		Short:   "Start the project (current folder or [name]), or every project with --all (and the shared services if needed)",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
-			if resetDB && !startYes {
-				if !stdinTTY() {
-					return errors.New("--reset-db drops the project's databases: confirm it in a terminal, or pass --yes")
-				}
-				if ok, err := ui.ConfirmTyped(os.Stdin, os.Stdout, "Drop and recreate the project's databases (a pre-reset snapshot is taken first)? Type 'yes':", "yes"); err != nil || !ok {
-					return ui.ErrAborted
+			if resetDB && !startYes && !stdinTTY() {
+				return errors.New("--reset-db drops the project's databases: confirm it in a terminal, or pass --yes")
+			}
+			if resetDB {
+				if err := confirmTyped("Drop and recreate the project's databases (a pre-reset snapshot is taken first)? Type 'yes':", startYes); err != nil {
+					return err
 				}
 			}
 			if startAll {

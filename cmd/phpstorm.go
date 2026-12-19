@@ -213,14 +213,12 @@ func writePhpstorm(p *config.Project, yes bool) error {
 	}
 	if phpstormRunning() {
 		ui.Warn("PhpStorm is running and may overwrite .idea/workspace.xml when it saves")
-		if !yes {
-			ok, err := ui.Confirm(os.Stdin, os.Stdout, "Write .idea anyway?", false)
-			if err != nil {
-				return err
-			}
-			if !ok {
-				return errors.New("phpstorm is running: close the project first, or pass --yes")
-			}
+		ok, err := confirm("Write .idea anyway?", yes)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errors.New("phpstorm is running: close the project first, or pass --yes")
 		}
 	}
 	dir := filepath.Join(p.Root, ".idea")

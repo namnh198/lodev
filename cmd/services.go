@@ -650,10 +650,8 @@ func init() {
 			}
 			sub := []string{"down"}
 			if volumes {
-				if !yes {
-					if ok, err := ui.ConfirmTyped(os.Stdin, os.Stdout, volumesWarning+" Type 'yes' to continue:", "yes"); err != nil || !ok {
-						return ui.ErrAborted
-					}
+				if err := confirmTyped(volumesWarning+" Type 'yes' to continue:", yes); err != nil {
+					return err
 				}
 				sub = append(sub, "-v")
 			}

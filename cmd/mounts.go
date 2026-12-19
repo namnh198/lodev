@@ -82,15 +82,13 @@ func removeData(p *config.Project, dropDB, keepData, yes bool) error {
 	if ask == "" {
 		return nil
 	}
-	if !yes {
-		ok, err := ui.Confirm(os.Stdin, os.Stdout, "Delete "+ask+"?", false)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			kept()
-			return nil
-		}
+	ok, err := confirm("Delete "+ask+"?", yes)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		kept()
+		return nil
 	}
 	if err := deleteData(dirs, vols); err != nil {
 		return err
