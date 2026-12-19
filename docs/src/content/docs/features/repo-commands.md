@@ -29,7 +29,7 @@ A cloned repo can make lodev run commands. This page lists them and how lodev as
 
 ## How lodev asks
 
-- lodev lists them, then asks `Run these commands? [Y/n]`. Enter approves.
+- lodev lists them, then asks `Run these commands?` with Yes preselected. Enter approves.
 - It asks once, on `lodev create`. That covers a folder with a `.lodev/config.yaml`, or one whose repo already has `.lodev` files.
 - Nothing to run means no question.
 - A declined question registers nothing.

@@ -1,9 +1,6 @@
 package cmd
 
 import (
-	"bufio"
-	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -13,12 +10,11 @@ import (
 
 	"lodev/internal/config"
 	"lodev/internal/dotlodev_assets"
+	"lodev/internal/ui"
 )
 
-// askProject asks, one line each like `ddev config`, for every value whose flag was not given
-// (set is keyed by flag name).
+// askProject asks for every value whose flag was not given (set is keyed by flag name).
 func askProject(in io.Reader, out io.Writer, p *config.Project, set map[string]bool) error {
-	r := bufio.NewReader(in)
 	oldName, oldType := p.Name, p.Type
 	steps := []struct {
 		flag, title string
@@ -35,7 +31,7 @@ func askProject(in io.Reader, out io.Writer, p *config.Project, set map[string]b
 			continue
 		}
 		if !set[s.flag] {
-			v, err := choose(in, r, out, s.flag, s.title, *s.val, s.opts, s.check)
+			v, err := choose(in, out, s.flag, s.title, *s.val, s.opts, s.check)
 			if err != nil {
 				return err
 			}
@@ -48,14 +44,14 @@ func askProject(in io.Reader, out io.Writer, p *config.Project, set map[string]b
 		if def == "" {
 			def = "."
 		}
-		v, err := ask(r, out, `Document root, relative to the project; "." for the project root`, def, nil, nil)
+		v, err := ui.Text(in, out, `Document root, relative to the project; "." for the project root`, def, nil, nil)
 		if err != nil {
 			return err
 		}
 		p.Docroot = v
 	}
 	if !set["webserver"] {
-		v, err := choose(in, r, out, "webserver", "Webserver", p.Webserver, config.Webservers, nil)
+		v, err := choose(in, out, "webserver", "Webserver", p.Webserver, config.Webservers, nil)
 		if err != nil {
 			return err
 		}
@@ -66,44 +62,14 @@ func askProject(in io.Reader, out io.Writer, p *config.Project, set map[string]b
 	return p.Validate()
 }
 
-// selectFlags are asked with an arrow-key list on a terminal, by line otherwise.
+// selectFlags are asked as a list on a terminal; the rest are typed.
 var selectFlags = []string{"type", "webserver"}
 
-func choose(in io.Reader, r *bufio.Reader, w io.Writer, flag, title, def string, opts []string, check func(string) error) (string, error) {
-	if slices.Contains(selectFlags, flag) && useSelect(in) {
-		return selectFn(in, w, title, opts, def)
+func choose(in io.Reader, w io.Writer, flag, title, def string, opts []string, check func(string) error) (string, error) {
+	if slices.Contains(selectFlags, flag) {
+		return ui.Select(in, w, title, opts, def)
 	}
-	return ask(r, w, title, def, opts, check)
-}
-
-// ask prints "title [opts] (def): " and reads one answer; Enter keeps def, a bad answer asks again.
-func ask(r *bufio.Reader, w io.Writer, title, def string, opts []string, check func(string) error) (string, error) {
-	prompt := title
-	if len(opts) > 0 {
-		prompt += " [" + strings.Join(opts, ", ") + "]"
-	}
-	prompt += " (" + def + "): "
-	for {
-		fmt.Fprint(w, prompt)
-		line, err := r.ReadString('\n')
-		if err != nil && line == "" {
-			return "", errors.New("init aborted")
-		}
-		v := strings.TrimSpace(line)
-		if v == "" {
-			v = def
-		}
-		var bad error
-		if len(opts) > 0 && !slices.Contains(opts, v) {
-			bad = fmt.Errorf("must be one of: %s", strings.Join(opts, ", "))
-		} else if check != nil {
-			bad = check(v)
-		}
-		if bad == nil {
-			return v, nil
-		}
-		fmt.Fprintf(w, "  %v\n", bad)
-	}
+	return ui.Text(in, w, title, def, opts, check)
 }
 
 // settleAnswers makes values derived from earlier defaults follow the user's answers.

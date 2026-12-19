@@ -1,11 +1,8 @@
 package cmd
 
 import (
-	"bufio"
-	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"golang.org/x/term"
 
@@ -58,40 +55,6 @@ func writePrivate(path string, data []byte) error {
 		return err
 	}
 	return os.Chmod(path, 0o600)
-}
-
-func readLine(prompt string) string {
-	line, _ := readLineErr(prompt)
-	return line
-}
-
-// stdin is shared: a reader per prompt would buffer past its line and lose the next answers of a pipe.
-var stdin = bufio.NewReader(os.Stdin)
-
-// readLineErr is readLine that also reports EOF or a read error.
-func readLineErr(prompt string) (string, error) {
-	fmt.Print(prompt + " ")
-	line, err := stdin.ReadString('\n')
-	return strings.TrimSpace(line), err
-}
-
-// confirm asks y/N; yes skips the question.
-func confirm(prompt string, yes bool) bool {
-	if yes {
-		return true
-	}
-	return strings.EqualFold(readLine(prompt+" [y/N]"), "y")
-}
-
-// confirmDefaultYes asks [Y/n]: enter, y and Y approve; any other answer, EOF or a read error declines.
-func confirmDefaultYes(prompt string) bool {
-	a, err := readLineErr(prompt + " [Y/n]")
-	return err == nil && (a == "" || strings.EqualFold(a, "y"))
-}
-
-// confirmTyped requires the user to type word exactly.
-func confirmTyped(prompt, word string) bool {
-	return readLine(prompt) == word
 }
 
 // stdinTTY is whether a person is at the terminal; swapped in tests.

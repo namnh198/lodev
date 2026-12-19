@@ -17,6 +17,7 @@ import (
 	"lodev/internal/config"
 	"lodev/internal/docker"
 	"lodev/internal/dotenv"
+	"lodev/internal/ui"
 )
 
 // trustItem is one command the project's repo makes lodev run: a stable Key and the text shown
@@ -262,7 +263,11 @@ func confirmRepoCommands(p *config.Project, yes bool) error {
 		return fmt.Errorf("%s\nrun lodev create in a terminal to review them, or pass --yes", list)
 	}
 	fmt.Println(list)
-	if !confirmDefaultYes("Run these commands?") {
+	ok, err := ui.Confirm(os.Stdin, os.Stdout, "Run these commands?", true)
+	if err != nil {
+		return err
+	}
+	if !ok {
 		return errors.New("not approved: nothing was registered")
 	}
 	return nil

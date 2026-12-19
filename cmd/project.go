@@ -933,8 +933,8 @@ func init() {
 				if !stdinTTY() {
 					return errors.New("--reset-db drops the project's databases: confirm it in a terminal, or pass --yes")
 				}
-				if !confirmTyped("Drop and recreate the project's databases (a pre-reset snapshot is taken first)? Type 'yes':", "yes") {
-					return errors.New("aborted")
+				if ok, err := ui.ConfirmTyped(os.Stdin, os.Stdout, "Drop and recreate the project's databases (a pre-reset snapshot is taken first)? Type 'yes':", "yes"); err != nil || !ok {
+					return ui.ErrAborted
 				}
 			}
 			if startAll {

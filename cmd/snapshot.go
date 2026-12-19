@@ -526,8 +526,10 @@ func newSnapshotCmd() *cobra.Command {
 			for _, svc := range s.meta.Services {
 				over = append(over, p.DBName()+" ("+svc+")")
 			}
-			if yes, _ := c.Flags().GetBool("yes"); !yes && !confirmTyped(fmt.Sprintf("Restore %s over %s? Type 'yes':", s.name, strings.Join(over, ", ")), "yes") {
-				return errors.New("aborted")
+			if yes, _ := c.Flags().GetBool("yes"); !yes {
+				if ok, err := ui.ConfirmTyped(os.Stdin, os.Stdout, fmt.Sprintf("Restore %s over %s? Type 'yes':", s.name, strings.Join(over, ", ")), "yes"); err != nil || !ok {
+					return ui.ErrAborted
+				}
 			}
 			if err := restoreSnapshot(p, s, s.meta.Services); err != nil {
 				return err

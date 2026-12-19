@@ -51,7 +51,7 @@ Then look at the logs and the Docker commands:
 | `hook post-start failed: <step>: exit status N` | A hook step failed. The steps after it did not run, and the command was not undone. | Fix the step, then `lodev restart`. Skip hooks once with `--no-hooks`. |
 | `hook <event>: <script> is not executable (chmod +x <script>)` | A script hook is not executable. | `chmod +x` the file. |
 | `hook <event>: lodev-<name>-web is not running` | A hook ran while the web container was down. | Start the project first. |
-| `Run these commands? [Y/n]` answered no, or `not approved: nothing was registered` | `lodev create` did not get approval for the commands the repo runs. | Run `lodev create` again and approve, or review them in [commands the repo runs](../features/repo-commands.md). |
+| `Run these commands?` answered No, or `not approved: nothing was registered` | `lodev create` did not get approval for the commands the repo runs. | Run `lodev create` again and approve, or review them in [commands the repo runs](../features/repo-commands.md). |
 | `run lodev create in a terminal to review them, or pass --yes` | Run without a terminal. | Review the list, then pass `--yes`. |
 | `.lodev/commands is not loaded: run lodev create to review the project's commands` | The folder is a cloned project that is not registered yet. | `lodev create` in that folder. |
 
