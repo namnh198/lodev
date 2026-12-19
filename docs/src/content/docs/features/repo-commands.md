@@ -35,7 +35,7 @@ A cloned repo can make lodev run commands. This page lists them and how lodev as
 - A declined question registers nothing.
 - With no terminal, it fails and prints the list. Pass `--yes` to `create` to approve it.
 - Control characters in the list are shown as escapes, like `\x1b`. Escape sequences, carriage returns and bidi overrides cannot hide a line.
-- Nothing is stored. `start`, `restart`, and the hooks run by `stop`, `db-import` and `snapshot restore` do not ask again.
+- Nothing is stored. `start`, `restart`, and the hooks run by `stop`, `remove`, `db-import` and `snapshot restore` do not ask again.
 
 ## Accepted risk
 
