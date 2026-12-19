@@ -59,8 +59,8 @@ const GeneratedMarker = "# lodev-generated: delete this line to manage this file
 // customDirs is where each webserver reads user snippets inside the container.
 var customDirs = map[string]string{"nginx": "/etc/nginx/custom.d", "apache": "/etc/apache2/custom.d"}
 
-// Volume is a named Docker volume lodev created for the project folder Dir (relative to the root).
-type Volume struct{ Name, Dir string }
+// Volume mounts Subpath of the named Docker volume lodev created on the project folder Dir (relative to the root).
+type Volume struct{ Name, Dir, Subpath string }
 
 // Mounts is the web container's web mounts: the host folders and volumes start prepares for it.
 type Mounts struct {

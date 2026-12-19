@@ -264,10 +264,14 @@ func (p *Project) VolumeDirsFor(g *Global) []VolumeDir {
 	return out
 }
 
-// VolumeName is the Docker volume for a project folder.
-func VolumeName(project, dir string) string {
-	return "lodev-" + project + "-" + strings.ReplaceAll(dir, "/", "-")
-}
+// VolumeName is the Docker volume an older lodev made for a project folder.
+func VolumeName(project, dir string) string { return "lodev-" + project + "-" + VolumeSubpath(dir) }
+
+// VolumeSubpath is a project folder's subfolder in its cached volume: pub/media → pub-media.
+func VolumeSubpath(dir string) string { return strings.ReplaceAll(dir, "/", "-") }
+
+// CachedVolume is the one Docker volume that holds all of a project's performance_mode folders.
+func CachedVolume(project string) string { return "lodev-" + project + "-cached" }
 
 func (p *Project) checkVolumeDirs() error {
 	all := typeVolumeDirs(p.Type) // nesting counts node_modules whether or not package.json exists
@@ -287,7 +291,7 @@ func (p *Project) checkVolumeDirs() error {
 			case a == b: // a repeated own entry
 			case strings.HasPrefix(a, b+"/"), strings.HasPrefix(b, a+"/"):
 				return fmt.Errorf("volume_dirs %q and %q are nested (a folder in a volume cannot contain another)", a, b)
-			case VolumeName("", a) == VolumeName("", b):
+			case VolumeSubpath(a) == VolumeSubpath(b):
 				return fmt.Errorf("volume_dirs %q and %q map to the same volume", a, b)
 			}
 		}

@@ -23,7 +23,7 @@ The package manager follows the lockfile, checked on every start. The first file
 - `package-lock.json` → npm
 - none → pnpm
 
-With `performance_mode: bind`, `node_modules` (when there is a `package.json`) and `.next` live in Docker volumes. They start empty, so the container's Linux packages never land in your host folders.
+With `performance_mode: bind`, `node_modules` (when there is a `package.json`) and `.next` live in the project's Docker volume, `lodev-<name>-cached` (see [Performance mode](performance.md)). They start empty, so the container's Linux packages never land in your host folders.
 
 ## The `nextjs` daemon
 

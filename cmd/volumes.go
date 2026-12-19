@@ -23,11 +23,19 @@ func projectVolumes(name string) ([]string, error) {
 	return strings.Fields(out), nil
 }
 
-// ensureVolumes creates the project's performance_mode volumes that do not exist yet, copying the
-// host folder into the ones that seed, and returns what compose mounts. img is the project image.
+// ensureVolumes creates the project's cached volume if needed and fills each missing subfolder from
+// its old per-folder volume, else the host (volume_dirs only), else empty; it returns what compose
+// mounts. img is the project image.
 func ensureVolumes(p *config.Project, g *config.Global, img string) ([]templates.Volume, error) {
+	have, err := projectVolumes(p.Name)
+	if err != nil {
+		return nil, err
+	}
+	cached := config.CachedVolume(p.Name)
 	var vols []templates.Volume
-	var report []string
+	sources := map[string]string{} // subfolder → its report line
+	args := []string{"run", "--rm", "--user", "0", "--entrypoint", "sh", "-v", cached + ":/c"}
+	var script strings.Builder
 	for _, d := range p.VolumeDirsFor(g) {
 		host := filepath.Join(p.Root, filepath.FromSlash(d.Path))
 		fi, err := os.Lstat(host)
@@ -38,51 +46,49 @@ func ensureVolumes(p *config.Project, g *config.Global, img string) ([]templates
 			ui.Warn("%s is a symlink on the host; not putting it in a volume", d.Path)
 			continue
 		}
-		isDir := err == nil && fi.IsDir()
-		v := templates.Volume{Name: config.VolumeName(p.Name, d.Path), Dir: d.Path}
-		vols = append(vols, v)
-		if owner, err := dockerOutput("volume", "inspect", "-f", `{{index .Labels "lodev.project"}}`, v.Name); err == nil {
-			if owner = strings.TrimSpace(owner); owner != p.Name {
-				return nil, fmt.Errorf("volume %s belongs to project %q (or was not made by lodev); rename the folder in volume_dirs or remove the volume", v.Name, owner)
-			}
-			continue
+		sub := config.VolumeSubpath(d.Path)
+		from := fmt.Sprintf("/from/%d", len(vols))
+		fill := "cp -a " + from + " /c/" + sub
+		switch old := config.VolumeName(p.Name, d.Path); {
+		case old != cached && slices.Contains(have, old):
+			args = append(args, "-v", old+":"+from+":ro")
+			sources[sub] = d.Path + ": copied from volume " + old
+		case d.Seed && err == nil && fi.IsDir():
+			args = append(args, "-v", host+":"+from+":ro")
+			sources[sub] = d.Path + ": copied from the host"
+		default:
+			fill = "mkdir /c/" + sub
+			sources[sub] = d.Path + ": starts empty (host files are untouched, the container no longer sees them)"
 		}
-		if _, err := dockerOutput("volume", "create", "--label", "lodev.project="+p.Name, "--label", "lodev.dir="+d.Path, v.Name); err != nil {
+		// A failed fill leaves no subfolder, so the next start retries it.
+		fmt.Fprintf(&script, "if [ ! -e /c/%[1]s ]; then %[2]s || { rm -rf /c/%[1]s; exit 1; }; echo filled %[1]s; fi\n", sub, fill)
+		vols = append(vols, templates.Volume{Name: cached, Dir: d.Path, Subpath: sub})
+	}
+	if len(vols) > 0 {
+		if err := ensureCachedVolume(p.Name, cached); err != nil {
 			return nil, err
 		}
-		if d.Seed && isDir {
-			// The image's entrypoint would start supervisord: run cp itself, as root to keep the host's owners.
-			if _, err := dockerOutput("run", "--rm", "--user", "0", "--entrypoint", "cp",
-				"-v", host+":/from:ro", "-v", v.Name+":/to", img, "-a", "/from/.", "/to/"); err != nil {
-				// Remove it so the next start retries the copy instead of keeping an empty volume.
-				_, rmErr := dockerOutput("volume", "rm", v.Name)
-				return nil, errors.Join(fmt.Errorf("copy %s into volume %s: %w", d.Path, v.Name, err), rmErr)
+		script.WriteString("ls -A1 /c")
+		// The image's entrypoint would start supervisord: run sh itself, as root to keep the owners.
+		out, err := dockerOutput(append(args, img, "-c", script.String())...)
+		if err != nil {
+			return nil, fmt.Errorf("prepare volume %s: %w", cached, err)
+		}
+		var report, extra []string
+		for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
+			if l == "" {
+				continue
 			}
-			report = append(report, d.Path+": copied from the host")
-			continue
+			if sub, ok := strings.CutPrefix(l, "filled "); ok {
+				report = append(report, sources[sub])
+			} else if !slices.ContainsFunc(vols, func(v templates.Volume) bool { return v.Subpath == l }) {
+				extra = append(extra, l)
+			}
 		}
-		report = append(report, d.Path+": starts empty (host files are untouched, the container no longer sees them)")
-	}
-	if len(report) > 0 {
-		for _, l := range report {
-			ui.Info("%s", l)
+		reportFilled(p, report)
+		if len(extra) > 0 {
+			ui.Info("unused folders in %s: %s", cached, strings.Join(extra, ", "))
 		}
-		var hint []string
-		if p.Type != "nextjs" { // its daemon installs with the lockfile's manager; npm would make a package-lock.json
-			hint = append(hint, "run lodev npm install")
-		}
-		if p.Type == "magento" {
-			hint = append(hint, "lodev magento setup:di:compile if you need generated code up front")
-		}
-		hint = append(hint, "lodev config --performance-mode=none turns it off")
-		if len(p.Daemons()) > 0 {
-			hint = append(hint, "daemons retry on their own, lodev restart forces it")
-		}
-		ui.Info("hint: %s", strings.Join(hint, "; "))
-	}
-	have, err := projectVolumes(p.Name)
-	if err != nil {
-		return nil, err
 	}
 	var unused []string
 	for _, n := range have {
@@ -94,4 +100,38 @@ func ensureVolumes(p *config.Project, g *config.Global, img string) ([]templates
 		ui.Info("unused volumes: %s (docker volume rm …)", strings.Join(unused, ", "))
 	}
 	return vols, nil
+}
+
+// ensureCachedVolume creates the project's cached volume, or checks that an existing one is the project's.
+func ensureCachedVolume(project, name string) error {
+	if owner, err := dockerOutput("volume", "inspect", "-f", `{{index .Labels "lodev.project"}}`, name); err == nil {
+		if owner = strings.TrimSpace(owner); owner != project {
+			return fmt.Errorf("volume %s belongs to project %q (or was not made by lodev); remove the volume", name, owner)
+		}
+		return nil
+	}
+	_, err := dockerOutput("volume", "create", "--label", "lodev.project="+project, name)
+	return err
+}
+
+// reportFilled prints the subfolders filled on this start, then what to run next.
+func reportFilled(p *config.Project, report []string) {
+	if len(report) == 0 {
+		return
+	}
+	for _, l := range report {
+		ui.Info("%s", l)
+	}
+	var hint []string
+	if p.Type != "nextjs" { // its daemon installs with the lockfile's manager; npm would make a package-lock.json
+		hint = append(hint, "run lodev npm install")
+	}
+	if p.Type == "magento" {
+		hint = append(hint, "lodev magento setup:di:compile if you need generated code up front")
+	}
+	hint = append(hint, "lodev config --performance-mode=none turns it off")
+	if len(p.Daemons()) > 0 {
+		hint = append(hint, "daemons retry on their own, lodev restart forces it")
+	}
+	ui.Info("hint: %s", strings.Join(hint, "; "))
 }

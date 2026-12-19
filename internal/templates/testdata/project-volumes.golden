@@ -7,8 +7,7 @@ networks:
     external: true
 
 volumes:
-  lodev-shop-var: {name: lodev-shop-var, external: true}
-  lodev-shop-pub-media: {name: lodev-shop-pub-media, external: true}
+  lodev-shop-cached: {name: lodev-shop-cached, external: true}
 
 services:
   web:
@@ -67,8 +66,8 @@ services:
       - "phpmyadmin.test:172.30.0.2"
     volumes:
       - "/work/shop:/app"
-      - "lodev-shop-var:/app/var"
-      - "lodev-shop-pub-media:/app/pub/media"
+      - {type: volume, source: lodev-shop-cached, target: "/app/var", volume: {subpath: "var"}}
+      - {type: volume, source: lodev-shop-cached, target: "/app/pub/media", volume: {subpath: "pub-media"}}
       - "/home/u/.lodev/rootCA/rootCA.pem:/etc/lodev/rootCA.pem:ro"
       - "/work/shop/.lodev/php:/etc/lodev/php.d:ro"
       - "/home/u/.lodev/data/home-shop:/var/lib/lodev/home"

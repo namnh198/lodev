@@ -8,7 +8,7 @@ networks:
 {{- if .Volumes}}
 
 volumes:
-{{- range .Volumes}}
+{{- with index .Volumes 0}}
   {{.Name}}: {name: {{.Name}}, external: true}
 {{- end}}
 {{- end}}
@@ -49,7 +49,7 @@ services:
     volumes:
       - {{q (print .P.Root ":" .P.WorkDir)}}
 {{- range .Volumes}}
-      - {{q (print .Name ":" $.P.WorkDir "/" .Dir)}}
+      - {type: volume, source: {{.Name}}, target: {{q (print $.P.WorkDir "/" .Dir)}}, volume: {subpath: {{q .Subpath}}}}
 {{- end}}
       - {{q (print .CAFile ":/etc/lodev/rootCA.pem:ro")}}
       - {{q (print .P.Root "/.lodev/php:/etc/lodev/php.d:ro")}}

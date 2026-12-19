@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -41,46 +42,96 @@ func volumeFixture(t *testing.T, reply func(args string) (string, error)) (p *co
 	return p, g, calls
 }
 
-// missing makes every `volume inspect` fail, as for volumes that do not exist yet.
+var checkedSubfolder = regexp.MustCompile(`\[ ! -e /c/(\S+) \]`)
+
+// missing answers as for a new cached volume: `volume inspect` fails, and the preparing run fills
+// every subfolder it checks.
 func missing(s string) (string, error) {
 	if strings.HasPrefix(s, "volume inspect") {
 		return "", errors.New("No such volume")
 	}
+	if strings.HasPrefix(s, "run ") {
+		var out []string
+		for _, m := range checkedSubfolder.FindAllStringSubmatch(s, -1) {
+			out = append(out, "filled "+m[1])
+		}
+		for _, m := range checkedSubfolder.FindAllStringSubmatch(s, -1) {
+			out = append(out, m[1])
+		}
+		return strings.Join(out, "\n"), nil
+	}
 	return "", nil
 }
 
-func TestEnsureVolumesCreatesAndSeeds(t *testing.T) {
-	p, g, calls := volumeFixture(t, missing)
-	os.MkdirAll(filepath.Join(p.Root, "pub", "media"), 0o755)
-	out, _, restore := ui.Capture(false)
-	defer restore()
+// preparing is the one `docker run` that fills the cached volume.
+func preparing(t *testing.T, calls []string) string {
+	t.Helper()
+	var runs []string
+	for _, c := range calls {
+		if strings.HasPrefix(c, "run ") {
+			runs = append(runs, c)
+		}
+	}
+	if len(runs) != 1 {
+		t.Fatalf("%d docker runs, want 1: %v", len(runs), calls)
+	}
+	return runs[0]
+}
 
+func TestEnsureVolumesCreatesCachedVolume(t *testing.T) {
+	p, g, calls := volumeFixture(t, missing)
 	vols, err := ensureVolumes(p, g, "lodev/shop-web")
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []templates.Volume{
-		{Name: "lodev-shop-var", Dir: "var"}, {Name: "lodev-shop-generated", Dir: "generated"},
-		{Name: "lodev-shop-pub-media", Dir: "pub/media"},
+		{Name: "lodev-shop-cached", Dir: "var", Subpath: "var"},
+		{Name: "lodev-shop-cached", Dir: "generated", Subpath: "generated"},
+		{Name: "lodev-shop-cached", Dir: "pub/media", Subpath: "pub-media"},
 	}
-	if len(vols) != len(want) {
-		t.Fatalf("volumes = %v", vols)
-	}
-	for i := range want {
-		if vols[i] != want[i] {
-			t.Errorf("volume %d = %v, want %v", i, vols[i], want[i])
-		}
+	if !slices.Equal(vols, want) {
+		t.Errorf("volumes = %v, want %v", vols, want)
 	}
 	got := strings.Join(*calls, "\n")
-	mustContain(t, got,
-		"volume create --label lodev.project=shop --label lodev.dir=var lodev-shop-var",
-		"volume create --label lodev.project=shop --label lodev.dir=pub/media lodev-shop-pub-media",
-		"run --rm --user 0 --entrypoint cp -v "+filepath.Join(p.Root, "pub/media")+":/from:ro -v lodev-shop-pub-media:/to lodev/shop-web -a /from/. /to/")
-	if n := strings.Count(got, "--entrypoint cp"); n != 1 {
-		t.Errorf("%d copies, want 1 (only pub/media is seeded):\n%s", n, got)
+	mustContain(t, got, `volume inspect -f {{index .Labels "lodev.project"}} lodev-shop-cached`,
+		"volume create --label lodev.project=shop lodev-shop-cached")
+	if n := strings.Count(got, "volume create"); n != 1 {
+		t.Errorf("%d volumes created, want 1:\n%s", n, got)
 	}
-	mustContain(t, out.String(), "pub/media: copied from the host",
-		"var: starts empty (host files are untouched, the container no longer sees them)",
+	run := preparing(t, *calls)
+	if !strings.HasPrefix(run, "run --rm --user 0 --entrypoint sh -v lodev-shop-cached:/c lodev/shop-web -c ") {
+		t.Errorf("run = %s", run)
+	}
+}
+
+// Each missing subfolder is filled from its old volume, else the host (volume_dirs only), else nothing.
+func TestEnsureVolumesFillSources(t *testing.T) {
+	p, g, calls := volumeFixture(t, func(s string) (string, error) {
+		if strings.HasPrefix(s, "volume ls") {
+			return "lodev-shop-var\nlodev-shop-pub-media", nil
+		}
+		return missing(s)
+	})
+	p.VolumeDirs = []string{"pub/media", "app/etc"}
+	os.MkdirAll(filepath.Join(p.Root, "pub", "media"), 0o755)
+	os.MkdirAll(filepath.Join(p.Root, "app", "etc"), 0o755)
+	os.MkdirAll(filepath.Join(p.Root, "generated"), 0o755) // a type folder is never seeded from the host
+	out, _, restore := ui.Capture(false)
+	defer restore()
+	if _, err := ensureVolumes(p, g, "img"); err != nil {
+		t.Fatal(err)
+	}
+	run := preparing(t, *calls)
+	mustContain(t, run,
+		"-v lodev-shop-cached:/c -v lodev-shop-var:/from/0:ro -v lodev-shop-pub-media:/from/2:ro -v "+filepath.Join(p.Root, "app/etc")+":/from/3:ro img -c ",
+		"if [ ! -e /c/var ]; then cp -a /from/0 /c/var || { rm -rf /c/var; exit 1; }; echo filled var; fi",
+		"if [ ! -e /c/generated ]; then mkdir /c/generated || { rm -rf /c/generated; exit 1; }; echo filled generated; fi",
+		"if [ ! -e /c/pub-media ]; then cp -a /from/2 /c/pub-media ||",
+		"if [ ! -e /c/app-etc ]; then cp -a /from/3 /c/app-etc ||",
+		"ls -A1 /c")
+	mustContain(t, out.String(), "var: copied from volume lodev-shop-var",
+		"generated: starts empty (host files are untouched, the container no longer sees them)",
+		"pub/media: copied from volume lodev-shop-pub-media", "app/etc: copied from the host",
 		"run lodev npm install", "lodev magento setup:di:compile if you need generated code up front",
 		"lodev config --performance-mode=none turns it off")
 }
@@ -96,7 +147,6 @@ func TestEnsureVolumesHintDaemons(t *testing.T) {
 		t.Errorf("daemon hint without daemons: %s", out)
 	}
 	p.WebExtraDaemons = []config.Daemon{{Name: "vite", Command: "npm run dev"}}
-	p.Name = "shop2" // its volumes are new again
 	if _, err := ensureVolumes(p, g, "img"); err != nil {
 		t.Fatal(err)
 	}
@@ -105,12 +155,13 @@ func TestEnsureVolumesHintDaemons(t *testing.T) {
 
 func TestEnsureVolumesSeedFolderMissingOnHost(t *testing.T) {
 	p, g, calls := volumeFixture(t, missing)
+	out, _, restore := ui.Capture(false)
+	defer restore()
 	if _, err := ensureVolumes(p, g, "img"); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(*calls, "\n"); strings.Contains(got, "--entrypoint cp") || !strings.Contains(got, "lodev-shop-pub-media") {
-		t.Errorf("want create without copy:\n%s", got)
-	}
+	mustContain(t, preparing(t, *calls), "mkdir /c/pub-media")
+	mustContain(t, out.String(), "pub/media: starts empty")
 }
 
 // ownedBy answers `volume inspect` with the lodev.project label owner.
@@ -127,50 +178,47 @@ func TestEnsureVolumesRefusesOtherOwner(t *testing.T) {
 	for _, owner := range []string{"blog", ""} {
 		p, g, calls := volumeFixture(t, ownedBy(owner))
 		_, err := ensureVolumes(p, g, "img")
-		want := `volume lodev-shop-var belongs to project "` + owner + `" (or was not made by lodev); rename the folder in volume_dirs or remove the volume`
+		want := `volume lodev-shop-cached belongs to project "` + owner + `" (or was not made by lodev); remove the volume`
 		if err == nil || err.Error() != want {
 			t.Errorf("owner %q: err = %v", owner, err)
 		}
-		if got := (*calls)[0]; got != `volume inspect -f {{index .Labels "lodev.project"}} lodev-shop-var` {
-			t.Errorf("call %q", got)
+		if got := strings.Join(*calls, "\n"); strings.Contains(got, "volume create") || strings.Contains(got, "run ") {
+			t.Errorf("calls %q", got)
 		}
 	}
 }
 
-func TestEnsureVolumesExistingOnlyInspected(t *testing.T) {
-	p, g, calls := volumeFixture(t, ownedBy("shop"))
+// Subfolders already in the volume are left alone and reported by nobody.
+func TestEnsureVolumesExistingSubfoldersQuiet(t *testing.T) {
+	p, g, calls := volumeFixture(t, func(s string) (string, error) {
+		if strings.HasPrefix(s, "run ") {
+			return "var\ngenerated\npub-media", nil
+		}
+		return ownedBy("shop")(s)
+	})
 	out, _, restore := ui.Capture(false)
 	defer restore()
 	vols, err := ensureVolumes(p, g, "img")
 	if err != nil || len(vols) != 3 {
 		t.Fatalf("%v %v", vols, err)
 	}
-	for _, c := range *calls {
-		if !strings.HasPrefix(c, "volume inspect") && !strings.HasPrefix(c, "volume ls") {
-			t.Errorf("unexpected docker call %q", c)
-		}
+	if strings.Contains(strings.Join(*calls, "\n"), "volume create") {
+		t.Errorf("created again: %v", *calls)
 	}
 	if out.Len() != 0 {
-		t.Errorf("nothing was created, yet: %s", out)
+		t.Errorf("nothing was filled, yet: %s", out)
 	}
 }
 
-func TestEnsureVolumesSeedFailureRemovesVolume(t *testing.T) {
-	p, g, calls := volumeFixture(t, func(s string) (string, error) {
+func TestEnsureVolumesFillFailureFailsStart(t *testing.T) {
+	p, g, _ := volumeFixture(t, func(s string) (string, error) {
 		if strings.HasPrefix(s, "run ") {
 			return "", errors.New("cp failed")
 		}
-		if strings.HasPrefix(s, "volume rm") {
-			return "", errors.New("volume in use")
-		}
 		return missing(s)
 	})
-	os.MkdirAll(filepath.Join(p.Root, "pub", "media"), 0o755)
-	if _, err := ensureVolumes(p, g, "img"); err == nil || !strings.Contains(err.Error(), "cp failed") || !strings.Contains(err.Error(), "volume in use") {
+	if _, err := ensureVolumes(p, g, "img"); err == nil || err.Error() != "prepare volume lodev-shop-cached: cp failed" {
 		t.Fatalf("err = %v", err)
-	}
-	if got := *calls; got[len(got)-1] != "volume rm lodev-shop-pub-media" {
-		t.Errorf("calls = %v", got)
 	}
 }
 
@@ -188,16 +236,20 @@ func TestEnsureVolumesSkipsSymlink(t *testing.T) {
 			t.Error("symlinked var got a volume")
 		}
 	}
-	if strings.Contains(strings.Join(*calls, "\n"), "lodev-shop-var") {
-		t.Errorf("calls touched the var volume: %v", *calls)
+	if strings.Contains(preparing(t, *calls), "/c/var") {
+		t.Errorf("run touched var: %v", *calls)
 	}
 	mustContain(t, errOut.String(), "var is a symlink on the host; not putting it in a volume")
 }
 
+// Old per-folder volumes stay, listed as unused; so do subfolders no folder uses any more.
 func TestEnsureVolumesListsUnused(t *testing.T) {
 	p, g, _ := volumeFixture(t, func(s string) (string, error) {
-		if strings.HasPrefix(s, "volume ls") {
-			return "lodev-shop-var\nlodev-shop-old", nil
+		switch {
+		case strings.HasPrefix(s, "volume ls"):
+			return "lodev-shop-var\nlodev-shop-cached\nlodev-shop-old", nil
+		case strings.HasPrefix(s, "run "):
+			return "var\ngenerated\npub-media\napp-etc\n.cache", nil
 		}
 		return ownedBy("shop")(s)
 	})
@@ -206,13 +258,14 @@ func TestEnsureVolumesListsUnused(t *testing.T) {
 	if _, err := ensureVolumes(p, g, "img"); err != nil {
 		t.Fatal(err)
 	}
-	mustContain(t, out.String(), "unused volumes: lodev-shop-old (docker volume rm …)")
+	mustContain(t, out.String(), "unused volumes: lodev-shop-var, lodev-shop-old (docker volume rm …)",
+		"unused folders in lodev-shop-cached: app-etc, .cache")
 }
 
 func TestEnsureVolumesNoneListsUnused(t *testing.T) {
-	p, g, _ := volumeFixture(t, func(s string) (string, error) {
+	p, g, calls := volumeFixture(t, func(s string) (string, error) {
 		if strings.HasPrefix(s, "volume ls") {
-			return "lodev-shop-var", nil
+			return "lodev-shop-cached", nil
 		}
 		return "", nil
 	})
@@ -223,7 +276,10 @@ func TestEnsureVolumesNoneListsUnused(t *testing.T) {
 	if err != nil || len(vols) != 0 {
 		t.Fatalf("%v %v", vols, err)
 	}
-	mustContain(t, out.String(), "unused volumes: lodev-shop-var")
+	if got := *calls; !slices.Equal(got, []string{"volume ls -q -f label=lodev.project=shop"}) {
+		t.Errorf("calls = %v", got)
+	}
+	mustContain(t, out.String(), "unused volumes: lodev-shop-cached")
 }
 
 func deleteFixture(t *testing.T, reply func(string) (string, error)) *[]string {
