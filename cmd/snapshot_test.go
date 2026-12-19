@@ -730,3 +730,46 @@ func TestStartSeedSnapshotPathFailureAdvice(t *testing.T) {
 	}
 	mustContain(t, stderr.String(), "seed: restore "+dir+": mysql: boom; run lodev restart --seed-snapshot="+dir+" to try again")
 }
+
+func TestSnapshotListJSON(t *testing.T) {
+	snapshotShop(t, "mysql", "")
+	out, _, err := runConfig(t, newSnapshotCmd, "list", "-j")
+	if err != nil || out != "[]\n" {
+		t.Fatalf("no snapshots: %q %v", out, err)
+	}
+	created := time.Date(2026, 12, 1, 10, 30, 0, 0, time.UTC)
+	writeSnapshot(t, "old", created, "mysql")
+	writeSnapshot(t, "new", created.Add(time.Hour), "mariadb", "mongodb")
+	b, _ := json.Marshal(snapshotMeta{Created: created.Add(time.Hour), Services: []string{"mariadb", "mongodb"}, Versions: map[string]string{"mariadb": "11.4.2"}})
+	os.WriteFile(filepath.Join(snapshotDir("shop", "new"), "meta.json"), b, 0o644)
+	fi, _ := os.Stat(filepath.Join(snapshotDir("shop", "old"), "mysql.sql.gz"))
+
+	out, _, err = runConfig(t, newSnapshotCmd, "list", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type db struct {
+		Type    string  `json:"type"`
+		Version *string `json:"version"`
+	}
+	var got []struct {
+		Name      string `json:"name"`
+		Created   string `json:"created"`
+		Size      int64  `json:"size"`
+		Databases []db   `json:"databases"`
+	}
+	decodeJSON(t, out, &got)
+	if len(got) != 2 || got[0].Name != "new" || got[1].Name != "old" {
+		t.Fatalf("newest first: %+v", got)
+	}
+	if got[1].Created != "2026-12-01T10:30:00Z" || got[1].Size != fi.Size() {
+		t.Errorf("old %+v, want size %d", got[1], fi.Size())
+	}
+	// null where the version is unknown: a snapshot from an older lodev, or a server that did not say.
+	if d := got[0].Databases; len(d) != 2 || d[0].Type != "mariadb" || d[0].Version == nil || *d[0].Version != "11.4.2" || d[1].Type != "mongodb" || d[1].Version != nil {
+		t.Errorf("new databases %+v", d)
+	}
+	if d := got[1].Databases; len(d) != 1 || d[0].Type != "mysql" || d[0].Version != nil {
+		t.Errorf("old databases %+v", d)
+	}
+}

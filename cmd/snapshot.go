@@ -458,6 +458,31 @@ func newSnapshotCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if asJSON, _ := c.Flags().GetBool("json"); asJSON {
+				type database struct {
+					Type    string  `json:"type"`
+					Version *string `json:"version"` // null: unknown, as for a snapshot from an older lodev
+				}
+				type snapshot struct {
+					Name      string     `json:"name"`
+					Created   time.Time  `json:"created"`
+					Size      int64      `json:"size"`
+					Databases []database `json:"databases"`
+				}
+				out := []snapshot{}
+				for _, s := range snaps {
+					e := snapshot{Name: s.name, Created: s.meta.Created, Size: s.size, Databases: []database{}}
+					for _, svc := range s.meta.Services {
+						var v *string
+						if ver, ok := s.meta.Versions[svc]; ok {
+							v = &ver
+						}
+						e.Databases = append(e.Databases, database{svc, v})
+					}
+					out = append(out, e)
+				}
+				return printJSON(c.OutOrStdout(), out)
+			}
 			rows := make([][]string, len(snaps))
 			for i, s := range snaps {
 				dbs := make([]string, len(s.meta.Services))
@@ -470,6 +495,8 @@ func newSnapshotCmd() *cobra.Command {
 			return nil
 		},
 	}
+
+	list.Flags().BoolP("json", "j", false, "print JSON: each snapshot's name, created time, size in bytes and databases")
 
 	restore := &cobra.Command{
 		Use:   "restore [name]",
