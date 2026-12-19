@@ -292,8 +292,12 @@ func resetDBs(p *config.Project, seed *snapshotEntry) error {
 const seedSnapshot = "seed"
 
 // seedOf is the snapshot start seeds project from: name (--seed-snapshot), which must exist, or
-// else the one named seed, if the project has it (nil if not).
+// else the one named seed, if the project has it (nil if not). A name with a / is a snapshot
+// folder anywhere, e.g. another project's: no snapshot name has one.
 func seedOf(project, name string) (*snapshotEntry, error) {
+	if strings.Contains(name, "/") {
+		return snapshotAt(name)
+	}
 	snaps, _ := snapshotsOf(project)
 	i := slices.IndexFunc(snaps, func(s snapshotEntry) bool { return s.name == cmp.Or(name, seedSnapshot) })
 	switch {
@@ -303,6 +307,35 @@ func seedOf(project, name string) (*snapshotEntry, error) {
 		return nil, nil
 	}
 	return nil, fmt.Errorf("no snapshot %s for %s (lodev snapshot list shows them)", name, project)
+}
+
+// snapshotAt reads the snapshot folder at path (relative to the current folder, or ~/), and checks
+// that it holds every dump its meta.json lists. The folder is only read, never copied.
+func snapshotAt(path string) (*snapshotEntry, error) {
+	dir := path
+	if rest, ok := strings.CutPrefix(path, "~/"); ok {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil, err
+		}
+		dir = filepath.Join(home, rest)
+	}
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	e := snapshotEntry{name: path, dir: dir}
+	b, err := os.ReadFile(filepath.Join(dir, "meta.json"))
+	if err != nil || json.Unmarshal(b, &e.meta) != nil || len(e.meta.Services) == 0 {
+		return nil, fmt.Errorf("--seed-snapshot %s is not a lodev snapshot folder (no readable meta.json)", path)
+	}
+	for _, svc := range e.meta.Services {
+		f := snapshotPath(dir, svc)
+		if _, err := os.Stat(f); err != nil {
+			return nil, fmt.Errorf("--seed-snapshot %s: %s is missing", path, filepath.Base(f))
+		}
+	}
+	return &e, nil
 }
 
 // waitSeedDBs waits for the databases a reset or the seed will touch. With auto_create_db on,
@@ -329,8 +362,14 @@ func seedEmptyDBs(p *config.Project, seed *snapshotEntry) bool {
 	if seed == nil {
 		return false
 	}
+	targets := snapshotTargets(p)
+	for _, svc := range seed.meta.Services {
+		if !slices.ContainsFunc(targets, func(t dbTarget) bool { return t.service == svc }) {
+			ui.Info("seed: snapshot %s holds %s, which %s does not use; skipped", seed.name, svc, p.Name)
+		}
+	}
 	var empty []string
-	for _, t := range snapshotTargets(p) {
+	for _, t := range targets {
 		if !slices.Contains(seed.meta.Services, t.service) {
 			continue
 		}

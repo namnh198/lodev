@@ -556,3 +556,72 @@ func TestRestartSeedSnapshotMissingStopsNothing(t *testing.T) {
 		t.Errorf("stopped %v, started %q, %v", stopped, *got, err)
 	}
 }
+
+// snapshotElsewhere moves a snapshot of shop to a folder outside ~/.lodev, as one copied from
+// another project or machine.
+func snapshotElsewhere(t *testing.T, services ...string) string {
+	t.Helper()
+	writeSnapshot(t, "src", time.Now(), services...)
+	dir := filepath.Join(t.TempDir(), "golden")
+	if err := os.Rename(snapshotDir("shop", "src"), dir); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// --seed-snapshot=<path> seeds from a snapshot folder anywhere, which it only reads.
+func TestStartSeedSnapshotFromPath(t *testing.T) {
+	p, restored, _, _ := seedStart(t, map[string]bool{"mysql": true, "mongodb": true})
+	os.RemoveAll(snapshotDir("shop", "seed"))
+	dir := snapshotElsewhere(t, "mysql")
+	out, _, restore := ui.Capture(false)
+	defer restore()
+	if err := start(p, startOpts{seed: dir}); err != nil || !slices.Equal(*restored, []string{"dump of mysql"}) {
+		t.Fatalf("restored %q %v", *restored, err)
+	}
+	mustContain(t, out.String(), "Seeded shop (mysql) from snapshot "+dir)
+	if _, err := os.Stat(filepath.Join(dir, "mysql.sql.gz")); err != nil {
+		t.Errorf("source folder changed: %v", err)
+	}
+	if snaps, _ := snapshotsOf("shop"); len(snaps) != 0 {
+		t.Errorf("copied into the project's snapshots: %v", snaps)
+	}
+	// A relative path is read from the current folder.
+	*restored = nil
+	t.Chdir(filepath.Dir(dir))
+	if err := start(p, startOpts{seed: "./golden"}); err != nil || len(*restored) != 1 {
+		t.Errorf("relative: %q %v", *restored, err)
+	}
+}
+
+// A folder that is not a whole snapshot stops start before it builds or touches anything.
+func TestStartSeedSnapshotBadPath(t *testing.T) {
+	p, restored, _, _ := seedStart(t, map[string]bool{"mysql": true})
+	built := false
+	ensurePHPImage = func(string, string, bool) error { built = true; return nil }
+	empty := t.TempDir()
+	incomplete := snapshotElsewhere(t, "mysql", "mongodb")
+	os.Remove(filepath.Join(incomplete, "mongodb.archive.gz"))
+	for path, want := range map[string]string{
+		empty:                        "--seed-snapshot " + empty + " is not a lodev snapshot folder (no readable meta.json)",
+		filepath.Join(empty, "nope"): "--seed-snapshot " + filepath.Join(empty, "nope") + " is not a lodev snapshot folder (no readable meta.json)",
+		incomplete:                   "--seed-snapshot " + incomplete + ": mongodb.archive.zst is missing",
+	} {
+		if err := start(p, startOpts{seed: path}); err == nil || err.Error() != want || built || len(*restored) != 0 {
+			t.Errorf("%s: built %v, restored %q, %v", path, built, *restored, err)
+		}
+	}
+}
+
+// A snapshot of a project with other databases loads the ones this project has, and says what it skipped.
+func TestStartSeedSnapshotServiceMismatch(t *testing.T) {
+	p, restored, _, _ := seedStart(t, map[string]bool{"mysql": true, "mongodb": true})
+	os.RemoveAll(snapshotDir("shop", "seed"))
+	dir := snapshotElsewhere(t, "mariadb", "mongodb")
+	out, _, restore := ui.Capture(false)
+	defer restore()
+	if err := start(p, startOpts{seed: dir}); err != nil || !slices.Equal(*restored, []string{"dump of mongodb"}) {
+		t.Fatalf("restored %q %v", *restored, err)
+	}
+	mustContain(t, out.String(), "seed: snapshot "+dir+" holds mariadb, which shop does not use; skipped")
+}
