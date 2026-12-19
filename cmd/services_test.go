@@ -935,8 +935,8 @@ func TestEnableServicesDBPorts(t *testing.T) {
 		t.Setenv("LODEV_HOME", t.TempDir())
 		writeGlobalFile(t, c.global)
 		calls := stubDocker(t, "")
-		defer func(o func() error) { servicesUpFn = o }(servicesUpFn)
-		servicesUpFn = func() error { return nil }
+		defer func(o func(...string) error) { servicesUpFn = o }(servicesUpFn)
+		servicesUpFn = func(...string) error { return nil }
 		_, e, restore := ui.Capture(false)
 		if err := enableServices([]string{"mariadb"}); err != nil {
 			t.Fatal(err)
@@ -969,8 +969,8 @@ func TestEnableServicesTypedMappingWarning(t *testing.T) {
 		t.Setenv("LODEV_HOME", t.TempDir())
 		writeGlobalFile(t, c.global)
 		stubDocker(t, "")
-		defer func(o func() error) { servicesUpFn = o }(servicesUpFn)
-		servicesUpFn = func() error { return nil }
+		defer func(o func(...string) error) { servicesUpFn = o }(servicesUpFn)
+		servicesUpFn = func(...string) error { return nil }
 		_, e, restore := ui.Capture(false)
 		if err := enableServices([]string{c.svc}); err != nil {
 			t.Fatal(err)

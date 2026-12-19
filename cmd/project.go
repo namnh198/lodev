@@ -404,38 +404,40 @@ var (
 
 // ensureServices brings the shared services up unless traefik, every enabled service and every
 // service p needs already run; `lodev service start` is the way to apply config changes to them.
-func ensureServices(p *config.Project) error {
+// up says whether it did, which also waited every service p needs.
+func ensureServices(p *config.Project) (up bool, err error) {
 	g, err := config.LoadGlobal()
 	if err != nil {
-		return err
+		return false, err
 	}
 	for _, db := range p.Services {
 		if other := g.BlockingDB(db); other != "" && !g.Services[db] {
-			return fmt.Errorf("project %s uses %s, which is off while %s is on and a database publishes a host port: switch it with lodev config --remove-services=%s --add-services=%s, or run lodev service enable %s", p.Name, db, other, db, other, db)
+			return false, fmt.Errorf("project %s uses %s, which is off while %s is on and a database publishes a host port: switch it with lodev config --remove-services=%s --add-services=%s, or run lodev service enable %s", p.Name, db, other, db, other, db)
 		}
 	}
 	needed := append(append([]string{"traefik"}, g.EnabledServices()...), p.Services...)
 	if !slices.ContainsFunc(needed, func(svc string) bool { return !containerRunning(config.ServiceContainer(svc)) }) {
 		if !oldTraefik() {
-			return nil
+			return false, nil
 		}
 		ui.Info("Recreating Traefik to read routes from files (one-time after upgrading lodev)")
 	}
-	if err := servicesUpFn(); err != nil {
-		return err
-	}
+	var off []string
 	for _, svc := range p.Services {
 		if !g.Services[svc] {
-			if err := startService(svc); err != nil {
-				return err
-			}
-			ui.Info("hint: %s is disabled globally; started it for now. Run `lodev service enable %s` to keep it on.", svc, svc)
-			if w := typedMappingWarning(g, svc); w != "" {
-				ui.Warn("%s", w)
-			}
+			off = append(off, svc)
 		}
 	}
-	return nil
+	if err := servicesUpFn(off...); err != nil {
+		return false, err
+	}
+	for _, svc := range off {
+		ui.Info("hint: %s is disabled globally; started it for now. Run `lodev service enable %s` to keep it on.", svc, svc)
+		if w := typedMappingWarning(g, svc); w != "" {
+			ui.Warn("%s", w)
+		}
+	}
+	return true, nil
 }
 
 // startOpts picks the images start rebuilds without the layer cache, whether hooks run, and
@@ -469,7 +471,8 @@ func start(p *config.Project, rebuild startOpts) error {
 	if err := reg.Conflict(p); err != nil {
 		return err
 	}
-	if err := ensureServices(p); err != nil {
+	servicesWaited, err := ensureServices(p)
+	if err != nil {
 		return err
 	}
 	g, err := config.LoadGlobal()
@@ -484,12 +487,12 @@ func start(p *config.Project, rebuild startOpts) error {
 	if err != nil {
 		return err
 	}
-	if err := ensureProjectDB(p, g); err != nil {
+	if err := ensureProjectDB(p, g, !servicesWaited); err != nil {
 		return err
 	}
 	// An explicit --seed-snapshot seeds even with auto_create_db off.
 	seeding := g.AutoCreateDB || rebuild.resetDB || rebuild.seed != ""
-	if seeding {
+	if seeding && !servicesWaited {
 		if err := waitSeedDBs(p, g, rebuild.resetDB, seed); err != nil {
 			return err
 		}
@@ -1175,15 +1178,17 @@ func registerExisting(root string, yes bool) error {
 	return nil
 }
 
-// ensureProjectDB waits for the project's SQL database and creates it, unless auto_create_db is
-// off (the user manages databases; db-import still creates its own).
-func ensureProjectDB(p *config.Project, g *config.Global) error {
+// ensureProjectDB waits for the project's SQL database (unless wait is false: servicesUp just did)
+// and creates it, unless auto_create_db is off (the user manages databases; db-import still creates its own).
+func ensureProjectDB(p *config.Project, g *config.Global, wait bool) error {
 	db := p.DB()
 	if db == "" || !g.AutoCreateDB {
 		return nil
 	}
-	if err := waitDB(db, g); err != nil {
-		return err
+	if wait {
+		if err := waitDB(db, g); err != nil {
+			return err
+		}
 	}
 	return dbExec(db, fmt.Sprintf("CREATE DATABASE IF NOT EXISTS `%s`", p.DBName()))
 }

@@ -85,6 +85,9 @@ func waitHealthy(container string, timeout time.Duration, logsCmd string) error 
 	}
 }
 
+// sharedServicesTitle heads the block of shared service health lines.
+const sharedServicesTitle = "Shared services"
+
 // waitServicesHealthy waits for the shared services side by side, one "Shared services" line per
 // container, and reports every one that failed.
 func waitServicesHealthy(services []string, timeout time.Duration) error {
@@ -92,7 +95,7 @@ func waitServicesHealthy(services []string, timeout time.Duration) error {
 	for i, svc := range services {
 		labels[i] = "waiting " + config.ServiceContainer(svc) + " healthy"
 	}
-	l := ui.Spin("Shared services", labels...)
+	l := ui.Spin(sharedServicesTitle, labels...)
 	errs := make([]error, len(services))
 	var wg sync.WaitGroup
 	for i, svc := range services {
@@ -115,7 +118,7 @@ func waitWeb(p *config.Project, g *config.Global) error {
 // waitDB waits for the shared database a project uses.
 func waitDB(db string, g *config.Global) error {
 	c := config.ServiceContainer(db)
-	return waitShown("Shared services", c, func() error { return waitHealthyFn(c, g.ContainerWait(), "lodev service logs "+db) })
+	return waitShown(sharedServicesTitle, c, func() error { return waitHealthyFn(c, g.ContainerWait(), "lodev service logs "+db) })
 }
 
 // waitShown runs one health wait behind a spinner line for container in a block titled title.

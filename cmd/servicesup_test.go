@@ -101,3 +101,20 @@ func TestServicesUp(t *testing.T) {
 		t.Errorf("no compose up: %v", *runs)
 	}
 }
+
+// A service the project needs while it is off globally starts and is waited with the rest, so the
+// "Shared services" block shows it once.
+func TestServicesUpExtra(t *testing.T) {
+	runs, _ := servicesUpStubs(t)
+	var waited []string
+	waitServicesFn = func(s []string, _ time.Duration) error { waited = s; return nil }
+	if err := servicesUp("mariadb"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(*runs, func(c string) bool { return strings.Contains(c, " up -d traefik") && strings.HasSuffix(c, " mariadb") }) {
+		t.Errorf("mariadb not in compose up: %v", *runs)
+	}
+	if len(waited) == 0 || waited[len(waited)-1] != "mariadb" {
+		t.Errorf("waited %q", waited)
+	}
+}

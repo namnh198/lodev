@@ -54,7 +54,7 @@ func newTLDFixture(t *testing.T, projects map[string]string, running []string, t
 		hosts.File, servicesUpFn, restartFn, containerRunning, runningWebContainers = oh, ou, or, oc, orp
 	})
 	hosts.File = f.hosts
-	servicesUpFn = func() error { f.upCalls++; return nil }
+	servicesUpFn = func(...string) error { f.upCalls++; return nil }
 	restartFn = func(p *config.Project, _ startOpts) error { f.restarts = append(f.restarts, p.Name); return nil }
 	containerRunning = func(name string) bool { return traefik && name == "lodev-traefik" }
 	runningWebContainers = func() ([]string, error) {

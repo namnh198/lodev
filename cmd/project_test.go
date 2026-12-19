@@ -582,10 +582,10 @@ func TestStartAllOutsideProject(t *testing.T) {
 func TestEnsureServices(t *testing.T) {
 	t.Setenv("LODEV_HOME", t.TempDir())
 	stubDocker(t, "")
-	defer func(o func() error) { servicesUpFn = o }(servicesUpFn)
+	defer func(o func(...string) error) { servicesUpFn = o }(servicesUpFn)
 	defer func(o func(string) bool) { containerRunning = o }(containerRunning)
-	ups := 0
-	servicesUpFn = func() error { ups++; return nil }
+	ups, extra := 0, []string(nil)
+	servicesUpFn = func(e ...string) error { ups, extra = ups+1, e; return nil }
 	running := map[string]bool{}
 	containerRunning = func(c string) bool { return running[c] }
 	g, _ := config.LoadGlobal()
@@ -594,37 +594,37 @@ func TestEnsureServices(t *testing.T) {
 		running["lodev-"+s] = true
 	}
 
-	if err := ensureServices(&config.Project{Services: []string{"mysql", "redis"}}); err != nil || ups != 0 {
+	if up, err := ensureServices(&config.Project{Services: []string{"mysql", "redis"}}); err != nil || ups != 0 || up {
 		t.Fatalf("all running: err %v, servicesUp calls %d", err, ups)
 	}
 	running["lodev-redis"] = false
-	if ensureServices(&config.Project{Services: []string{"mysql", "redis"}}); ups != 1 {
+	if up, _ := ensureServices(&config.Project{Services: []string{"mysql", "redis"}}); ups != 1 || !up {
 		t.Fatalf("redis down: servicesUp calls %d", ups)
 	}
 	running["lodev-redis"] = true
-	// mariadb is off globally but this project needs it: it must not be skipped.
-	if ensureServices(&config.Project{Services: []string{"mariadb"}}); ups != 2 {
-		t.Fatalf("project needs disabled mariadb: servicesUp calls %d", ups)
+	// mariadb is off globally but this project needs it: servicesUp starts and waits it with the rest.
+	if up, _ := ensureServices(&config.Project{Services: []string{"mariadb"}}); ups != 2 || !up || !slices.Equal(extra, []string{"mariadb"}) {
+		t.Fatalf("project needs disabled mariadb: servicesUp calls %d, up %v, extra %q", ups, up, extra)
 	}
 }
 
 func TestEnsureServicesRecreatesOldTraefik(t *testing.T) {
 	t.Setenv("LODEV_HOME", t.TempDir())
 	stubDocker(t, "")
-	defer func(o func() error) { servicesUpFn = o }(servicesUpFn)
+	defer func(o func(...string) error) { servicesUpFn = o }(servicesUpFn)
 	defer func(o func(string) bool) { containerRunning = o }(containerRunning)
 	defer func(o func() bool) { oldTraefik = o }(oldTraefik)
 	ups := 0
-	servicesUpFn = func() error { ups++; return nil }
+	servicesUpFn = func(...string) error { ups++; return nil }
 	containerRunning = func(string) bool { return true }
 	stdout, _, restore := ui.Capture(false)
 	defer restore()
 	oldTraefik = func() bool { return false }
-	if err := ensureServices(&config.Project{}); err != nil || ups != 0 {
+	if _, err := ensureServices(&config.Project{}); err != nil || ups != 0 {
 		t.Fatalf("new traefik: err %v, servicesUp calls %d", err, ups)
 	}
 	oldTraefik = func() bool { return true }
-	if err := ensureServices(&config.Project{}); err != nil || ups != 1 {
+	if _, err := ensureServices(&config.Project{}); err != nil || ups != 1 {
 		t.Fatalf("old traefik: err %v, servicesUp calls %d", err, ups)
 	}
 	if !strings.Contains(stdout.String(), "Recreating Traefik to read routes from files (one-time after upgrading lodev)") {
@@ -823,8 +823,8 @@ func TestStartRebuildFlags(t *testing.T) {
 	}
 }
 
-// TestEnsureProjectDB: start waits for the project's database and creates it, unless
-// auto_create_db is off; a project without a SQL database has nothing to do.
+// TestEnsureProjectDB: start waits for the project's database (unless servicesUp just did) and
+// creates it, unless auto_create_db is off; a project without a SQL database has nothing to do.
 func TestEnsureProjectDB(t *testing.T) {
 	oldWait, oldExec := waitHealthyFn, dbExec
 	t.Cleanup(func() { waitHealthyFn, dbExec = oldWait, oldExec })
@@ -833,19 +833,20 @@ func TestEnsureProjectDB(t *testing.T) {
 	dbExec = func(_, sql string) error { calls = append(calls, sql); return nil }
 	shop := &config.Project{Name: "shop", Services: []string{"mysql"}}
 	for _, c := range []struct {
-		p    *config.Project
-		on   bool
-		want []string
+		p        *config.Project
+		on, wait bool
+		want     []string
 	}{
-		{shop, true, []string{"wait lodev-mysql", "CREATE DATABASE IF NOT EXISTS `shop`"}},
-		{shop, false, nil},
-		{&config.Project{Name: "cli"}, true, nil},
+		{shop, true, true, []string{"wait lodev-mysql", "CREATE DATABASE IF NOT EXISTS `shop`"}},
+		{shop, true, false, []string{"CREATE DATABASE IF NOT EXISTS `shop`"}}, // servicesUp already waited it
+		{shop, false, true, nil},
+		{&config.Project{Name: "cli"}, true, true, nil},
 	} {
 		calls = nil
 		g, _ := config.ParseGlobal(nil)
 		g.AutoCreateDB = c.on
-		if err := ensureProjectDB(c.p, g); err != nil || !slices.Equal(calls, c.want) {
-			t.Errorf("%s on=%v: %q %v", c.p.Name, c.on, calls, err)
+		if err := ensureProjectDB(c.p, g, c.wait); err != nil || !slices.Equal(calls, c.want) {
+			t.Errorf("%s on=%v wait=%v: %q %v", c.p.Name, c.on, c.wait, calls, err)
 		}
 	}
 }
@@ -1202,13 +1203,13 @@ func TestEnsureServicesOtherDBOn(t *testing.T) {
 	t.Setenv("LODEV_HOME", t.TempDir())
 	writeGlobalFile(t, "ports:\n  mariadb: \"3306\"\nservices:\n  mysql: false\n  mariadb: true\n")
 	stubDocker(t, "")
-	defer func(o func() error) { servicesUpFn = o }(servicesUpFn)
+	defer func(o func(...string) error) { servicesUpFn = o }(servicesUpFn)
 	defer func(o func(string) bool) { containerRunning = o }(containerRunning)
 	ups := 0
-	servicesUpFn = func() error { ups++; return nil }
+	servicesUpFn = func(...string) error { ups++; return nil }
 	containerRunning = func(string) bool { return false }
 	const want = "project shop uses mysql, which is off while mariadb is on and a database publishes a host port: switch it with lodev config --remove-services=mysql --add-services=mariadb, or run lodev service enable mysql"
-	if err := ensureServices(&config.Project{Name: "shop", Services: []string{"mysql", "redis"}}); err == nil || err.Error() != want {
+	if _, err := ensureServices(&config.Project{Name: "shop", Services: []string{"mysql", "redis"}}); err == nil || err.Error() != want {
 		t.Fatalf("err %v", err)
 	}
 	if ups != 0 {
@@ -1226,5 +1227,24 @@ func TestNewProjectConfigFollowsGlobalSearch(t *testing.T) {
 	}
 	if !slices.Equal(p.Services, []string{"mysql", "redis", "elasticsearch"}) {
 		t.Errorf("services %v", p.Services)
+	}
+}
+
+// A cold start waits the database once, in servicesUp's "Shared services" block, before creating it.
+func TestStartWaitsDBOnce(t *testing.T) {
+	p, _ := startStubs(t, "services:\n  web:\n    networks: {lodev: {}, default: {}}\n")
+	p.Services = []string{"mysql"}
+	oldUp, oldExec := servicesUpFn, dbExec
+	t.Cleanup(func() { servicesUpFn, dbExec = oldUp, oldExec })
+	var calls []string
+	servicesUpFn = func(...string) error { calls = append(calls, "services up"); return nil }
+	containerRunning = func(c string) bool { return c != "lodev-mysql" }
+	waitHealthyFn = func(c string, _ time.Duration, _ string) error { calls = append(calls, "wait "+c); return nil }
+	dbExec = func(_, sql string) error { calls = append(calls, sql); return nil }
+	if err := start(p, startOpts{noHooks: true}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"services up", "CREATE DATABASE IF NOT EXISTS `shop`", "wait lodev-shop-web"}; !slices.Equal(calls, want) {
+		t.Errorf("calls %q, want %q", calls, want)
 	}
 }

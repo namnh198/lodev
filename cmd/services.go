@@ -109,7 +109,9 @@ func ensureDBConfig() error {
 // portCheck is checkPort for lodev doctor; swapped in tests.
 var portCheck = checkPort
 
-func servicesUp() error {
+// servicesUp starts and waits traefik, the enabled shared services and extra: services a project
+// needs while they are off globally, so one "Shared services" block shows them all.
+func servicesUp(extra ...string) error {
 	if err := dockerPing(); err != nil {
 		return err
 	}
@@ -160,18 +162,19 @@ func servicesUp() error {
 		return err
 	}
 	warnImageChange(g)
-	if err := prepareServiceData(g, g.EnabledServices()); err != nil {
+	svcs := append(g.EnabledServices(), extra...)
+	if err := prepareServiceData(g, svcs); err != nil {
 		return err
 	}
 	custom, err := customServices(servicesFullFile())
 	if err != nil {
 		return err
 	}
-	up := append(append([]string{"up", "-d", "traefik"}, g.EnabledServices()...), custom...)
+	up := append(append(append([]string{"up", "-d", "traefik"}, g.EnabledServices()...), custom...), extra...)
 	if err := servicesComposeUp(up); err != nil {
 		return err
 	}
-	if err := waitServicesFn(append([]string{"traefik"}, g.EnabledServices()...), g.ContainerWait()); err != nil {
+	if err := waitServicesFn(append([]string{"traefik"}, svcs...), g.ContainerWait()); err != nil {
 		return err
 	}
 	if err := writeServicesRoutes(); err != nil {
@@ -492,21 +495,6 @@ func checkDisable(svcs []string, g *config.Global) error {
 
 const volumesWarning = "This deletes all shared service data: MySQL, MariaDB, Redis, OpenSearch, Elasticsearch, RabbitMQ and MongoDB."
 
-// startService starts one shared service from the existing compose file.
-func startService(svc string) error {
-	g, err := config.LoadGlobal()
-	if err != nil {
-		return err
-	}
-	if err := prepareServiceData(g, []string{svc}); err != nil {
-		return err
-	}
-	if err := servicesCompose("up", "-d", svc); err != nil {
-		return err
-	}
-	return writeServicesRoutes()
-}
-
 // poweroff takes every running project down with its own compose file, then the shared services.
 func poweroff() error {
 	ui.Info("Powering off lodev: stopping all projects and shared services")
@@ -639,7 +627,7 @@ func init() {
 		Short:   "Start Traefik and all enabled shared services",
 		Args:    cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			if err := withLock(servicesUp); err != nil {
+			if err := withLock(func() error { return servicesUp() }); err != nil {
 				return err
 			}
 			return printServiceURLs()
@@ -729,7 +717,7 @@ func init() {
 			}
 			// phpMyAdmin's server list (PMA_HOSTS) follows the enabled databases.
 			if slices.Contains(svcs, "mysql") || slices.Contains(svcs, "mariadb") {
-				if err := withLock(servicesUp); err != nil {
+				if err := withLock(func() error { return servicesUp() }); err != nil {
 					return err
 				}
 			}
