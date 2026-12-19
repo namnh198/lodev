@@ -220,8 +220,9 @@ func waitForUser(p *config.Project, user string, timeout time.Duration) error {
 	}
 }
 
+// projectCompose runs a non-interactive compose call (up, down) on p in a stream block.
 func projectCompose(p *config.Project, sub ...string) error {
-	return dockerRun(docker.ComposeArgs(p.ComposeProject(), composeFile(p), sub...)...)
+	return composeStreamed(p.ComposeProject(), composeFile(p), sub...)
 }
 
 // newProjectConfig fills unset values from what is detected in root.

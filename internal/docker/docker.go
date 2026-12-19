@@ -120,6 +120,17 @@ func Stream(args []string, in io.Reader, out io.Writer) error {
 	return c.Run()
 }
 
+// RunTo runs docker with no stdin, its stdout and stderr into w.
+func RunTo(w io.Writer, args ...string) error {
+	c, err := command(args)
+	if err != nil {
+		return err
+	}
+	ui.Debug("$ %s %s", filepath.Base(c.Path), joinArgs(c.Args[1:]))
+	c.Stdout, c.Stderr = w, w
+	return c.Run()
+}
+
 // Pipe runs docker from | docker to, the terminal on to's stdout and both stderrs.
 func Pipe(from, to []string) error {
 	a, err := command(from)

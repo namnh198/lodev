@@ -23,9 +23,11 @@ var completeTimeout = 5 * time.Second
 // shippedCommands is the lowest layer: the command files embedded in lodev.
 var shippedCommands = commands.Shipped
 
-// hostRun runs a host command with the terminal attached; swapped in tests.
+// hostRun runs a host command, with the terminal attached unless its output is already set; swapped in tests.
 var hostRun = func(c *exec.Cmd) error {
-	c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if c.Stdout == nil {
+		c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
+	}
 	return c.Run()
 }
 

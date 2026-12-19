@@ -8,6 +8,7 @@ import (
 
 	"lodev/internal/config"
 	"lodev/internal/docker"
+	"lodev/internal/ui"
 )
 
 func servicesFile() string {
@@ -19,6 +20,19 @@ func servicesFullFile() string {
 
 // dockerRun is docker.Run, swappable in tests.
 var dockerRun = docker.Run
+
+// dockerRunTo runs docker with its output into a writer (a ui.Stream block); swapped in tests.
+var dockerRunTo = docker.RunTo
+
+// composeStreamed runs a non-interactive compose call in its own stream block; --progress plain
+// makes compose print lines instead of its own redrawing display.
+func composeStreamed(project, file string, sub ...string) error {
+	s := ui.Stream("compose " + sub[0] + " " + project)
+	args := docker.ComposeArgs(project, file, sub...)
+	err := dockerRunTo(s, append([]string{"compose", "--progress", "plain"}, args[1:]...)...)
+	s.End(err)
+	return err
+}
 
 // dockerPipe runs docker from | docker to; swapped in tests.
 var dockerPipe = docker.Pipe
@@ -41,12 +55,17 @@ func servicesComposeFile() string {
 	return ""
 }
 
+// servicesCompose runs a non-interactive compose call on the shared services in a stream block.
 func servicesCompose(sub ...string) error {
-	file := servicesComposeFile()
-	if file == "" {
-		file = servicesFile() // compose reports the missing file
+	return composeStreamed("lodev-services", servicesComposeTarget(), sub...)
+}
+
+// servicesComposeTarget is servicesComposeFile, else the generated file's path: compose reports it missing.
+func servicesComposeTarget() string {
+	if file := servicesComposeFile(); file != "" {
+		return file
 	}
-	return dockerRun(docker.ComposeArgs("lodev-services", file, sub...)...)
+	return servicesFile()
 }
 
 // writePrivate writes data readable by the user only; os.WriteFile alone keeps an existing file's mode.

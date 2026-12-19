@@ -21,6 +21,7 @@ import (
 
 	"lodev/internal/certs"
 	"lodev/internal/config"
+	"lodev/internal/docker"
 	"lodev/internal/registry"
 	"lodev/internal/templates"
 	"lodev/internal/ui"
@@ -687,7 +688,7 @@ func init() {
 		Short: "Follow logs of the shared services",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
-			return servicesCompose(append([]string{"logs", "-f"}, args...)...)
+			return dockerRun(docker.ComposeArgs("lodev-services", servicesComposeTarget(), append([]string{"logs", "-f"}, args...)...)...)
 		},
 	}
 

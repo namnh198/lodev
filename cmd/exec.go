@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"slices"
@@ -57,7 +58,7 @@ func runInService(service, user string, cmd []string) error {
 
 // runInProject runs cmd in service of p (web: as the project user, in its working_dir).
 func runInProject(p *config.Project, service, user string, cmd []string) error {
-	err := execIn(p, service, user, cmd)
+	err := execIn(p, service, user, cmd, nil)
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
 		os.Exit(exitErr.ExitCode())
@@ -78,10 +79,13 @@ func startIfStopped(p *config.Project) error {
 	return withLock(func() error { return startFn(p, startOpts{}) })
 }
 
-// execInWeb runs cmd in p's web container like `lodev exec`, returning its exit status as an error.
-func execInWeb(p *config.Project, cmd []string) error { return execIn(p, "web", "", cmd) }
+// execInWeb runs cmd in p's web container like `lodev exec`, returning its exit status as an error;
+// its output goes into w, or the terminal when w is nil.
+func execInWeb(p *config.Project, cmd []string, w io.Writer) error {
+	return execIn(p, "web", "", cmd, w)
+}
 
-func execIn(p *config.Project, service, user string, cmd []string) error {
+func execIn(p *config.Project, service, user string, cmd []string, w io.Writer) error {
 	if !containerRunning(p.WebContainer()) {
 		return errProjectNotRunning
 	}
@@ -94,6 +98,9 @@ func execIn(p *config.Project, service, user string, cmd []string) error {
 				return err
 			}
 		}
+	}
+	if w != nil {
+		return dockerRunTo(w, docker.ExecArgs(p.ComposeProject(), composeFile(p), service, user, workdir, false, cmd)...)
 	}
 	return dockerRun(docker.ExecArgs(p.ComposeProject(), composeFile(p), service, user, workdir, stdinTTY(), cmd)...)
 }
@@ -265,7 +272,7 @@ func xdebugTarget(action string, p *config.Project) bool {
 func setXdebug(p *config.Project, on bool) error {
 	state := map[bool]string{true: "on", false: "off"}[on]
 	if containerRunning(p.WebContainer()) {
-		if err := execIn(p, "web", "root", []string{"sh", "-c", xdebugScript(state)}); err != nil {
+		if err := execIn(p, "web", "root", []string{"sh", "-c", xdebugScript(state)}, nil); err != nil {
 			return err
 		}
 	} else {
@@ -282,7 +289,7 @@ func syncXdebug(p *config.Project) {
 	if !p.EnableXdebug {
 		state, script = "off", "[ ! -e /etc/php/$LODEV_PHP/cli/conf.d/99-lodev-xdebug.ini ] || { "+xdebugScript("off")+"; }"
 	}
-	if err := execIn(p, "web", "root", []string{"sh", "-c", script}); err != nil {
+	if err := execIn(p, "web", "root", []string{"sh", "-c", script}, nil); err != nil {
 		ui.Warn("could not switch Xdebug %s: %v (run lodev xdebug %s)", state, err, state)
 	}
 }

@@ -88,9 +88,11 @@ func runHooks(p *config.Project, event string) error {
 		if err := checkHookScript(event, s); err != nil {
 			return err
 		}
-		ui.Info("▶ %s: %s", event, s.label)
 		full := append([]string{"env", "LODEV_HOOK=" + event, "LODEV_PROJECT=" + p.Name}, s.cmd...)
-		if err := execInWeb(p, full); err != nil {
+		block := ui.Stream(event + ": " + s.label)
+		err := execInWeb(p, full, block)
+		block.End(err)
+		if err != nil {
 			return hookFailed(event, s.label, err)
 		}
 	}
@@ -109,11 +111,14 @@ func runHostHooks(name, root, event string) error {
 		if err := checkHookScript(event, s); err != nil {
 			return err
 		}
-		ui.Info("▶ %s: %s", event, s.label)
 		c := exec.Command(s.cmd[0])
 		c.Dir = globalHooksDir() // the project folder may be gone
 		c.Env = append(os.Environ(), "LODEV_HOOK="+event, "LODEV_PROJECT="+name, "LODEV_PROJECT_ROOT="+root)
-		if err := hostRun(c); err != nil {
+		block := ui.Stream(event + ": " + s.label)
+		c.Stdout, c.Stderr = block, block
+		err := hostRun(c)
+		block.End(err)
+		if err != nil {
 			return hookFailed(event, s.label, err)
 		}
 	}

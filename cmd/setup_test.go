@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -26,6 +27,8 @@ func TestMain(m *testing.M) {
 	waitHealthyFn = func(string, time.Duration, string) error { return nil }
 	waitServicesFn = func([]string, time.Duration) error { return nil }
 	dockerPing = func() error { return nil }
+	// Streamed docker calls land in whatever dockerRun a test stubs, args unchanged.
+	dockerRunTo = func(_ io.Writer, a ...string) error { return dockerRun(a...) }
 	os.Exit(m.Run())
 }
 

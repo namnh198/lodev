@@ -96,7 +96,7 @@ func TestServicesUp(t *testing.T) {
 	}
 	mustContain(t, (*host)[0], strings.Fields(domains)...)
 	if !slices.ContainsFunc(*runs, func(c string) bool {
-		return strings.HasPrefix(c, "compose --env-file "+os.DevNull+" -p lodev-services -f "+servicesFullFile()+" up -d traefik")
+		return strings.HasPrefix(c, "compose --progress plain --env-file "+os.DevNull+" -p lodev-services -f "+servicesFullFile()+" up -d traefik")
 	}) {
 		t.Errorf("no compose up: %v", *runs)
 	}

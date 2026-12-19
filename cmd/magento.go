@@ -94,5 +94,5 @@ func magentoAfterImport(p *config.Project, t dbTarget) error {
 		ui.Info("Magento: run php bin/magento cache:flush after lodev start")
 		return nil
 	}
-	return execInWeb(p, []string{"php", "bin/magento", "cache:flush"})
+	return execInWeb(p, []string{"php", "bin/magento", "cache:flush"}, nil)
 }

@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -24,8 +25,8 @@ func (e exitStatus) ExitCode() int { return int(e) }
 // command's last word to an error.
 func stubHookExec(t *testing.T, running bool, fail map[string]error) *[][]string {
 	t.Helper()
-	oldRun, oldUp, oldReady := dockerRun, containerRunning, userReady
-	t.Cleanup(func() { dockerRun, containerRunning, userReady = oldRun, oldUp, oldReady })
+	oldRun, oldTo, oldUp, oldReady := dockerRun, dockerRunTo, containerRunning, userReady
+	t.Cleanup(func() { dockerRun, dockerRunTo, containerRunning, userReady = oldRun, oldTo, oldUp, oldReady })
 	userReady = func(*config.Project, string) bool { return true }
 	containerRunning = func(string) bool { return running }
 	var got [][]string
@@ -36,6 +37,10 @@ func stubHookExec(t *testing.T, running bool, fail map[string]error) *[][]string
 		}
 		got = append(got, a[i:])
 		return fail[a[len(a)-1]]
+	}
+	dockerRunTo = func(w io.Writer, a ...string) error {
+		fmt.Fprintf(w, "ran %s\n", a[len(a)-1])
+		return dockerRun(a...)
 	}
 	return &got
 }
@@ -170,6 +175,27 @@ func TestHookFailureStops(t *testing.T) {
 	}
 	if len(*got) != 2 {
 		t.Errorf("ran %q after the failure", *got)
+	}
+}
+
+// Each step runs in its own stream block, its output inside; a failing block still fails the hook.
+func TestHookStepsStream(t *testing.T) {
+	p := hookProject(t, map[string][]config.HookStep{"post-start": {{Run: "one"}, {Run: "two"}}})
+	stubHookExec(t, true, map[string]error{"two": exitStatus(3)})
+	stubbed := dockerRunTo
+	dockerRunTo = func(w io.Writer, a ...string) error {
+		if !slices.Contains(a, "-T") { // a TTY exec cannot write into a pipe
+			t.Errorf("hook exec without -T: %q", a)
+		}
+		return stubbed(w, a...)
+	}
+	o, _, restore := ui.Capture(false)
+	defer restore()
+	if err := runHooks(p, "post-start"); err == nil || err.Error() != "hook post-start failed: two: exit status 3" {
+		t.Errorf("err = %v", err)
+	}
+	if got, want := o.String(), "post-start: one\nran one\n◇ post-start: one [0s]\npost-start: two\nran two\n■ post-start: two [0s]\n"; got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 

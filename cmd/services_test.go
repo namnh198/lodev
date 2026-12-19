@@ -3,6 +3,8 @@ package cmd
 import (
 	"bytes"
 	"errors"
+	"fmt"
+	"io"
 	"maps"
 	"net"
 	"os"
@@ -157,10 +159,10 @@ func TestPoweroff(t *testing.T) {
 	}
 	want := []string{
 		// compose itself stops and removes the project and reports each container.
-		"compose --env-file /dev/null -p lodev-a -f " + composeFile(a) + " down",
+		"compose --progress plain --env-file /dev/null -p lodev-a -f " + composeFile(a) + " down",
 		// No folder, no compose file: remove its containers by compose's project label.
 		"rm -f id1 id2",
-		"compose --env-file /dev/null -p lodev-services -f " + servicesFile() + " down",
+		"compose --progress plain --env-file /dev/null -p lodev-services -f " + servicesFile() + " down",
 	}
 	if !slices.Equal(*runs, want) {
 		t.Errorf("runs:\n%s", strings.Join(*runs, "\n"))
@@ -233,8 +235,8 @@ func TestServicesComposeFile(t *testing.T) {
 	os.WriteFile(servicesFullFile(), nil, 0o644)
 	servicesCompose("ps")
 	want := []string{
-		"compose --env-file /dev/null -p lodev-services -f " + servicesFile() + " ps",
-		"compose --env-file /dev/null -p lodev-services -f " + servicesFullFile() + " ps",
+		"compose --progress plain --env-file /dev/null -p lodev-services -f " + servicesFile() + " ps",
+		"compose --progress plain --env-file /dev/null -p lodev-services -f " + servicesFullFile() + " ps",
 	}
 	if !slices.Equal(*calls, want) {
 		t.Errorf("calls %v", *calls)
@@ -842,7 +844,7 @@ func TestPoweroffOldServicesFiles(t *testing.T) {
 	if err := poweroff(); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"compose --env-file /dev/null -p lodev-services -f " + filepath.Join(dir, "compose-full.yaml") + " down"}
+	want := []string{"compose --progress plain --env-file /dev/null -p lodev-services -f " + filepath.Join(dir, "compose-full.yaml") + " down"}
 	if !slices.Equal(*runs, want) {
 		t.Errorf("runs %q, want %q", *runs, want)
 	}
@@ -977,5 +979,36 @@ func TestEnableServicesTypedMappingWarning(t *testing.T) {
 		if got := strings.Contains(e.String(), "rejects typed mappings"); got != (c.want != "") || (c.want != "" && !strings.Contains(e.String(), c.want)) {
 			t.Errorf("%s %q: stderr %q", c.svc, c.global, e.String())
 		}
+	}
+}
+
+// Compose calls run in a stream block with plain progress lines; logs -f stays on the terminal.
+func TestServicesComposeStreamsLogsAttached(t *testing.T) {
+	t.Setenv("LODEV_HOME", t.TempDir())
+	oldRun, oldTo := dockerRun, dockerRunTo
+	t.Cleanup(func() { dockerRun, dockerRunTo = oldRun, oldTo })
+	var attached, streamed []string
+	dockerRun = func(a ...string) error { attached = append(attached, strings.Join(a, " ")); return nil }
+	dockerRunTo = func(w io.Writer, a ...string) error {
+		streamed = append(streamed, strings.Join(a, " "))
+		fmt.Fprintln(w, "Container lodev-redis Error")
+		return errors.New("exit status 1")
+	}
+	o, _, restore := ui.Capture(false)
+	defer restore()
+	if err := servicesCompose("up", "-d", "redis"); err == nil || err.Error() != "exit status 1" {
+		t.Errorf("err = %v", err)
+	}
+	if want := []string{"compose --progress plain --env-file /dev/null -p lodev-services -f " + servicesFile() + " up -d redis"}; !slices.Equal(streamed, want) {
+		t.Errorf("streamed %q, want %q", streamed, want)
+	}
+	if got, want := o.String(), "compose up lodev-services\nContainer lodev-redis Error\n■ compose up lodev-services [0s]\n"; got != want {
+		t.Errorf("output %q, want %q", got, want)
+	}
+	if err := runRoot(t, "service", "logs", "redis"); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"compose --env-file /dev/null -p lodev-services -f " + servicesFile() + " logs -f redis"}; !slices.Equal(attached, want) {
+		t.Errorf("attached %q, want %q", attached, want)
 	}
 }

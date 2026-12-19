@@ -72,6 +72,9 @@ echo "removed $LODEV_PROJECT ($LODEV_PROJECT_ROOT)" >> ~/lodev-removed.log
 ## Running
 
 - Steps get `LODEV_HOOK` and `LODEV_PROJECT`.
+- Each step runs in its own block titled `<event>: <step>`. On a terminal the block shows the step's last 5 output lines while it runs, then collapses to `◇ <event>: <step> [<elapsed>]`.
+- A failing step shows `■ <event>: <step> [<elapsed>]` followed by its full output.
+- Piped output, CI, and `LODEV_DEBUG=1` print the step's raw output as it comes, between its title and its `◇`/`■` line.
 - A failing step stops the remaining ones, and lodev exits with an error.
 - The command itself is not undone.
 - A hook needs the web container running. Without it, the step fails with `hook <event>: lodev-<name>-web is not running`.

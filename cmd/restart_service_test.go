@@ -27,7 +27,7 @@ func TestRestartServices(t *testing.T) {
 	composeConfig = func(...string) (string, error) { return "services:\n  web: {}\n  worker: {}\n  solr: {}\n", nil }
 	calls := stubDocker(t, "")
 	restarts := stubStart(t)
-	up := "compose --env-file /dev/null -p lodev-shop -f " + composeFull(p) + " up -d --force-recreate --no-deps"
+	up := "compose --progress plain --env-file /dev/null -p lodev-shop -f " + composeFull(p) + " up -d --force-recreate --no-deps"
 
 	for _, c := range []struct {
 		args          []string
