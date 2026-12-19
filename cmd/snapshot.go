@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -93,9 +94,9 @@ func checkSnapshotFile(path string) error {
 }
 
 type snapshotEntry struct {
-	name string
-	meta snapshotMeta
-	size int64
+	name, dir string
+	meta      snapshotMeta
+	size      int64
 }
 
 // snapshotsOf lists a project's snapshots, newest first.
@@ -114,7 +115,7 @@ func snapshotsOf(project string) ([]snapshotEntry, error) {
 		if err != nil {
 			continue // not a snapshot (or a half one)
 		}
-		e := snapshotEntry{name: d.Name()}
+		e := snapshotEntry{name: d.Name(), dir: dir}
 		if json.Unmarshal(b, &e.meta) != nil {
 			continue
 		}
@@ -236,12 +237,13 @@ func swapSnapshot(project, name, tmp string, replace bool) error {
 	return os.RemoveAll(old)
 }
 
-// restoreSnapshot loads services' dumps from snapshot name over p's databases. Every file is
+// restoreSnapshot loads services' dumps from snapshot s over p's databases. Every file is
 // checked before the first drop, so a damaged snapshot changes nothing.
-func restoreSnapshot(p *config.Project, name string, services []string) error {
+func restoreSnapshot(p *config.Project, s snapshotEntry, services []string) error {
+	name := s.name
 	paths := map[string]string{} // the file checked is the file restored
 	for _, svc := range services {
-		paths[svc] = snapshotPath(snapshotDir(p.Name, name), svc)
+		paths[svc] = snapshotPath(s.dir, svc)
 		if err := checkSnapshotFile(paths[svc]); err != nil {
 			return fmt.Errorf("snapshot %s: %s is damaged (%w); nothing was changed", name, filepath.Base(paths[svc]), err)
 		}
@@ -266,7 +268,7 @@ func restoreSnapshot(p *config.Project, name string, services []string) error {
 
 // resetDBs keeps p's databases in a pre-reset snapshot, then drops them and creates the SQL one
 // empty again, ready for the seed.
-func resetDBs(p *config.Project) error {
+func resetDBs(p *config.Project, seed *snapshotEntry) error {
 	if err := createSnapshot(p, "pre-reset-"+time.Now().Format("20060102-150405"), false); err != nil {
 		return err
 	}
@@ -280,7 +282,7 @@ func resetDBs(p *config.Project) error {
 			}
 		}
 	}
-	if _, ok := seedOf(p.Name); !ok {
+	if seed == nil {
 		ui.Info("no seed snapshot: the databases of %s are empty (lodev snapshot create %s makes one)", p.Name, seedSnapshot)
 	}
 	return nil
@@ -289,20 +291,24 @@ func resetDBs(p *config.Project) error {
 // seedSnapshot is the snapshot start loads into a project database that has no tables.
 const seedSnapshot = "seed"
 
-// seedOf is project's seed snapshot, if it has one.
-func seedOf(project string) (snapshotEntry, bool) {
+// seedOf is the snapshot start seeds project from: name (--seed-snapshot), which must exist, or
+// else the one named seed, if the project has it (nil if not).
+func seedOf(project, name string) (*snapshotEntry, error) {
 	snaps, _ := snapshotsOf(project)
-	i := slices.IndexFunc(snaps, func(s snapshotEntry) bool { return s.name == seedSnapshot })
-	if i < 0 {
-		return snapshotEntry{}, false
+	i := slices.IndexFunc(snaps, func(s snapshotEntry) bool { return s.name == cmp.Or(name, seedSnapshot) })
+	switch {
+	case i >= 0:
+		return &snaps[i], nil
+	case name == "":
+		return nil, nil
 	}
-	return snaps[i], true
+	return nil, fmt.Errorf("no snapshot %s for %s (lodev snapshot list shows them)", name, project)
 }
 
 // waitSeedDBs waits for the databases a reset or the seed will touch. With auto_create_db on,
 // ensureProjectDB has already waited for the SQL one.
-func waitSeedDBs(p *config.Project, g *config.Global, reset bool) error {
-	if _, ok := seedOf(p.Name); !ok && !reset {
+func waitSeedDBs(p *config.Project, g *config.Global, reset bool, seed *snapshotEntry) error {
+	if seed == nil && !reset {
 		return nil
 	}
 	for _, t := range snapshotTargets(p) {
@@ -319,9 +325,8 @@ func waitSeedDBs(p *config.Project, g *config.Global, reset bool) error {
 // seedEmptyDBs restores the seed snapshot into each of p's databases that is empty, and reports
 // whether it restored any. A failure only warns: the site still starts, and an empty database
 // gets the seed again on the next start.
-func seedEmptyDBs(p *config.Project) bool {
-	seed, ok := seedOf(p.Name)
-	if !ok {
+func seedEmptyDBs(p *config.Project, seed *snapshotEntry) bool {
+	if seed == nil {
 		return false
 	}
 	var empty []string
@@ -341,11 +346,11 @@ func seedEmptyDBs(p *config.Project) bool {
 	if len(empty) == 0 {
 		return false
 	}
-	if err := restoreSnapshot(p, seedSnapshot, empty); err != nil {
-		ui.Warn("seed: %v; run lodev snapshot restore %s to try again", err, seedSnapshot)
+	if err := restoreSnapshot(p, *seed, empty); err != nil {
+		ui.Warn("seed: %v; run lodev snapshot restore %s to try again", err, seed.name)
 		return false
 	}
-	ui.Success("Seeded %s (%s) from snapshot %s", p.DBName(), strings.Join(empty, ", "), seedSnapshot)
+	ui.Success("Seeded %s (%s) from snapshot %s", p.DBName(), strings.Join(empty, ", "), seed.name)
 	return true
 }
 
@@ -436,7 +441,7 @@ func newSnapshotCmd() *cobra.Command {
 			if yes, _ := c.Flags().GetBool("yes"); !yes && !confirmTyped(fmt.Sprintf("Restore %s over %s? Type 'yes':", s.name, strings.Join(over, ", ")), "yes") {
 				return errors.New("aborted")
 			}
-			if err := restoreSnapshot(p, s.name, s.meta.Services); err != nil {
+			if err := restoreSnapshot(p, s, s.meta.Services); err != nil {
 				return err
 			}
 			ui.Success("Restored %s into %s", s.name, strings.Join(over, ", "))

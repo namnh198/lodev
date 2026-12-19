@@ -436,11 +436,19 @@ func ensureServices(p *config.Project) error {
 }
 
 // startOpts picks the images start rebuilds without the layer cache, whether hooks run, and
-// whether start drops the project's databases and loads the seed (resetDB).
-type startOpts struct{ project, base, noHooks, resetDB bool }
+// whether start drops the project's databases and loads the seed (resetDB), and the snapshot it
+// seeds from instead of the one named seed.
+type startOpts struct {
+	project, base, noHooks, resetDB bool
+	seed                            string
+}
 
 func start(p *config.Project, rebuild startOpts) error {
 	if err := checkLodevVersion(p); err != nil {
+		return err
+	}
+	seed, err := seedOf(p.Name, rebuild.seed)
+	if err != nil {
 		return err
 	}
 	user, from := p.ContainerUser()
@@ -476,17 +484,19 @@ func start(p *config.Project, rebuild startOpts) error {
 	if err := ensureProjectDB(p, g); err != nil {
 		return err
 	}
-	if g.AutoCreateDB || rebuild.resetDB {
-		if err := waitSeedDBs(p, g, rebuild.resetDB); err != nil {
+	// An explicit --seed-snapshot seeds even with auto_create_db off.
+	seeding := g.AutoCreateDB || rebuild.resetDB || rebuild.seed != ""
+	if seeding {
+		if err := waitSeedDBs(p, g, rebuild.resetDB, seed); err != nil {
 			return err
 		}
 	}
 	if rebuild.resetDB {
-		if err := resetDBs(p); err != nil {
+		if err := resetDBs(p, seed); err != nil {
 			return err
 		}
 	}
-	seeded := (g.AutoCreateDB || rebuild.resetDB) && seedEmptyDBs(p)
+	seeded := seeding && seedEmptyDBs(p, seed)
 	if p.Webserver != "none" {
 		if err := writeWebserverConf(p); err != nil {
 			return err
@@ -757,6 +767,10 @@ func restartProject(p *config.Project, o startOpts) error {
 	if err := checkLodevVersion(p); err != nil {
 		return err
 	}
+	// A missing --seed-snapshot fails before the stop, not after it.
+	if _, err := seedOf(p.Name, o.seed); err != nil {
+		return err
+	}
 	// A stopped project has nothing to prepare for its stop.
 	if !o.noHooks && containerRunning(p.WebContainer()) {
 		if err := runHooks(p, "pre-stop"); err != nil {
@@ -906,6 +920,7 @@ func init() {
 	createCmd.Flags().BoolVar(&createYes, "yes", false, "approve the commands the project's repo runs")
 
 	var rebuild, rebuildBase, startAll, startNoHooks, resetDB, startYes bool
+	var startSeed string
 	startCmd := &cobra.Command{
 		Use:     "start [name]",
 		Aliases: []string{"up"},
@@ -933,7 +948,7 @@ func init() {
 				return err
 			}
 			// --rebuild-base cleans the project image too: it is built on the base.
-			opts := startOpts{project: rebuild || rebuildBase, base: rebuildBase, noHooks: startNoHooks, resetDB: resetDB}
+			opts := startOpts{project: rebuild || rebuildBase, base: rebuildBase, noHooks: startNoHooks, resetDB: resetDB, seed: startSeed}
 			return withLock(func() error { return startFn(p, opts) })
 		},
 	}
@@ -943,9 +958,11 @@ func init() {
 	startCmd.Flags().BoolVar(&startNoHooks, "no-hooks", false, "do not run the post-start hooks")
 	startCmd.Flags().BoolVar(&resetDB, "reset-db", false, "snapshot the project's databases to pre-reset-<time>, drop them and load the seed snapshot")
 	startCmd.Flags().BoolVar(&startYes, "yes", false, "do not ask before --reset-db drops the databases")
+	startCmd.Flags().StringVar(&startSeed, "seed-snapshot", "", "seed the empty databases from this snapshot instead of the one named seed")
 	startCmd.MarkFlagsMutuallyExclusive("all", "rebuild")
 	startCmd.MarkFlagsMutuallyExclusive("all", "reset-db")
 	startCmd.MarkFlagsMutuallyExclusive("all", "rebuild-base")
+	startCmd.MarkFlagsMutuallyExclusive("all", "seed-snapshot")
 
 	var stopNoHooks bool
 	stopCmd := &cobra.Command{
@@ -970,9 +987,9 @@ func init() {
 
 	var restartAll bool
 	var restartNoHooks bool
-	var restartServices string
+	var restartServices, restartSeed string
 	restart := func(p *config.Project) error {
-		o := startOpts{noHooks: restartNoHooks}
+		o := startOpts{noHooks: restartNoHooks, seed: restartSeed}
 		if restartNoHooks {
 			return restartProject(p, o)
 		}
@@ -1002,7 +1019,10 @@ func init() {
 	restartCmd.Flags().BoolVar(&restartAll, "all", false, "restart every project lodev knows")
 	restartCmd.Flags().BoolVar(&restartNoHooks, "no-hooks", false, "do not run the pre-stop and post-start hooks")
 	restartCmd.Flags().StringVarP(&restartServices, "service", "s", "", "recreate only these comma-separated services, without hooks (a list with web restarts everything)")
+	restartCmd.Flags().StringVar(&restartSeed, "seed-snapshot", "", "seed the empty databases from this snapshot instead of the one named seed")
 	restartCmd.MarkFlagsMutuallyExclusive("all", "service")
+	restartCmd.MarkFlagsMutuallyExclusive("all", "seed-snapshot")
+	restartCmd.MarkFlagsMutuallyExclusive("service", "seed-snapshot")
 
 	var dropDB, keepData, dropVolumes, yes, removeNoHooks bool
 	removeCmd := &cobra.Command{

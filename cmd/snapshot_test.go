@@ -478,3 +478,81 @@ func TestStartResetDBFlags(t *testing.T) {
 		})
 	}
 }
+
+// --seed-snapshot=<name> seeds the empty databases from that snapshot instead of "seed".
+func TestStartSeedSnapshotByName(t *testing.T) {
+	p, restored, _, _ := seedStart(t, map[string]bool{"mysql": true, "mongodb": true})
+	os.RemoveAll(snapshotDir("shop", "seed"))
+	writeSnapshot(t, "golden", time.Now(), "mysql")
+	out, _, restore := ui.Capture(false)
+	defer restore()
+	if err := start(p, startOpts{seed: "golden"}); err != nil || !slices.Equal(*restored, []string{"dump of mysql"}) {
+		t.Fatalf("restored %q %v", *restored, err)
+	}
+	mustContain(t, out.String(), "Seeded shop (mysql) from snapshot golden")
+	*restored = nil
+	if err := start(p, startOpts{}); err != nil || len(*restored) != 0 {
+		t.Errorf("without the flag, only a snapshot named seed seeds: %q %v", *restored, err)
+	}
+}
+
+// A seed that is not there stops start before it builds or starts anything.
+func TestStartSeedSnapshotMissing(t *testing.T) {
+	p, restored, _, _ := seedStart(t, map[string]bool{"mysql": true})
+	built := false
+	ensurePHPImage = func(string, string, bool) error { built = true; return nil }
+	err := start(p, startOpts{seed: "nope"})
+	if err == nil || err.Error() != "no snapshot nope for shop (lodev snapshot list shows them)" || built || len(*restored) != 0 {
+		t.Errorf("built %v, restored %q, %v", built, *restored, err)
+	}
+}
+
+// --reset-db with --seed-snapshot drops the databases and loads that snapshot.
+func TestStartResetDBSeedSnapshot(t *testing.T) {
+	p, restored, _, _ := seedStart(t, map[string]bool{"mysql": true, "mongodb": true})
+	os.RemoveAll(snapshotDir("shop", "seed"))
+	writeSnapshot(t, "golden", time.Now(), "mongodb")
+	if err := start(p, startOpts{resetDB: true, seed: "golden", noHooks: true}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(*restored, []string{"dump of mongodb"}) {
+		t.Errorf("restored %q", *restored)
+	}
+}
+
+func TestSeedSnapshotFlags(t *testing.T) {
+	for _, cmd := range []string{"start", "restart"} {
+		t.Run(cmd+" --all", func(t *testing.T) {
+			stubStart(t)
+			want := "if any flags in the group [all seed-snapshot] are set none of the others can be; [all seed-snapshot] were all set"
+			if err := runRoot(t, cmd, "--seed-snapshot=golden", "--all"); err == nil || err.Error() != want {
+				t.Errorf("%v", err)
+			}
+		})
+		t.Run(cmd, func(t *testing.T) {
+			got := stubStart(t)
+			register(t, "shop", newShop(t))
+			var seed string
+			startFn = func(_ *config.Project, o startOpts) error { seed = o.seed; return nil }
+			restartFn = startFn
+			if err := runRoot(t, cmd, "--seed-snapshot=golden"); err != nil || seed != "golden" || len(*got) != 0 {
+				t.Errorf("seed %q, stubbed %q, %v", seed, *got, err)
+			}
+		})
+	}
+}
+
+// restart checks --seed-snapshot before it stops the project, so a typo leaves the site up.
+func TestRestartSeedSnapshotMissingStopsNothing(t *testing.T) {
+	root := newShop(t)
+	p, _ := config.LoadProject(root)
+	got := stubStart(t)
+	oldRun := dockerRun
+	t.Cleanup(func() { dockerRun = oldRun })
+	var stopped bool
+	dockerRun = func(...string) error { stopped = true; return nil }
+	err := restartProject(p, startOpts{seed: "nope"})
+	if err == nil || err.Error() != "no snapshot nope for shop (lodev snapshot list shows them)" || stopped || len(*got) != 0 {
+		t.Errorf("stopped %v, started %q, %v", stopped, *got, err)
+	}
+}
