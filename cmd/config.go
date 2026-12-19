@@ -230,8 +230,8 @@ func projectJSON(p *config.Project, overrides []string) any {
 		VolumeDirs                []string `json:"volume_dirs"`
 		Overrides                 []string `json:"overrides"`
 	}{p.Name, p.Type, p.PHP, p.Webserver, p.Docroot, p.EffectiveContainerPort(), list(p.Domains), list(p.Services),
-		p.NodeJS, list(p.PHPExtensions), list(p.Packages), p.User, p.WorkDir(), p.IDEServerName(), p.EnableXdebug,
-		p.OpcacheValidateTimestamps == nil || *p.OpcacheValidateTimestamps, p.Varnish, p.VarnishVersion, p.Cron,
+		p.NodeJS, list(p.PHPExtensions), list(p.Packages), p.User, p.WorkDir(), p.IDEServerName(), localValue(p, "enable_xdebug"),
+		localValue(p, "opcache_validate_timestamps"), p.Varnish, p.VarnishVersion, p.Cron,
 		p.PerformanceMode, list(p.VolumeDirs), overrides}
 }
 

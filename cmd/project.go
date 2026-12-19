@@ -1097,11 +1097,6 @@ func init() {
 				}
 				projects = append(projects, project{name, status(name), typ, append([]string{}, e.Domains...), e.Path})
 			}
-			// The projects are listed either way; a broken global config only hides the services.
-			services, svcErr := sharedServiceRows()
-			if svcErr != nil {
-				ui.Warn("shared services not listed: %v", svcErr)
-			}
 			if listJSON {
 				type service struct {
 					Name    string `json:"name"`
@@ -1112,7 +1107,11 @@ func init() {
 					Projects []project `json:"projects"`
 					Services []service `json:"services"`
 				}{projects, []service{}}
-				for _, r := range services {
+				rows, err := sharedServiceRows()
+				if err != nil { // the projects are listed; a broken global config only hides the services
+					ui.Warn("shared services not listed: %v", err)
+				}
+				for _, r := range rows {
 					out.Services = append(out.Services, service{r[0], r[1], r[2]})
 				}
 				return printJSON(c.OutOrStdout(), out)
@@ -1127,11 +1126,8 @@ func init() {
 			}
 			printTable(c.OutOrStdout(), []string{"NAME", "STATUS", "TYPE", "DOMAINS", "PATH"}, rows)
 			fmt.Fprintln(c.OutOrStdout())
-			if svcErr == nil {
-				for _, r := range services {
-					r[1] = paintStatus(r[1])
-				}
-				printTable(c.OutOrStdout(), []string{"NAME", "STATUS", "URL/PORT"}, services)
+			if err := printServices(c.OutOrStdout()); err != nil { // the projects are listed; a broken global config only hides the services
+				ui.Warn("shared services not listed: %v", err)
 			}
 			return nil
 		},
