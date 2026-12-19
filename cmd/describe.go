@@ -214,7 +214,8 @@ func describeTarget(args []string) (*config.Project, error) {
 }
 
 func init() {
-	rootCmd.AddCommand(&cobra.Command{
+	var asJSON bool
+	c := &cobra.Command{
 		Use:     "describe [project]",
 		Aliases: []string{"status", "st", "desc"},
 		Short:   "Show a project's URLs, services and how to reach them",
@@ -229,6 +230,9 @@ func init() {
 				return err
 			}
 			extra, _ := projectExtraServices(p) // Docker down: no extra rows, like the other states
+			if asJSON {
+				return printJSON(c.OutOrStdout(), describe(p, g, containerState, extra))
+			}
 			primary := ""
 			if d := p.WebDomains(); len(d) > 0 {
 				primary = " https://" + d[0]
@@ -239,5 +243,7 @@ func init() {
 			printTable(w, []string{"SERVICE", "STAT", "URL/PORT", "INFO"}, describeRows(p, g, containerState, extra))
 			return nil
 		},
-	})
+	}
+	c.Flags().BoolVarP(&asJSON, "json", "j", false, "print JSON: the project, its services with their addresses and credentials, and the shared tools")
+	rootCmd.AddCommand(c)
 }

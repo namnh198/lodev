@@ -109,3 +109,36 @@ func TestListTableUnchanged(t *testing.T) {
 		t.Errorf("table:\n%s %v", out, err)
 	}
 }
+
+func TestDescribeJSON(t *testing.T) {
+	root := newShop(t)
+	register(t, "shop", root)
+	var got projectDescription
+	out, err := runOut(t, "describe", "-j")
+	if err != nil {
+		t.Fatal(err)
+	}
+	decodeJSON(t, out, &got)
+	if got.Name != "shop" || got.Path != root || got.Type != "php" || got.PHP != "8.3" || !slices.Equal(got.URLs, []string{"https://shop.test"}) {
+		t.Errorf("project %+v", got)
+	}
+	want := []describedService{
+		{Name: "web", Status: "stopped", URL: "https://shop.test", InDocker: "web:80"},
+		{Name: "mysql", Status: "stopped", InDocker: "mysql:3306", Image: "mysql:8.0", User: "root", Password: "root", Database: "shop"},
+	}
+	if !slices.Equal(got.Services, want) {
+		t.Errorf("services\n got %+v\nwant %+v", got.Services, want)
+	}
+	if !slices.Contains(got.Tools, describedTool{Name: "Mailpit", URL: "https://mailpit.test", SMTP: "mailpit:1025"}) {
+		t.Errorf("tools %+v", got.Tools)
+	}
+	// Keys are snake_case and a field with nothing in it is still there, so scripts need no guessing.
+	for _, k := range []string{`"in_docker": "web:80"`, `"performance_mode": `, `"volume_dirs": [`, `"host": ""`} {
+		mustContain(t, out, k)
+	}
+	// A registered project by name, from any folder.
+	t.Chdir(t.TempDir())
+	if out, err := runOut(t, "describe", "shop", "--json"); err != nil || !strings.Contains(out, `"name": "shop"`) {
+		t.Errorf("describe shop --json: %s %v", out, err)
+	}
+}
