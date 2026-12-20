@@ -4,41 +4,80 @@ import (
 	"bytes"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 )
 
 // streamWindow is how many of the latest output lines a running block shows.
 const streamWindow = 5
 
+// streamTick is how often a running block redraws its elapsed time; 0 turns the clock off.
+var streamTick = time.Second
+
 // Streamed is a titled block that takes a command's output as an io.Writer. On a terminal (debug
 // off) it shows the last lines under a ◆ header, then collapses to ◇ or dumps everything after ■;
 // otherwise the output goes straight through between the title and the finish line.
 type Streamed struct {
-	title   string
-	start   time.Time
-	live    bool
-	full    bytes.Buffer // live: all output, for the failure dump
-	partial string       // live: the line not yet ended
-	window  []string
-	lastNL  bool // plain: the last byte written ended a line
-	lastCR  bool // live: the last byte written was \r, so a leading \n ends no new line
+	mu           sync.Mutex // Write, End and the clock all redraw the block
+	stop, exited chan struct{}
+	title        string
+	start        time.Time
+	live         bool
+	full         bytes.Buffer // live: all output, for the failure dump
+	partial      string       // live: the line not yet ended
+	window       []string
+	lastNL       bool // plain: the last byte written ended a line
+	lastCR       bool // live: the last byte written was \r, so a leading \n ends no new line
 }
 
 // Stream starts a block titled title.
 func Stream(title string) *Streamed {
 	s := &Streamed{title: title, start: now(), live: err.isTerm() && !debug, lastNL: true}
-	if s.live {
-		head := fit(glyphActive+"  "+title, termWidth(err.w))
-		fmt.Fprintf(err.w, "\r\x1b[2K%s%s\n", err.paint(colorActive, glyphActive), head[len(glyphActive):])
-	} else {
+	if !s.live {
 		fmt.Fprintln(err.w, title)
+		return s
+	}
+	fmt.Fprint(err.w, "\r\x1b[2K"+s.header(title))
+	if streamTick > 0 {
+		s.stop, s.exited = make(chan struct{}), make(chan struct{})
+		go s.tick()
 	}
 	return s
+}
+
+// header is the ◆ line with text, cut to the terminal width.
+func (s *Streamed) header(text string) string {
+	head := fit(glyphActive+"  "+text, termWidth(err.w))
+	return err.paint(colorActive, glyphActive) + head[len(glyphActive):] + "\n"
+}
+
+// tick redraws the header with the elapsed time until End stops it; the cursor ends back under the window.
+func (s *Streamed) tick() {
+	defer close(s.exited)
+	t := time.NewTicker(streamTick)
+	defer t.Stop()
+	for {
+		select {
+		case <-s.stop:
+			return
+		case <-t.C:
+			s.mu.Lock()
+			down := ""
+			if n := len(s.window); n > 0 {
+				down = fmt.Sprintf("\x1b[%dB", n)
+			}
+			elapsed := now().Sub(s.start).Round(time.Second)
+			fmt.Fprintf(err.w, "\x1b[%dA\r\x1b[2K%s%s", len(s.window)+1, s.header(fmt.Sprintf("%s [%s]", s.title, elapsed)), down)
+			s.mu.Unlock()
+		}
+	}
 }
 
 // Write takes output, on stderr like ui.Note; exec.Cmd writes from one goroutine when Stdout and
 // Stderr are the same writer.
 func (s *Streamed) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if !s.live {
 		if len(p) > 0 {
 			s.lastNL = p[len(p)-1] == '\n'
@@ -83,6 +122,12 @@ func (s *Streamed) Write(p []byte) (int, error) {
 // End finishes the block: ◇ title [elapsed] when err is nil, else ■ title [elapsed] and, on a
 // terminal, the whole output. On a terminal a success keeps the kept lines under the title.
 func (s *Streamed) End(failure error, kept ...string) {
+	if s.stop != nil {
+		close(s.stop)
+		<-s.exited // the clock takes the lock, so wait for it unlocked
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	code, icon := colorDone, glyphDone
 	if failure != nil {
 		code, icon = colorFail, glyphFail

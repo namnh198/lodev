@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -162,5 +163,31 @@ func TestStreamPlainDoesNotRepeatKeptLines(t *testing.T) {
 	s.End(nil, "a removed")
 	if got, want := o.String(), "compose down\nContainer a Removed\n◇ compose down [12s]\n"; got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// A running block redraws its header with the elapsed time, so a command that prints nothing still shows it runs.
+func TestStreamLiveHeaderShowsElapsed(t *testing.T) {
+	_, o := setup(t, false, false)
+	setTTY(true)
+	clock(t)
+	streamTick = time.Millisecond
+	s := Stream("dump shop (mysql)")
+	fmt.Fprint(s, "a\nb\n")
+	redraw := regexp.MustCompile(`\x1b\[3A\r\x1b\[2K◆  dump shop \(mysql\) \[\d+s\]\n\x1b\[2B`)
+	for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(time.Millisecond) {
+		s.mu.Lock()
+		ok := redraw.MatchString(o.String())
+		s.mu.Unlock()
+		if ok {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no elapsed header redraw in %q", o.String())
+		}
+	}
+	s.End(nil)
+	if got := o.String(); !regexp.MustCompile(`◇  dump shop \(mysql\) \[\d+s\]\n\x1b\[J$`).MatchString(got) {
+		t.Errorf("block not finished: %q", got)
 	}
 }

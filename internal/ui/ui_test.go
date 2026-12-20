@@ -10,7 +10,9 @@ func setup(t *testing.T, outColor, errColor bool) (out, err *bytes.Buffer) {
 	out, err = &bytes.Buffer{}, &bytes.Buffer{}
 	setOutput(out, err, outColor, errColor)
 	SetDebug(false)
-	t.Cleanup(func() { setOutput(nil, nil, false, false); SetDebug(false) })
+	oldTick := streamTick
+	streamTick = 0 // no clock redraws unless a test asks for them
+	t.Cleanup(func() { setOutput(nil, nil, false, false); SetDebug(false); streamTick = oldTick })
 	return
 }
 
