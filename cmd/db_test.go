@@ -22,7 +22,7 @@ func stubDBStream(t *testing.T, dump string) (calls *[][]string, stdin *bytes.Bu
 	t.Cleanup(func() { dockerStream, containerRunning, dockerOutput, dbExec, dbVersion = os, or, oo, oe, ov })
 	var c [][]string
 	in := &bytes.Buffer{}
-	dockerStream = func(args []string, r io.Reader, w io.Writer) error {
+	dockerStream = func(args []string, r io.Reader, w, _ io.Writer) error {
 		c = append(c, args)
 		if r != nil {
 			io.Copy(in, r)
@@ -327,5 +327,30 @@ func TestDBExportExtraCommand(t *testing.T) {
 	}
 	if _, err := os.Stat(out); !os.IsNotExist(err) || len(*calls) != n {
 		t.Errorf("bad quote still ran: file %v, calls %d→%d", err, n, len(*calls))
+	}
+}
+
+// The client's stderr goes into a block titled after the database, so a slow dump or import shows it runs.
+func TestDBExportImportStreamClientStderr(t *testing.T) {
+	newShop(t)
+	stubDBStream(t, "x")
+	dockerStream = func(args []string, r io.Reader, w, e io.Writer) error {
+		if w != nil {
+			io.WriteString(w, "x")
+		}
+		if r != nil {
+			io.Copy(io.Discard, r)
+		}
+		io.WriteString(e, args[5]+": [Warning] slow\n") // exec -i -e MYSQL_PWD=root <container> <client>
+		return nil
+	}
+	f := filepath.Join(t.TempDir(), "d.sql")
+	_, stderr, err := runConfig(t, newDBExportCmd, "-f", f)
+	if want := "dump shop (mysql)\nmysqldump: [Warning] slow\n◇ dump shop (mysql) [0s]\n"; err != nil || stderr != want {
+		t.Errorf("export: %q %v, want %q", stderr, err, want)
+	}
+	_, stderr, err = runConfig(t, newDBImportCmd, "-f", f, "--no-magento")
+	if want := "import shop (mysql)\nmysql: [Warning] slow\n◇ import shop (mysql) [0s]\n"; err != nil || stderr != want {
+		t.Errorf("import: %q %v, want %q", stderr, err, want)
 	}
 }

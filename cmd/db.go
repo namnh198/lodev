@@ -15,6 +15,7 @@ import (
 	"lodev/internal/compress"
 	"lodev/internal/config"
 	"lodev/internal/docker"
+	"lodev/internal/ui"
 )
 
 var dbServices = []string{"mysql", "mariadb", "mongodb"}
@@ -174,7 +175,10 @@ func dumpTo(t dbTarget, w io.Writer, format string, extra []string) error {
 	if err != nil {
 		return err
 	}
-	if err := dockerStream(dbDumpArgs(t, extra), nil, zw); err != nil {
+	s := ui.Stream(fmt.Sprintf("dump %s (%s)", t.db, t.service))
+	err = dockerStream(dbDumpArgs(t, extra), nil, zw, s)
+	s.End(err)
+	if err != nil {
 		return err
 	}
 	return zw.Close()
@@ -194,7 +198,10 @@ func restoreFrom(t dbTarget, r io.Reader, extra []string) error {
 			return err
 		}
 	}
-	return dockerStream(dbRestoreArgs(t, extra), r, nil)
+	s := ui.Stream(fmt.Sprintf("import %s (%s)", t.db, t.service))
+	err = dockerStream(dbRestoreArgs(t, extra), r, nil, s)
+	s.End(err)
+	return err
 }
 
 // dbFlags reads -s and -c and resolves the target, checking its container runs.

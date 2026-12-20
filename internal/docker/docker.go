@@ -110,14 +110,14 @@ func Run(args ...string) error {
 	return c.Run()
 }
 
-// Stream runs docker with in as stdin and out as stdout (nil: none); stderr goes to the terminal.
-func Stream(args []string, in io.Reader, out io.Writer) error {
+// Stream runs docker with in as stdin, out as stdout (nil: none) and errOut as stderr.
+func Stream(args []string, in io.Reader, out, errOut io.Writer) error {
 	c, err := command(args)
 	if err != nil {
 		return err
 	}
 	ui.Debug("$ %s %s", filepath.Base(c.Path), joinArgs(c.Args[1:]))
-	c.Stdin, c.Stdout, c.Stderr = in, out, os.Stderr
+	c.Stdin, c.Stdout, c.Stderr = in, out, errOut
 	return c.Run()
 }
 

@@ -38,7 +38,7 @@ func snapshotShop(t *testing.T, services, failOn string) (root string, restored 
 	writeShop(t, root, strings.Replace(shopConf, "services: [mysql]", "services: ["+services+"]", 1))
 	stubDBStream(t, "")
 	var got []string
-	dockerStream = func(args []string, r io.Reader, w io.Writer) error {
+	dockerStream = func(args []string, r io.Reader, w, _ io.Writer) error {
 		if failOn != "" && slices.Contains(args, failOn) {
 			return errors.New("boom")
 		}
@@ -286,7 +286,7 @@ func TestSnapshotForceKeepsOldOnFailure(t *testing.T) {
 	if _, _, err := runConfig(t, newSnapshotCmd, "create", "before"); err != nil {
 		t.Fatal(err)
 	}
-	dockerStream = func([]string, io.Reader, io.Writer) error { return errors.New("boom") }
+	dockerStream = func([]string, io.Reader, io.Writer, io.Writer) error { return errors.New("boom") }
 	if _, _, err := runConfig(t, newSnapshotCmd, "create", "before", "--force"); err == nil {
 		t.Fatal("no error")
 	}
@@ -356,7 +356,7 @@ func seedStart(t *testing.T, empty map[string]bool) (p *config.Project, restored
 	hooks = stubHookExec(t, true, nil)
 	stubDBStream(t, "")
 	var got, ran []string
-	dockerStream = func(args []string, r io.Reader, _ io.Writer) error {
+	dockerStream = func(args []string, r io.Reader, _, _ io.Writer) error {
 		if r != nil {
 			b, _ := io.ReadAll(r)
 			got = append(got, string(b))
@@ -422,7 +422,7 @@ func TestStartDamagedSeedWarns(t *testing.T) {
 func TestStartResetDB(t *testing.T) {
 	p, restored, events, hooks := seedStart(t, map[string]bool{"mysql": true, "mongodb": true})
 	writeGlobalFile(t, "auto_create_db: false\n") // an explicit reset still runs
-	dockerStream = func(args []string, r io.Reader, w io.Writer) error {
+	dockerStream = func(args []string, r io.Reader, w, _ io.Writer) error {
 		if w != nil {
 			*events = append(*events, "dump "+args[len(args)-1])
 		}
@@ -717,7 +717,7 @@ func TestStartSeedSnapshotPathFailureAdvice(t *testing.T) {
 	p, _, _, _ := seedStart(t, map[string]bool{"mysql": true})
 	os.RemoveAll(snapshotDir("shop", "seed"))
 	dir := snapshotElsewhere(t, "mysql")
-	dockerStream = func(_ []string, r io.Reader, _ io.Writer) error {
+	dockerStream = func(_ []string, r io.Reader, _, _ io.Writer) error {
 		if r != nil {
 			return errors.New("boom")
 		}
