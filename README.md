@@ -54,7 +54,7 @@ Download the `.deb` for your CPU from the [latest release](https://github.com/na
 and install it with apt (set `VERSION` to that release, without the `v`):
 
 ```bash
-VERSION=0.1.11
+VERSION=0.1.16
 curl -fLO https://github.com/namnh198/lodev/releases/download/v$VERSION/lodev_${VERSION}_$(dpkg --print-architecture).deb
 sudo apt install ./lodev_${VERSION}_$(dpkg --print-architecture).deb
 ```
