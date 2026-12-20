@@ -377,3 +377,23 @@ func TestDBImportFileShowsProgressAndStderrOnFailure(t *testing.T) {
 		t.Errorf("failure: out %q %v, want prefix %q", out, err, want)
 	}
 }
+
+// On a terminal the bar ends once the file is read, which can come before the client fails, so it never says Imported.
+func TestDBImportFileBarClaimsOnlyTheRead(t *testing.T) {
+	newShop(t)
+	stubDBStream(t, "")
+	old := stderrIsTerminal
+	t.Cleanup(func() { stderrIsTerminal = old })
+	stderrIsTerminal = func() bool { return true }
+	dockerStream = func(_ []string, r io.Reader, _, e io.Writer) error {
+		io.Copy(io.Discard, r)
+		io.WriteString(e, "ERROR 1064 at line 1\n")
+		return errors.New("exit status 1")
+	}
+	f := filepath.Join(t.TempDir(), "d.sql")
+	os.WriteFile(f, []byte("SELEC 1;\n"), 0o644)
+	out, _, err := runConfig(t, newDBImportCmd, "-f", f, "--no-magento")
+	if err == nil || !strings.Contains(out, "Read d.sql  0.0 MB\nERROR 1064 at line 1\n") || strings.Contains(out, "Imported") {
+		t.Errorf("out %q %v, want the read line then the client's error, no Imported", out, err)
+	}
+}
