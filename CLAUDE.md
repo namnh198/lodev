@@ -38,7 +38,8 @@ and keeps artifacts in `dist/` (git-ignored) instead of a stray `lodev` binary i
 ### Real Docker checks (e2e)
 
 Test on a real project of the type the change touches, never an empty folder: `tests/` (git-ignored)
-holds one checkout per type, each with its `.lodev/config.yaml` (today `tests/magento244`, Magento 2.4.4).
+holds one checkout per type, each with its `.lodev/config.yaml`: today `tests/magento249` (Magento
+2.4.9), `tests/laravel` (Laravel 13) and `tests/wordpress` (WordPress 7.2).
 No project of that type there → ask for one before inventing a stand-in.
 
 `LODEV_HOME` isolates files, never container names, ports or `/etc/hosts`.
