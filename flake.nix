@@ -5,7 +5,7 @@
 
   outputs = { self, nixpkgs }:
     let
-      version = "0.1.13"; # the latest release; bump it on every release (`lodev version` shows v<version>)
+      version = "0.1.14"; # the latest release; bump it on every release (`lodev version` shows v<version>)
       systems = [ "aarch64-darwin" "x86_64-darwin" "aarch64-linux" "x86_64-linux" ];
       forAll = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
     in
@@ -18,7 +18,7 @@
           src = ./.;
           subPackages = [ "." ];
           # When go.mod changes, a nix build fails with `got: sha256-…`: paste that here (docs/src/content/docs/getting-started/install.md, "Nix").
-          vendorHash = "sha256-qrpYjdNtY3YdgaqJz7eKVyCGJhfBwTeG+1pKHrSt080=";
+          vendorHash = "sha256-sXGiTPucfd4GR486sm1ilagUbqgb5MYrKrgyGwfS8qU=";
           env.CGO_ENABLED = 0;
           ldflags = [ "-s" "-w" "-X lodev/cmd.Version=v${version}" ];
           nativeBuildInputs = [ pkgs.installShellFiles ];
