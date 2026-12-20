@@ -805,7 +805,7 @@ func TestConfigJSON(t *testing.T) {
 	// The same keys as the table, plus overrides, so the two never drift apart.
 	p, _ := config.LoadProject(root)
 	keys := []string{"overrides"}
-	for _, kv := range projectValues(p, listForTable) {
+	for _, kv := range p.Effective(nil).Rows(listForTable) {
 		keys = append(keys, kv[0])
 	}
 	slices.Sort(keys)

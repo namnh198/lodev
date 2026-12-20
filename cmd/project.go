@@ -461,7 +461,7 @@ func start(p *config.Project, rebuild startOpts) error {
 		ui.Warn("%s", w)
 	}
 	warnCommittedLocalKeys(p)
-	if p.OpcacheValidateTimestamps != nil && !*p.OpcacheValidateTimestamps {
+	if !p.OpcacheValidates() {
 		ui.Warn("opcache.validate_timestamps is off: code changes need lodev restart")
 	}
 	reg, err := registry.Load()

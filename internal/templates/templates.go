@@ -114,7 +114,7 @@ func webEnv(in ProjectInput) []string {
 	if p.Varnish {
 		kv = append(kv, [2]string{"VARNISH_HOST", p.VarnishContainer()})
 	}
-	if p.OpcacheValidateTimestamps != nil && !*p.OpcacheValidateTimestamps {
+	if !p.OpcacheValidates() {
 		kv = append(kv, [2]string{"LODEV_OPCACHE_VALIDATE", "0"})
 	}
 	if len(p.CronLines()) > 0 {

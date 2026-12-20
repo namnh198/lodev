@@ -31,21 +31,8 @@ type change struct {
 	del   bool
 }
 
-// localKeys are kept in .lodev/config.local.yaml (git-ignored), never in the committed config.yaml.
-var localKeys = []string{"enable_xdebug", "opcache_validate_timestamps"}
-
 func localConfigPath(root string) string {
 	return filepath.Join(filepath.Dir(config.ProjectPath(root)), "config.local.yaml")
-}
-
-// localDefault is what a local key means when no file sets it.
-func localDefault(key string) bool { return key != "enable_xdebug" }
-
-func localValue(p *config.Project, key string) bool {
-	if key == "enable_xdebug" {
-		return p.EnableXdebug
-	}
-	return p.OpcacheValidateTimestamps == nil || *p.OpcacheValidateTimestamps
 }
 
 // setLocal makes the merged value of local key true or false by editing config.local.yaml only:
@@ -74,7 +61,7 @@ func setLocal(root, key string, want bool) (restore func() error, err error) {
 	if err != nil {
 		return restore, err
 	}
-	explicit := want != localDefault(key)
+	explicit := want != config.LocalDefault(key)
 	for {
 		if explicit {
 			d.Set([]string{key}, want)
@@ -94,7 +81,7 @@ func setLocal(root, key string, want bool) (restore func() error, err error) {
 		if err != nil {
 			return restore, err
 		}
-		if localValue(cur, key) == want {
+		if cur.LocalValue(key) == want {
 			return restore, nil
 		}
 		if explicit { // an override sorting after config.local.yaml sets it too
@@ -119,7 +106,7 @@ func warnCommittedLocalKeys(p *config.Project) {
 	if yaml.Unmarshal(data, &top) != nil {
 		return
 	}
-	for _, k := range localKeys {
+	for _, k := range config.LocalKeys {
 		if _, ok := top[k]; ok {
 			ui.Warn("%s in .lodev/config.yaml is committed with the project; move it to .lodev/config.local.yaml", k)
 		}
@@ -179,61 +166,12 @@ func listForDiff(l []string) string {
 
 func listForTable(l []string) string { return strings.Join(l, "\n") }
 
-// projectValues is the effective project config as {key, value} rows in file order.
-func projectValues(p *config.Project, list func([]string) string) [][2]string {
-	return [][2]string{
-		{"name", p.Name}, {"type", p.Type}, {"php", p.PHP}, {"webserver", p.Webserver},
-		{"docroot", p.Docroot}, {"container_port", strconv.Itoa(p.EffectiveContainerPort())},
-		{"domains", list(p.Domains)}, {"services", list(p.Services)},
-		{"nodejs", p.NodeJS}, {"php_extensions", list(p.PHPExtensions)},
-		{"packages", list(p.Packages)}, {"user", p.User},
-		{"working_dir", p.WorkDir()}, {"php_ide_config", p.IDEServerName()},
-		{"enable_xdebug", strconv.FormatBool(p.EnableXdebug)},
-		{"opcache_validate_timestamps", strconv.FormatBool(p.OpcacheValidateTimestamps == nil || *p.OpcacheValidateTimestamps)},
-		{"varnish", strconv.FormatBool(p.Varnish)}, {"varnish_version", p.VarnishVersion},
-		{"cron", strconv.FormatBool(p.Cron)},
-		{"performance_mode", p.PerformanceMode}, {"volume_dirs", list(p.VolumeDirs)},
-	}
-}
-
 func valueRows(rows [][2]string) [][]string {
 	out := make([][]string, len(rows))
 	for i, r := range rows {
 		out[i] = []string{r[0], r[1]}
 	}
 	return out
-}
-
-// projectJSON is config -j: the keys projectValues lists, typed, plus the override files laid over config.yaml.
-func projectJSON(p *config.Project, overrides []string) any {
-	list := func(l []string) []string { return append([]string{}, l...) } // [], not null
-	return struct {
-		Name                      string   `json:"name"`
-		Type                      string   `json:"type"`
-		PHP                       string   `json:"php"`
-		Webserver                 string   `json:"webserver"`
-		Docroot                   string   `json:"docroot"`
-		ContainerPort             int      `json:"container_port"`
-		Domains                   []string `json:"domains"`
-		Services                  []string `json:"services"`
-		NodeJS                    string   `json:"nodejs"`
-		PHPExtensions             []string `json:"php_extensions"`
-		Packages                  []string `json:"packages"`
-		User                      string   `json:"user"`
-		WorkingDir                string   `json:"working_dir"`
-		PHPIDEConfig              string   `json:"php_ide_config"`
-		EnableXdebug              bool     `json:"enable_xdebug"`
-		OpcacheValidateTimestamps bool     `json:"opcache_validate_timestamps"`
-		Varnish                   bool     `json:"varnish"`
-		VarnishVersion            string   `json:"varnish_version"`
-		Cron                      bool     `json:"cron"`
-		PerformanceMode           string   `json:"performance_mode"`
-		VolumeDirs                []string `json:"volume_dirs"`
-		Overrides                 []string `json:"overrides"`
-	}{p.Name, p.Type, p.PHP, p.Webserver, p.Docroot, p.EffectiveContainerPort(), list(p.Domains), list(p.Services),
-		p.NodeJS, list(p.PHPExtensions), list(p.Packages), p.User, p.WorkDir(), p.IDEServerName(), localValue(p, "enable_xdebug"),
-		localValue(p, "opcache_validate_timestamps"), p.Varnish, p.VarnishVersion, p.Cron,
-		p.PerformanceMode, list(p.VolumeDirs), overrides}
 }
 
 // anyFlagChanged reports whether c got one of its own flags other than except: an inherited one
@@ -316,13 +254,13 @@ func projectChanges(c *cobra.Command, old *config.Project) ([]change, error) {
 			out = append(out, change{key: []string{k}, del: true})
 		}
 	}
-	for _, k := range localKeys {
+	for _, k := range config.LocalKeys {
 		flag := strings.ReplaceAll(k, "_", "-")
 		if !fl.Changed(flag) {
 			continue
 		}
 		v, _ := fl.GetString(flag)
-		want := localDefault(k)
+		want := config.LocalDefault(k)
 		if v != "" {
 			b, err := strconv.ParseBool(v)
 			if err != nil {
@@ -381,7 +319,7 @@ func applyProjectConfig(old *config.Project, all []change) (diff []string, p *co
 		}
 	}()
 	for _, c := range all {
-		if !slices.Contains(localKeys, c.key[0]) {
+		if !slices.Contains(config.LocalKeys, c.key[0]) {
 			changes = append(changes, c)
 			continue
 		}
@@ -414,7 +352,7 @@ func applyProjectConfig(old *config.Project, all []change) (diff []string, p *co
 	if err := reg.Conflict(p); err != nil {
 		return nil, nil, fmt.Errorf("not saved: %w", err)
 	}
-	diff = diffLines(projectValues(old, listForDiff), projectValues(p, listForDiff))
+	diff = diffLines(old.Effective(nil).Rows(listForDiff), p.Effective(nil).Rows(listForDiff)) // file values: a change shows even when a default hides it
 	won, err := config.OverriddenKeys(old.Root)
 	if err != nil {
 		return nil, nil, err
@@ -486,10 +424,18 @@ func newConfigCmd() *cobra.Command {
 				for i, f := range files {
 					names[i] = filepath.Base(f)
 				}
-				if asJSON {
-					return printJSON(c.OutOrStdout(), projectJSON(p, names))
+				g, err := config.LoadGlobal()
+				if err != nil {
+					g, _ = config.ParseGlobal(nil) // a broken global config still lets the project's be read
 				}
-				printTable(c.OutOrStdout(), []string{"KEY", "VALUE"}, valueRows(projectValues(p, listForTable)))
+				e := p.Effective(g)
+				if asJSON {
+					return printJSON(c.OutOrStdout(), struct {
+						config.Effective
+						Overrides []string `json:"overrides"` // the override files laid over config.yaml
+					}{e, names})
+				}
+				printTable(c.OutOrStdout(), []string{"KEY", "VALUE"}, valueRows(e.Rows(listForTable)))
 				if len(names) > 0 {
 					fmt.Fprintln(c.OutOrStdout(), "overrides: "+strings.Join(names, ", "))
 				}
@@ -534,8 +480,8 @@ func newConfigCmd() *cobra.Command {
 	f.String("cron", "", `run cron_jobs (or the type's default job) in the web container: true | false ("" = false)`)
 	f.String("varnish-version", "", `Varnish version, e.g. 7.6 or 9.1 ("" = `+config.DefaultVarnishVersion+`)`)
 	f.String("performance-mode", "", `bind | none: keep var, generated, node_modules and volume-dirs in Docker volumes ("" = the global value)`)
-	for _, k := range localKeys {
-		f.String(strings.ReplaceAll(k, "_", "-"), "", "true | false, saved in .lodev/config.local.yaml, not config.yaml ("+k+`; "" = `+strconv.FormatBool(localDefault(k))+")")
+	for _, k := range config.LocalKeys {
+		f.String(strings.ReplaceAll(k, "_", "-"), "", "true | false, saved in .lodev/config.local.yaml, not config.yaml ("+k+`; "" = `+strconv.FormatBool(config.LocalDefault(k))+")")
 	}
 	for _, l := range []struct{ name, what string }{
 		{"domains", "domains (.<tld>)"}, {"services", "shared services"},
