@@ -3,6 +3,7 @@ package cmd
 import (
 	"cmp"
 	"fmt"
+	"net"
 	"slices"
 	"strings"
 
@@ -87,11 +88,13 @@ func describe(p *config.Project, g *config.Global, state func(string) string, ex
 	}
 	d.Services = append(d.Services, web)
 	if db := p.DB(); db != "" {
-		host := ""
-		if port := g.DBPort(db); port != "" {
-			host = "127.0.0.1:" + port
+		host, st := "", state(config.ServiceContainer(db))
+		if g.DBPort(db) != "" || st == "running" {
+			if h, port := dbAddress(g, db); port != "" {
+				host = net.JoinHostPort(h, port)
+			}
 		}
-		d.Services = append(d.Services, describedService{Name: db, Status: status(state(config.ServiceContainer(db))),
+		d.Services = append(d.Services, describedService{Name: db, Status: status(st),
 			InDocker: db + ":3306", Host: host, Image: g.Image(db), User: "root", Password: "root", Database: p.DBName()})
 	}
 	if p.Uses("mongodb") {
@@ -140,6 +143,8 @@ func describeRows(p *config.Project, g *config.Global, state func(string) string
 		addr = append(addr, "InDocker: "+s.InDocker)
 		if s.Host != "" {
 			addr = append(addr, "Host: "+s.Host)
+		} else if s.Name == "mysql" || s.Name == "mariadb" {
+			addr = append(addr, "Host: lodev tableplus etc. open it, or set ports."+s.Name)
 		}
 		if s.Ports != "" {
 			addr = append(addr, s.Ports)

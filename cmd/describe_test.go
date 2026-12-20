@@ -174,3 +174,39 @@ func TestDescribeRowsExact(t *testing.T) {
 		}
 	}
 }
+
+// describe shows the published port, else a direct address of a running database, else how to reach it.
+func TestDescribeDBHost(t *testing.T) {
+	oldProbe, oldIP := tcpReachable, containerIP
+	t.Cleanup(func() { tcpReachable, containerIP = oldProbe, oldIP })
+	containerIP = func(string) string { return "" }
+	for _, c := range []struct {
+		name, port, state string
+		up                bool
+		host, row         string
+	}{
+		{"published", "3310", "running", true, "127.0.0.1:3310", "Host: 127.0.0.1:3310"},
+		{"direct", "", "running", true, "lodev-mysql.orb.local:3306", "Host: lodev-mysql.orb.local:3306"},
+		{"unreachable", "", "running", false, "", "Host: lodev tableplus etc. open it, or set ports.mysql"},
+		{"stopped", "", "", true, "", "Host: lodev tableplus etc. open it, or set ports.mysql"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("LODEV_HOME", t.TempDir())
+			g, _ := config.LoadGlobal()
+			g.Ports.MySQL = c.port
+			probed := false
+			tcpReachable = func(addr string) bool { probed = true; return c.up && addr == "lodev-mysql.orb.local:3306" }
+			state := func(string) string { return c.state }
+			p := describeProject("nginx", "mysql")
+			if got := describe(p, g, state, nil).Services[1].Host; got != c.host {
+				t.Errorf("host %q, want %q", got, c.host)
+			}
+			if c.state == "" && probed {
+				t.Error("probed a stopped database")
+			}
+			if addr := rowNamed(t, describeRows(p, g, state, nil), "mysql")[2]; !strings.Contains(addr, c.row) {
+				t.Errorf("row %q lacks %q", addr, c.row)
+			}
+		})
+	}
+}

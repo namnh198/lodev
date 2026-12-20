@@ -27,6 +27,9 @@ func TestMain(m *testing.M) {
 	waitHealthyFn = func(string, time.Duration, string) error { return nil }
 	waitServicesFn = func([]string, time.Duration) error { return nil }
 	dockerPing = func() error { return nil }
+	// lodev-mysql.orb.local answers on a dev machine: no test reaches a real database by default.
+	tcpReachable = func(string) bool { return false }
+	containerIP = func(string) string { return "" }
 	// Streamed docker calls land in whatever dockerRun a test stubs, args unchanged.
 	dockerRunTo = func(_ io.Writer, a ...string) error { return dockerRun(a...) }
 	os.Exit(m.Run())

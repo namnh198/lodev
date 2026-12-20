@@ -83,7 +83,7 @@ lodev db-export              # writes myshop-<time>.sql
 
 `lodev tableplus` (also `sequelace`, `dbeaver`, `mysqlworkbench`, `tablepro`) opens the project's database in that app. On OrbStack and Linux it connects to the database container directly, with no port to publish.
 
-To connect a GUI client by hand, or on Docker Desktop:
+To connect a GUI client by hand, use the `Host:` address `lodev describe` prints for the database (on OrbStack, `lodev-mysql.orb.local:3306`). On Docker Desktop there is none:
 
 1. Publish the MySQL port and apply it:
 
