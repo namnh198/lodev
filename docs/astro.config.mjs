@@ -36,7 +36,6 @@ export default defineConfig({
         { label: 'Usage', items: [{ autogenerate: { directory: 'usage' } }] },
         { label: 'Configuration', items: [{ autogenerate: { directory: 'configuration' } }] },
         { label: 'Extending', items: [{ autogenerate: { directory: 'extending' } }] },
-        { label: 'Contributing', items: [{ autogenerate: { directory: 'contributing' } }] },
       ],
       editLink: { baseUrl: 'https://github.com/namnh198/lodev/edit/main/docs/' },
     }),
