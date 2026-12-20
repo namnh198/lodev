@@ -173,6 +173,7 @@ func TestStreamLiveHeaderShowsElapsed(t *testing.T) {
 	clock(t)
 	streamTick = time.Millisecond
 	s := Stream("dump shop (mysql)")
+	t.Cleanup(func() { s.End(nil) }) // stops the clock before setup's cleanup resets what it reads
 	fmt.Fprint(s, "a\nb\n")
 	redraw := regexp.MustCompile(`\x1b\[3A\r\x1b\[2K◆  dump shop \(mysql\) \[\d+s\]\n\x1b\[2B`)
 	for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(time.Millisecond) {
@@ -189,5 +190,19 @@ func TestStreamLiveHeaderShowsElapsed(t *testing.T) {
 	s.End(nil)
 	if got := o.String(); !regexp.MustCompile(`◇  dump shop \(mysql\) \[\d+s\]\n\x1b\[J$`).MatchString(got) {
 		t.Errorf("block not finished: %q", got)
+	}
+}
+
+// A second End (a deferred one after an early return) does nothing instead of panicking on the stopped clock.
+func TestStreamEndTwiceFinishesOnce(t *testing.T) {
+	_, o := setup(t, false, false)
+	setTTY(true)
+	clock(t)
+	streamTick = time.Hour
+	s := Stream("up")
+	s.End(nil)
+	s.End(errors.New("late"))
+	if n := strings.Count(o.String(), "up ["); n != 1 {
+		t.Errorf("%d finish lines in %q, want 1", n, o.String())
 	}
 }

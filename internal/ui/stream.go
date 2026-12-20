@@ -28,6 +28,7 @@ type Streamed struct {
 	window       []string
 	lastNL       bool // plain: the last byte written ended a line
 	lastCR       bool // live: the last byte written was \r, so a leading \n ends no new line
+	ended        bool
 }
 
 // Stream starts a block titled title.
@@ -122,6 +123,13 @@ func (s *Streamed) Write(p []byte) (int, error) {
 // End finishes the block: ◇ title [elapsed] when err is nil, else ■ title [elapsed] and, on a
 // terminal, the whole output. On a terminal a success keeps the kept lines under the title.
 func (s *Streamed) End(failure error, kept ...string) {
+	s.mu.Lock()
+	ended := s.ended
+	s.ended = true
+	s.mu.Unlock()
+	if ended { // a deferred End after an explicit one
+		return
+	}
 	if s.stop != nil {
 		close(s.stop)
 		<-s.exited // the clock takes the lock, so wait for it unlocked
