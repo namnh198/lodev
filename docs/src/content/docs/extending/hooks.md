@@ -1,6 +1,9 @@
 ---
 title: "Hooks"
 description: "Run commands at lifecycle points of a project."
+sidebar:
+  label: Hooks
+  order: 2
 ---
 
 Runs steps in the web container at five moments in a project's life.

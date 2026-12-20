@@ -1,6 +1,9 @@
 ---
 title: "PhpStorm"
 description: "Write PhpStorm interpreter, debug server and path mapping into .idea/."
+sidebar:
+  label: PhpStorm
+  order: 7
 ---
 
 `lodev phpstorm` writes the project's PhpStorm settings into `.idea/`, then opens PhpStorm.

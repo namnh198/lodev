@@ -2,6 +2,7 @@
 title: "Install"
 description: "Install lodev on macOS or Linux: script, Homebrew, apt, Arch, Nix or from source."
 sidebar:
+  label: Installing
   order: 1
 ---
 

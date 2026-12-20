@@ -1,6 +1,9 @@
 ---
 title: "PHP"
 description: "The PHP image and the PHP and webserver config files."
+sidebar:
+  label: PHP
+  order: 6
 ---
 
 Which PHP runs in a project, what is in the image, and where to put PHP and webserver settings.

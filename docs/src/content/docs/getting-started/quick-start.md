@@ -2,6 +2,7 @@
 title: "Quick start"
 description: "Create and start your first lodev project, then open its site and reach its database."
 sidebar:
+  label: Quick start
   order: 2
 ---
 
@@ -39,7 +40,7 @@ lodev start                  # → https://myshop.test
 
 - Each `docker compose` step of `lodev start` (`up`, `down`), each image pull or build, each database dump or import (`db-export`, `db-import -f -`, `snapshot`, seeding), Magento's `cache:flush` after an import, `lodev clean`'s build cache prune (which keeps its "Total reclaimed space" line), and each hook runs in its own block, which also holds what the database client prints. On a terminal it shows the last 5 output lines under a header that counts the elapsed seconds, then collapses to `◇ compose up lodev-myshop [12s]`; a failure shows `■` and the full output. `LODEV_DEBUG=1` prints the raw output instead. Blocks go to stderr, so `lodev exec … > file` keeps only the command's output.
 - `lodev start` asks for your sudo password when `/etc/hosts` needs the project's `.test` names. That is the first time, and when a domain changes.
-- `lodev create` lists the commands the repo runs, and asks you to approve them. See [commands the repo runs](../features/repo-commands.md).
+- `lodev create` lists the commands the repo runs, and asks you to approve them. See [commands the repo runs](../extending/repo-commands.md).
 - From any folder, name the project instead of using the current folder: `lodev start myshop`. This also works for `stop`, `restart`, `remove` and `ssh`.
 - Run a tool in the web container with `lodev magento setup:upgrade`, or any command with `lodev exec <cmd>`.
 
@@ -100,5 +101,5 @@ lodev service start
 - `OPENSEARCH_HOST=opensearch` (`elasticsearch` when the project uses that service)
 - `MAIL_HOST=mailpit`, `MAIL_PORT=1025`. PHP `mail()` goes to Mailpit.
 
-If something does not start or answer, see [troubleshooting](troubleshooting.md). For every key of
+If something does not start or answer, see [troubleshooting](./troubleshooting.md). For every key of
 the project's config, see [project config](../configuration/project.md).

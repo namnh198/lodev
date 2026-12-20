@@ -1,6 +1,9 @@
 ---
 title: "Health checks"
 description: "What lodev doctor and the health checks verify."
+sidebar:
+  label: Health checks
+  order: 8
 ---
 
 Every container has a Docker healthcheck. `lodev start` and `lodev service start` wait for it.
@@ -46,7 +49,7 @@ The web container's `lodev-healthcheck` checks:
 
 Per type and webserver:
 
-- [nextjs](nextjs.md): checks that the Next server accepts connections on `container_port` (`nextjs:OK`), instead of `phpstatus`.
+- [nextjs](./nextjs.md): checks that the Next server accepts connections on `container_port` (`nextjs:OK`), instead of `phpstatus`.
   - So `lodev start` waits for the install and the dev server (or the build).
   - Otherwise it would report healthy while the site still answers 502.
 - `webserver: none`: checks the mount and the PHP CLI.

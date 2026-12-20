@@ -1,6 +1,9 @@
 ---
 title: "User and permissions"
 description: "Which user the web container runs as and how file permissions work."
+sidebar:
+  label: Users
+  order: 7
 ---
 
 Which user runs inside the web container, and who owns the files PHP writes.

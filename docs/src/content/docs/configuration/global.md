@@ -3,11 +3,12 @@ title: "Global config — ~/.lodev/config.yaml"
 description: "Global settings, project homes, data folders and Docker Compose."
 sidebar:
   label: Global config
+  order: 1
 ---
 
 Machine-wide settings for every project. All keys are optional; defaults are shown below.
 
-- Change them with `lodev config-global` (e.g. `--mysql-version=8.4`, `--enable-services=rabbitmq`). Its flags are in [commands](../features/commands.md).
+- Change them with `lodev config-global` (e.g. `--mysql-version=8.4`, `--enable-services=rabbitmq`). Its flags are in [commands](../usage/commands.md).
 - Or edit the file.
 - Run `lodev service start` after editing. `lodev start` leaves the shared services alone while everything it needs is running, so it does not apply these changes.
 
@@ -89,7 +90,7 @@ The home (`/home/<user>`) is rebuilt every time the container is created, from:
 - Your own `.gitconfig`: `~/.lodev/homeadditional`. lodev creates this folder.
 - The project's `.lodev/homeadditional` is committed with the project, so keep secrets out of it.
 - `lodev create` scaffolds `.lodev/homeadditional/.bash_aliases.example`. Rename it to `.bash_aliases`. `*.example` files there are not copied.
-- The folder is in the [trust list](../features/repo-commands.md).
+- The folder is in the [trust list](../extending/repo-commands.md).
 
 ### How the copies reach the container
 

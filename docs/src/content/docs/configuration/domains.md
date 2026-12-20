@@ -1,6 +1,9 @@
 ---
 title: "Domains and TLD"
 description: "How project domains and the TLD are chosen."
+sidebar:
+  label: Domains
+  order: 5
 ---
 
 Project domains and the shared services' domains all end in one TLD, set in `~/.lodev/config.yaml`.

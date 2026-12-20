@@ -1,6 +1,9 @@
 ---
 title: "Performance mode"
 description: "Trade file-sync safety for speed on bind mounts."
+sidebar:
+  label: Performance
+  order: 3
 ---
 
 Keeps some project folders in a Docker volume, which is faster than the bind mount, on macOS.

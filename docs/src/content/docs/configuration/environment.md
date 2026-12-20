@@ -1,6 +1,9 @@
 ---
 title: "Environment variables"
 description: "Environment variables lodev reads and passes to the web container."
+sidebar:
+  label: Environment
+  order: 3
 ---
 
 Which variables the web container gets, in what order, and how to keep secrets out of git.

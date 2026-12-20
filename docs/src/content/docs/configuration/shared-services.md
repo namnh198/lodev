@@ -1,6 +1,9 @@
 ---
 title: "Customizing the shared services"
 description: "Tune the shared MySQL, Redis, OpenSearch, Elasticsearch and other services."
+sidebar:
+  label: Shared services
+  order: 8
 ---
 
 Change the shared services' settings, add services, and give them HTTPS routes.

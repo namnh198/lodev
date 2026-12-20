@@ -1,6 +1,9 @@
 ---
 title: "Varnish"
 description: "Put Varnish in front of the web container."
+sidebar:
+  label: Varnish
+  order: 5
 ---
 
 Puts a Varnish cache between Traefik and the web server, per project.

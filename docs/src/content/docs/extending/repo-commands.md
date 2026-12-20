@@ -1,6 +1,9 @@
 ---
 title: "Repo commands"
 description: "Commands a repo asks lodev to run, and the trust list that guards them."
+sidebar:
+  label: Repo commands
+  order: 5
 ---
 
 A cloned repo can make lodev run commands. This page lists them and how lodev asks before it runs them.
@@ -25,7 +28,7 @@ A cloned repo can make lodev run commands. This page lists them and how lodev as
 - Your own apache config:
   - the files in `.lodev/apache/` (not `.example` ones)
   - `.lodev/apache-webserver.conf`, once it no longer carries lodev's marker
-- The [custom commands](custom-commands.md) in `.lodev/commands/web/` and `.lodev/commands/host/`, with their [autocomplete scripts](custom-commands.md#autocomplete-scripts). Those run when you press TAB.
+- The [custom commands](./custom-commands.md) in `.lodev/commands/web/` and `.lodev/commands/host/`, with their [autocomplete scripts](./custom-commands.md#autocomplete-scripts). Those run when you press TAB.
 
 ## How lodev asks
 

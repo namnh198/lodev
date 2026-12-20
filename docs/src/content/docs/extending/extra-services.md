@@ -1,6 +1,9 @@
 ---
 title: "Extra services"
 description: "Add your own compose services to a project."
+sidebar:
+  label: Extra services
+  order: 1
 ---
 
 Add your own containers to one project, next to its web container.

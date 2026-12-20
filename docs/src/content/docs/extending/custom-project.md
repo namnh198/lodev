@@ -1,7 +1,18 @@
 ---
-title: "Customizing the web image"
-description: "Extend the project web image with your own Dockerfile."
+title: "Custom project"
+description: "Ways to customise a project: web image, extra services, PHP and webserver config."
+sidebar:
+  label: Custom project
+  order: 3
 ---
+
+Ways to customise a project beyond its config keys:
+
+- Your own build steps in the web image: [below](#web-image).
+- Your own containers next to the web container: [Extra services](./extra-services.md).
+- Your own PHP, nginx or apache config files: [PHP and webserver config](../configuration/php.md#php-and-webserver-config).
+
+## Web image
 
 Add your own build steps to a project's web image, with a `Dockerfile`.
 
@@ -19,7 +30,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils &
 - Leaving the files alone builds nothing.
 - `lodev create` scaffolds `Dockerfile.example`.
 
-## For every project
+### For every project
 
 `~/.lodev/web-images/Dockerfile*` files go into every project's web image, before the project's own `.lodev/web-images/` files.
 

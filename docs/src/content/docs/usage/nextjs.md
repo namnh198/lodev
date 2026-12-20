@@ -1,6 +1,9 @@
 ---
 title: "Next.js"
 description: "Run a Next.js front end next to the PHP back end."
+sidebar:
+  label: Next.js
+  order: 6
 ---
 
 Runs a Next.js app behind its own domain, next to the PHP back end.
@@ -23,11 +26,11 @@ The package manager follows the lockfile, checked on every start. The first file
 - `package-lock.json` → npm
 - none → pnpm
 
-With `performance_mode: bind`, `node_modules` (when there is a `package.json`) and `.next` live in the project's Docker volume, `lodev-<name>-cached` (see [Performance mode](performance.md)). They start empty, so the container's Linux packages never land in your host folders.
+With `performance_mode: bind`, `node_modules` (when there is a `package.json`) and `.next` live in the project's Docker volume, `lodev-<name>-cached` (see [Performance mode](./performance.md)). They start empty, so the container's Linux packages never land in your host folders.
 
 ## The `nextjs` daemon
 
-On start, lodev adds a daemon named `nextjs` (see [Daemons](cron-daemons.md#daemons); its output is in `lodev logs`). It installs the dependencies, then runs your `dev` script on `container_port` (default 3000).
+On start, lodev adds a daemon named `nextjs` (see [Daemons](../configuration/cron-daemons.md#daemons); its output is in `lodev logs`). It installs the dependencies, then runs your `dev` script on `container_port` (default 3000).
 
 | Lockfile | Install | Then |
 |---|---|---|
@@ -91,7 +94,7 @@ With `NODE_ENV=production` in the container, the daemon runs a build and a serve
 
 ## Repo commands
 
-The [commands the repo runs](repo-commands.md) list the nextjs entry as:
+The [commands the repo runs](../extending/repo-commands.md) list the nextjs entry as:
 
 - `nextjs: <install> && <pm> run dev, or with NODE_ENV=production <pm> run build && <pm> run start`
 - It shows the `dev`, `build` and `start` scripts from `package.json`.

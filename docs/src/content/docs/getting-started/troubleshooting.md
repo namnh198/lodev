@@ -2,7 +2,8 @@
 title: "Troubleshooting"
 description: "The messages lodev prints when a start, a service or the host setup fails, and what to do about each."
 sidebar:
-  order: 3
+  label: Troubleshooting
+  order: 4
 ---
 
 Start with `lodev doctor`.
@@ -50,7 +51,7 @@ Then look at the logs and the Docker commands:
 | `project <name> needs lodev <constraint> (this is <version>): run lodev self-upgrade` | The project's `lodev_version_constraint` excludes this lodev. | `lodev self-upgrade`, or `--version` for a version in the range. |
 | `hook post-start failed: <step>: exit status N` | A hook step failed. The steps after it did not run, and the command was not undone. | Fix the step, then `lodev restart`. Skip hooks once with `--no-hooks`. |
 | `hook <event>: lodev-<name>-web is not running` | A hook ran while the web container was down. | Start the project first. |
-| `Run these commands?` answered No, or `not approved: nothing was registered` | `lodev create` did not get approval for the commands the repo runs. | Run `lodev create` again and approve, or review them in [commands the repo runs](../features/repo-commands.md). |
+| `Run these commands?` answered No, or `not approved: nothing was registered` | `lodev create` did not get approval for the commands the repo runs. | Run `lodev create` again and approve, or review them in [commands the repo runs](../extending/repo-commands.md). |
 | `run lodev create in a terminal to review them, or pass --yes` | Run without a terminal. | Review the list, then pass `--yes`. |
 | `.lodev/commands is not loaded: run lodev create to review the project's commands` | The folder is a cloned project that is not registered yet. | `lodev create` in that folder. |
 

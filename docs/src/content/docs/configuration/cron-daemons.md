@@ -1,6 +1,9 @@
 ---
 title: "Cron and daemons"
 description: "Scheduled jobs and long-running daemons in the web container."
+sidebar:
+  label: Cron and daemons
+  order: 4
 ---
 
 Two ways to run background work in the web container: scheduled cron jobs, and long-running daemons.

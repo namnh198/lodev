@@ -3,11 +3,12 @@ title: "Project config — .lodev/config.yaml"
 description: "Every key of a project's .lodev/config.yaml, with its type, default and allowed values, and the local overrides files."
 sidebar:
   label: Project config
+  order: 2
 ---
 
 Reference for every key in a project's `.lodev/config.yaml`, and the local override files.
 
-- Most keys: change them with `lodev config`. Its flags are in [commands](../features/commands.md).
+- Most keys: change them with `lodev config`. Its flags are in [commands](../usage/commands.md).
   - Examples: `--php-version=8.4`, `--add-services=redis`, `--nodejs-version=""`.
 - `lodev config` keeps your comments.
 - It saves nothing when the result is invalid.
@@ -29,7 +30,7 @@ Reference for every key in a project's `.lodev/config.yaml`, and the local overr
 | `docroot` | string | `public` for laravel, `pub` for magento, else the project root | A folder inside the project: A-Z, a-z, 0-9, `.`, `_`, `-`, `/`. Empty means the project root. |
 | `container_port` | int | `3000` for `nextjs`; unset otherwise | `nextjs` only: 1 to 65535, not 80 (nginx stays on 80). Other types accept unset or 80. |
 | `domains` | list | `[<name>.<tld>]` | Lowercase host names ending in `.<tld>`, the `tld` of the global config. The shared services' names (`mailpit`, `phpmyadmin`, `rabbitmq`, `mongo`) are reserved. |
-| `services` | list | none; `create` adds the defaults of the type | Shared services: `mysql`, `mariadb`, `redis`, `opensearch`, `elasticsearch`, `mailpit`, `phpmyadmin`, `rabbitmq`, `mongodb`, `mongo-express`. Not both `mysql` and `mariadb`, nor `opensearch` and `elasticsearch` ([why Elasticsearch](../services/shared.md#elasticsearch-for-older-apps)). `create` adds magento: `mysql`, `redis`, `opensearch`; laravel: `mysql`, `redis`; wordpress and php: `mysql`. It adds `mariadb` instead of `mysql` (and `elasticsearch` instead of `opensearch`) when the [global config](global.md) has the first off and the second on. |
+| `services` | list | none; `create` adds the defaults of the type | Shared services: `mysql`, `mariadb`, `redis`, `opensearch`, `elasticsearch`, `mailpit`, `phpmyadmin`, `rabbitmq`, `mongodb`, `mongo-express`. Not both `mysql` and `mariadb`, nor `opensearch` and `elasticsearch` ([why Elasticsearch](./shared-services.md#elasticsearch-for-older-apps)). `create` adds magento: `mysql`, `redis`, `opensearch`; laravel: `mysql`, `redis`; wordpress and php: `mysql`. It adds `mariadb` instead of `mysql` (and `elasticsearch` instead of `opensearch`) when the [global config](./global.md) has the first off and the second on. |
 | `nodejs` | string | unset: the global `node_version` (26) | `lts`, `latest`, `current`, `20`, `20.11` or `20.11.1`. Setting it builds a project image. |
 | `php_extensions` | list | none | Extension names: a-z, 0-9, `_`. Installed for the project's `php`. Builds a project image. |
 | `packages` | list | none | Extra apt packages: at least 2 characters of a-z, 0-9, `+`, `.`, `-`, starting with a letter or digit. Builds a project image. |
@@ -47,7 +48,7 @@ Reference for every key in a project's `.lodev/config.yaml`, and the local overr
 | `web_extra_daemons` | list of `{name, command, directory}` | none | `name`: a-z, 0-9, `-`, unique, not starting with `-`; `nextjs` is reserved. `command`: required, one line. `directory`: optional absolute path, default `working_dir`. |
 | `web_extra_exposed_ports` | list of `{name, container_port}` | none | Needs a webserver. `name`: a host label (a-z, 0-9, `-`, not starting with `svc-`), served at `<name>.<first domain>`. `container_port`: 1 to 65535, not 80; names and ports unique. |
 | `environment` | map of string to string | none | Variables for the web container. Names: A-Z, a-z, 0-9, `_`, not starting with a digit. `LODEV_*` is reserved. `.lodev/.env` overrides a value. |
-| `hooks` | map of event to list | none | Events: `post-start`, `pre-stop`, `post-db-import`, `post-snapshot-restore`. A step is a command string or `{script: <path inside the project>}`. See [hooks](../features/hooks.md). |
+| `hooks` | map of event to list | none | Events: `post-start`, `pre-stop`, `post-db-import`, `post-snapshot-restore`. A step is a command string or `{script: <path inside the project>}`. See [hooks](../extending/hooks.md). |
 | `lodev_version_constraint` | string | none | A version range such as `">= 1.4.0, < 2"`. `start` and `restart` refuse another lodev. |
 
 ## Annotated example
@@ -97,9 +98,9 @@ hooks:                           # steps run in the web container
 lodev_version_constraint: ">= 1.4.0, < 2"   # start and restart refuse another lodev
 ```
 
-- A nextjs project uses `type: nextjs` with `webserver: nginx`, and may set `container_port`. See [Next.js](../features/nextjs.md).
+- A nextjs project uses `type: nextjs` with `webserver: nginx`, and may set `container_port`. See [Next.js](../usage/nextjs.md).
 - A `php` project with `cron: true` needs `cron_jobs`.
-- For the shared services and the global settings, see [global config](global.md).
+- For the shared services and the global settings, see [global config](./global.md).
 
 ## Local overrides — `.lodev/config.*.yaml`
 

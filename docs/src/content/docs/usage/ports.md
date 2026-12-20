@@ -1,6 +1,9 @@
 ---
 title: "Exposed ports"
 description: "Publish service and project ports on the host."
+sidebar:
+  label: Ports
+  order: 4
 ---
 
 Makes a server inside the web container (e.g. a Vite dev server) reachable at its own HTTPS host name.
