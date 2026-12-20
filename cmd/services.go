@@ -261,7 +261,7 @@ func serviceRows(g *config.Global, states map[string]string, custom []string) []
 		rows = append(rows, []string{svc, st, url})
 	}
 	add("traefik", fmt.Sprintf("http://localhost:%d", g.Ports.Dashboard))
-	for _, svc := range config.SharedServices {
+	for _, svc := range config.Names(nil) {
 		if st := states[svc]; !g.Services[svc] && (st == "" || st == "exited") { // a disabled one shows while a project keeps it up
 			continue
 		}
@@ -355,7 +355,7 @@ func customServices(full string) ([]string, error) {
 	}
 	var out []string
 	for name := range doc.Services {
-		if name != "traefik" && !slices.Contains(config.SharedServices, name) {
+		if name != "traefik" && !isShared(name) {
 			out = append(out, name)
 		}
 	}
@@ -454,7 +454,8 @@ func prepareServiceData(g *config.Global, svcs []string) error {
 // folder is renamed after), so removing a mount path keeps the data written to the folder.
 func copyBackServiceData(g *config.Global, svc string) error {
 	vol := config.DataVolume(svc)
-	mount, err := dockerOutput("inspect", "-f", `{{range .Mounts}}{{if eq .Destination "`+config.DataTarget(svc)+`"}}{{.Type}} {{.Source}}{{end}}{{end}}`, vol)
+	shared, _ := config.Lookup(svc)
+	mount, err := dockerOutput("inspect", "-f", `{{range .Mounts}}{{if eq .Destination "`+shared.DataTarget+`"}}{{.Type}} {{.Source}}{{end}}{{end}}`, vol)
 	path, bind := strings.CutPrefix(strings.TrimSpace(mount), "bind ")
 	if err != nil || !bind {
 		return nil
@@ -538,12 +539,18 @@ func poweroff() error {
 	return nil
 }
 
+// isShared reports whether name is a shared service.
+func isShared(name string) bool {
+	_, ok := config.Lookup(name)
+	return ok
+}
+
 // sharedServiceArgs checks every name before anything changes; repeats are dropped.
 func sharedServiceArgs(args []string) ([]string, error) {
 	var out []string
 	for _, a := range args {
-		if !slices.Contains(config.SharedServices, a) {
-			return nil, fmt.Errorf("unknown service %q (allowed: %s)", a, strings.Join(config.SharedServices, ", "))
+		if !isShared(a) {
+			return nil, fmt.Errorf("unknown service %q (allowed: %s)", a, strings.Join(config.Names(nil), ", "))
 		}
 		if !slices.Contains(out, a) {
 			out = append(out, a)

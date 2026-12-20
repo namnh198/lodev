@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -124,7 +123,7 @@ func showLogs(service string) error {
 	if service == "" {
 		return errServiceName
 	}
-	if service == "traefik" || slices.Contains(config.SharedServices, service) {
+	if service == "traefik" || isShared(service) {
 		return dockerRun("logs", "-f", config.ServiceContainer(service))
 	}
 	p, err := currentProject()

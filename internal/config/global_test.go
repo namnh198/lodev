@@ -29,8 +29,9 @@ func TestGlobalDefaultsWhenMissing(t *testing.T) {
 	if g.Ports.HTTP != 80 || g.Ports.HTTPS != 443 || g.Ports.Dashboard != 10999 || g.Ports.MySQL != "" {
 		t.Fatalf("%+v", g.Ports)
 	}
-	for _, s := range SharedServices {
-		if g.Services[s] == slices.Contains(DefaultOff, s) {
+	off := []string{"rabbitmq", "mariadb", "elasticsearch", "mongodb", "mongo-express"}
+	for _, s := range Names(nil) {
+		if g.Services[s] == slices.Contains(off, s) {
 			t.Errorf("%s default = %v", s, g.Services[s])
 		}
 	}
@@ -322,7 +323,7 @@ func TestParseGlobalLegacyMountVolume(t *testing.T) {
 func TestValidateDataPaths(t *testing.T) {
 	for want, mutate := range map[string]func(g *Global){
 		`data_dir "data" must be an absolute path or start with ~/`:                                                             func(g *Global) { g.DataDir = "data" },
-		`mount_paths: unknown service "mailpit" (allowed: mysql, mariadb, redis, opensearch, elasticsearch, rabbitmq, mongodb)`: func(g *Global) { g.MountPaths = map[string]string{"mailpit": "/x"} },
+		`mount_paths: unknown service "mailpit" (allowed: mysql, redis, opensearch, rabbitmq, mariadb, elasticsearch, mongodb)`: func(g *Global) { g.MountPaths = map[string]string{"mailpit": "/x"} },
 	} {
 		g := defaultGlobal()
 		mutate(g)
@@ -458,13 +459,15 @@ func TestAutoCreateDBDefault(t *testing.T) {
 // Every data service has the folder its container keeps data in; the compose file and the
 // copy-back of a removed mount path both read it.
 func TestDataTargets(t *testing.T) {
-	for _, s := range DataServices {
-		if DataTarget(s) == "" {
-			t.Errorf("%s has no data target", s)
+	for _, s := range Services {
+		if (s.DataTarget == "") != (s.DefaultVersion == "") {
+			t.Errorf("%s: data target %q, default version %q", s.Name, s.DataTarget, s.DefaultVersion)
 		}
 	}
-	if DataTarget("mysql") != "/var/lib/mysql" || DataTarget("mailpit") != "" || DataVolume("redis") != "lodev-redis" {
-		t.Errorf("mysql %q, mailpit %q, redis volume %q", DataTarget("mysql"), DataTarget("mailpit"), DataVolume("redis"))
+	mysql, _ := Lookup("mysql")
+	mailpit, _ := Lookup("mailpit")
+	if mysql.DataTarget != "/var/lib/mysql" || mailpit.DataTarget != "" || DataVolume("redis") != "lodev-redis" {
+		t.Errorf("mysql %q, mailpit %q, redis volume %q", mysql.DataTarget, mailpit.DataTarget, DataVolume("redis"))
 	}
 }
 
@@ -476,7 +479,7 @@ func TestGlobalElasticsearchDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	if g.Services["elasticsearch"] || g.Versions["elasticsearch"] != "7.17.28" || g.Memory.Elasticsearch != "2g" ||
-		g.Image("elasticsearch") != "elasticsearch:7.17.28" || DataTarget("elasticsearch") != "/usr/share/elasticsearch/data" {
+		g.Image("elasticsearch") != "elasticsearch:7.17.28" || g.RunImage("elasticsearch") != "lodev/elasticsearch:7.17.28" {
 		t.Fatalf("services %v, versions %v, memory %+v, image %s", g.Services, g.Versions, g.Memory, g.Image("elasticsearch"))
 	}
 	g.Memory.Elasticsearch = "8g"

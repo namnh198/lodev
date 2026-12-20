@@ -17,9 +17,6 @@ import (
 // serviceInfo is one of a project's own compose services, as docker ps reports it.
 type serviceInfo struct{ Name, State, Ports, Image string }
 
-// sharedPorts are the in-network ports of the shared services describe lists for a project.
-var sharedPorts = map[string]string{"mysql": "3306", "mariadb": "3306", "redis": "6379", "opensearch": "9200", "elasticsearch": "9200", "rabbitmq": "5672", "mongodb": "27017"}
-
 func stat(state string) string {
 	switch state {
 	case "running":
@@ -102,14 +99,16 @@ func describe(p *config.Project, g *config.Global, state func(string) string, ex
 		if g.Ports.MongoDB != "" {
 			host = "127.0.0.1:" + g.Ports.MongoDB
 		}
+		mongo, _ := config.Lookup("mongodb")
 		d.Services = append(d.Services, describedService{Name: "mongodb", Status: status(state("lodev-mongodb")),
-			InDocker: "mongodb:" + sharedPorts["mongodb"], Host: host, Image: g.Image("mongodb"), User: "root", Password: "root"})
+			InDocker: "mongodb:" + mongo.Port, Host: host, Image: g.Image("mongodb"), User: "root", Password: "root"})
 	}
 	for _, svc := range []string{"redis", "opensearch", "elasticsearch", "rabbitmq"} {
 		if !p.Uses(svc) {
 			continue
 		}
-		s := describedService{Name: svc, Status: status(state(config.ServiceContainer(svc))), InDocker: svc + ":" + sharedPorts[svc], Image: g.Image(svc)}
+		shared, _ := config.Lookup(svc)
+		s := describedService{Name: svc, Status: status(state(config.ServiceContainer(svc))), InDocker: svc + ":" + shared.Port, Image: g.Image(svc)}
 		if svc == "rabbitmq" {
 			s.URL, s.User, s.Password = "https://rabbitmq."+g.TLD, "guest", "guest"
 		}

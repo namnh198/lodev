@@ -126,7 +126,7 @@ services:
   opensearch:
     # With analysis-icu and analysis-phonetic (Magento's Smile ElasticSuite needs them): they only add
     # analyzers, so projects that do not use them see no change. Built once per version by compose up.
-    image: lodev/opensearch:{{index .G.Versions "opensearch"}}
+    image: {{.G.RunImage "opensearch"}}
     # Built here, never on a registry: without this compose tries Docker Hub first and warns.
     pull_policy: never
     build:
@@ -156,7 +156,7 @@ services:
   elasticsearch:
     # For apps whose client sends typed mappings (include_type_name), which OpenSearch 2 rejects:
     # Magento 2.4.4's elasticsearch7 and opensearch engines do. Same plugins as opensearch.
-    image: lodev/elasticsearch:{{index .G.Versions "elasticsearch"}}
+    image: {{.G.RunImage "elasticsearch"}}
     pull_policy: never
     build:
       dockerfile_inline: |

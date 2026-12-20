@@ -353,7 +353,7 @@ func mountGlobal(t *testing.T) *config.Global {
 		t.Fatal(err)
 	}
 	g.MountPaths = map[string]string{}
-	for _, s := range config.DataServices {
+	for _, s := range dataServices {
 		g.MountPaths[s] = s
 	}
 	return g

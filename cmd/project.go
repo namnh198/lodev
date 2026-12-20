@@ -808,7 +808,7 @@ func recreateServices(p *config.Project, svcs []string) error {
 	for _, s := range svcs {
 		switch {
 		case slices.Contains(valid, s):
-		case s == "traefik" || slices.Contains(config.SharedServices, s):
+		case s == "traefik" || isShared(s):
 			return fmt.Errorf("%s is a shared service, not one of the project's: restart it with lodev service start", s)
 		default:
 			return fmt.Errorf("unknown service %q: the project's services are %s", s, strings.Join(valid, ", "))

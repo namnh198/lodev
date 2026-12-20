@@ -20,13 +20,10 @@ import (
 )
 
 var (
-	SupportedPHP   = []string{"7.4", "8.0", "8.1", "8.2", "8.3", "8.4", "8.5", "8.6"}
-	BundledPHP     = []string{"8.2", "8.3", "8.4", "8.5", "8.6"} // in the base image; others get a legacy image
-	Types          = []string{"laravel", "wordpress", "magento", "nextjs", "php"}
-	Webservers     = []string{"nginx", "apache", "none"}
-	SharedServices = []string{"mysql", "redis", "opensearch", "mailpit", "phpmyadmin", "rabbitmq", "mariadb", "elasticsearch", "mongodb", "mongo-express"}
-	// DefaultOff lists shared services that stay off until enabled (or a project needs them).
-	DefaultOff = []string{"rabbitmq", "mariadb", "elasticsearch", "mongodb", "mongo-express"}
+	SupportedPHP = []string{"7.4", "8.0", "8.1", "8.2", "8.3", "8.4", "8.5", "8.6"}
+	BundledPHP   = []string{"8.2", "8.3", "8.4", "8.5", "8.6"} // in the base image; others get a legacy image
+	Types        = []string{"laravel", "wordpress", "magento", "nextjs", "php"}
+	Webservers   = []string{"nginx", "apache", "none"}
 )
 
 var (
@@ -483,13 +480,14 @@ func (p *Project) ValidateTLD(tld string) error {
 		}
 	}
 	for _, s := range p.Services {
-		if err := oneOf("service", s, SharedServices); err != nil {
+		if err := oneOf("service", s, Names(nil)); err != nil {
 			return err
 		}
 	}
-	for _, pair := range Pairs {
-		if p.Uses(pair[0]) && p.Uses(pair[1]) {
-			return fmt.Errorf("use either %s or %s, not both", pair[0], pair[1])
+	for i, s := range Services {
+		// Each pair once, named in catalog order (mysql before mariadb).
+		if later := slices.ContainsFunc(Services[i+1:], func(o Service) bool { return o.Name == s.Pair }); later && p.Uses(s.Name) && p.Uses(s.Pair) {
+			return fmt.Errorf("use either %s or %s, not both", s.Name, s.Pair)
 		}
 	}
 	if p.NodeJS != "" && !nodeRe.MatchString(p.NodeJS) {

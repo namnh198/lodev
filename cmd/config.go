@@ -549,6 +549,12 @@ func newConfigCmd() *cobra.Command {
 	return c
 }
 
+// versionedServices and dataServices name the shared services with a version and with data, for flags and rows.
+var (
+	versionedServices = config.Names(func(s config.Service) bool { return s.DefaultVersion != "" })
+	dataServices      = config.Names(func(s config.Service) bool { return s.DataTarget != "" })
+)
+
 // globalValues is the effective global config as {key, value} rows.
 func globalValues(g *config.Global) [][2]string {
 	rows := [][2]string{
@@ -556,10 +562,10 @@ func globalValues(g *config.Global) [][2]string {
 		{"ports.dashboard", strconv.Itoa(g.Ports.Dashboard)}, {"ports.mysql", g.Ports.MySQL},
 		{"ports.mariadb", g.Ports.MariaDB}, {"ports.mongodb", g.Ports.MongoDB},
 	}
-	for _, s := range config.SharedServices {
+	for _, s := range config.Names(nil) {
 		rows = append(rows, [2]string{"services." + s, strconv.FormatBool(g.Services[s])})
 	}
-	for _, s := range config.VersionedServices {
+	for _, s := range versionedServices {
 		rows = append(rows, [2]string{"versions." + s, g.Versions[s]})
 	}
 	rows = append(rows, [2]string{"memory.opensearch", g.Memory.OpenSearch}, [2]string{"memory.elasticsearch", g.Memory.Elasticsearch}, [2]string{"update_check", strconv.FormatBool(g.UpdateCheck)},
@@ -568,7 +574,7 @@ func globalValues(g *config.Global) [][2]string {
 		[2]string{"use_docker_compose_system", strconv.FormatBool(g.UseDockerComposeSystem)},
 		[2]string{"use_docker_buildx_system", strconv.FormatBool(g.UseDockerBuildxSystem)})
 	rows = append(rows, [2]string{"performance_mode", g.PerformanceMode}, [2]string{"data_dir", g.DataPath()})
-	for _, s := range config.DataServices {
+	for _, s := range dataServices {
 		rows = append(rows, [2]string{"mount_paths." + s, g.MountPaths[s]})
 	}
 	return rows
@@ -596,7 +602,7 @@ func applyGlobalConfig(old *config.Global, changes []change) (diff []string, g *
 	if old.MountVolume {
 		// Write out the mount_paths an older lodev's mount_volume: true meant, before the user's changes.
 		legacy := []change{{key: []string{"mount_volume"}, del: true}}
-		for _, s := range config.DataServices {
+		for _, s := range dataServices {
 			legacy = append(legacy, change{key: []string{"mount_paths", s}, value: old.MountPaths[s]})
 		}
 		changes = append(legacy, changes...)
@@ -631,8 +637,8 @@ func warnProjectsUsing(svc string) error {
 
 func checkServices(names []string) error {
 	for _, s := range names {
-		if !slices.Contains(config.SharedServices, s) {
-			return fmt.Errorf("unknown service %q (allowed: %s)", s, strings.Join(config.SharedServices, ", "))
+		if !isShared(s) {
+			return fmt.Errorf("unknown service %q (allowed: %s)", s, strings.Join(config.Names(nil), ", "))
 		}
 	}
 	return nil
@@ -667,7 +673,7 @@ func globalChanges(c *cobra.Command) ([]change, error) {
 			set([]string{"ports", p}, flag, v)
 		}
 	}
-	for _, s := range config.VersionedServices {
+	for _, s := range versionedServices {
 		if flag := s + "-version"; fl.Changed(flag) {
 			v, _ := fl.GetString(flag)
 			set([]string{"versions", s}, flag, v)
@@ -677,7 +683,7 @@ func globalChanges(c *cobra.Command) ([]change, error) {
 		v, _ := fl.GetString("data-dir")
 		set([]string{"data_dir"}, "data-dir", v)
 	}
-	for _, s := range config.DataServices {
+	for _, s := range dataServices {
 		if flag := s + "-mount-path"; fl.Changed(flag) {
 			v, _ := fl.GetString(flag)
 			set([]string{"mount_paths", s}, flag, v)
@@ -790,8 +796,10 @@ func newConfigGlobalCmd() *cobra.Command {
 	f.String("mysql-port", "", `publish MySQL on this host port ("" = not published)`)
 	f.String("mariadb-port", "", `publish MariaDB on this host port ("" = not published)`)
 	f.String("mongodb-port", "", `publish MongoDB on this host port ("" = not published)`)
-	for _, s := range config.VersionedServices {
-		f.String(s+"-version", "", fmt.Sprintf(`%s version, e.g. %s ("" = default)`, s, config.DefaultVersions[s]))
+	for _, s := range config.Services {
+		if s.DefaultVersion != "" {
+			f.String(s.Name+"-version", "", fmt.Sprintf(`%s version, e.g. %s ("" = default)`, s.Name, s.DefaultVersion))
+		}
 	}
 	f.String("container-timeout", "", `how long lodev waits for containers to turn healthy, e.g. 120s or 3m ("" = 120s)`)
 	f.String("node-version", "", `Node.js in the web image: lts | latest | current | 26 | 22.11 ("" = 26)`)
@@ -804,11 +812,11 @@ func newConfigGlobalCmd() *cobra.Command {
 	f.String("performance-mode", "", `bind | none: project folders in Docker volumes ("" = bind on macOS, none elsewhere)`)
 	f.String("data-dir", "", `folder for project homes and mounted service data ("" = ~/.lodev/data)`)
 	_ = c.MarkFlagDirname("data-dir")
-	for _, s := range config.DataServices {
+	for _, s := range dataServices {
 		f.String(s+"-mount-path", "", fmt.Sprintf(`keep %s data in this folder: absolute, ~/..., or relative to data_dir ("" = its Docker volume)`, s))
 		_ = c.MarkFlagDirname(s + "-mount-path")
 	}
-	f.StringSlice("enable-services", nil, "turn shared services on ("+strings.Join(config.SharedServices, ", ")+")")
+	f.StringSlice("enable-services", nil, "turn shared services on ("+strings.Join(config.Names(nil), ", ")+")")
 	f.StringSlice("disable-services", nil, "turn shared services off (data is kept)")
 	f.String("tld", "", `TLD for every domain, e.g. test or local; moves all projects, /etc/hosts and running containers`)
 	f.String("from-tld", "", "with --tld: the TLD the projects are on now (after editing tld in the file by hand)")
@@ -832,7 +840,7 @@ func saveGlobalChanges(c *cobra.Command, changes []change) error {
 		ui.Warn("data_dir changed: existing data stays in %s", old.DataPath())
 	}
 	// The new folder is empty, so services up would copy the stale Docker volume into it.
-	for _, svc := range config.DataServices {
+	for _, svc := range dataServices {
 		if g != nil && old.MountPath(svc) != "" && g.MountPath(svc) != "" && old.MountPath(svc) != g.MountPath(svc) {
 			ui.Warn("%s data folder changed: move %s to %s before `lodev service start`, or %s starts from its old Docker volume",
 				svc, old.MountPath(svc), g.MountPath(svc), svc)

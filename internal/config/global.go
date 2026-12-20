@@ -54,30 +54,24 @@ type Global struct {
 }
 
 var (
-	VersionedServices = []string{"mysql", "mariadb", "redis", "opensearch", "elasticsearch", "rabbitmq", "mongodb"}
-	// elasticsearch: Docker Hub has no 7 or 7.17 tag, only full versions.
-	DefaultVersions = map[string]string{"mysql": "8.0", "mariadb": "11.4", "redis": "7", "opensearch": "2", "elasticsearch": "7.17.28", "rabbitmq": "4", "mongodb": "8"}
-	// DataServices keep data in a volume (or, with mount_paths, a folder).
-	DataServices = []string{"mysql", "mariadb", "redis", "opensearch", "elasticsearch", "rabbitmq", "mongodb"}
-	dataTargets  = map[string]string{"mysql": "/var/lib/mysql", "mariadb": "/var/lib/mysql", "redis": "/data",
-		"opensearch": "/usr/share/opensearch/data", "elasticsearch": "/usr/share/elasticsearch/data", "rabbitmq": "/var/lib/rabbitmq", "mongodb": "/data/db"}
 	versionRe = regexp.MustCompile(`^[0-9]+(\.[0-9]+){0,2}$`)
 )
 
-// Image is the image of a versioned shared service at its configured version.
+// Image is the base image of a versioned shared service at its configured version.
 func (g *Global) Image(svc string) string {
-	v := g.Versions[svc]
-	switch svc {
-	case "redis":
-		return "redis:" + v + "-alpine"
-	case "opensearch":
-		return "opensearchproject/opensearch:" + v
-	case "rabbitmq":
-		return "rabbitmq:" + v + "-management"
-	case "mongodb":
-		return "mongo:" + v
+	s, _ := Lookup(svc)
+	if s.image == "" {
+		return svc + ":" + g.Versions[svc]
 	}
-	return svc + ":" + v
+	return fmt.Sprintf(s.image, g.Versions[svc])
+}
+
+// RunImage is the image a versioned shared service's container runs: lodev's build of it, else its base image.
+func (g *Global) RunImage(svc string) string {
+	if s, _ := Lookup(svc); s.runImage != "" {
+		return fmt.Sprintf(s.runImage, g.Versions[svc])
+	}
+	return g.Image(svc)
 }
 
 // expandPath resolves ~ and a leading ~/ to the user's home.
@@ -104,9 +98,6 @@ func (g *Global) DataPath() string {
 	return expandPath(g.DataDir)
 }
 
-// DataTarget is the folder a data service keeps its data in, in its container; "" for other services.
-func DataTarget(svc string) string { return dataTargets[svc] }
-
 // DataVolume is the named volume a data service keeps its data in without a mount path.
 func DataVolume(svc string) string { return "lodev-" + svc }
 
@@ -114,7 +105,7 @@ func DataVolume(svc string) string { return "lodev-" + svc }
 // or "" for its named volume.
 func (g *Global) MountPath(svc string) string {
 	p := g.MountPaths[svc]
-	if p == "" || !slices.Contains(DataServices, svc) {
+	if s, _ := Lookup(svc); p == "" || !hasData(s) {
 		return ""
 	}
 	if p = expandPath(p); filepath.IsAbs(p) {
@@ -127,7 +118,7 @@ func (g *Global) MountPath(svc string) string {
 func GlobalPath() string { return filepath.Join(Home(), "config.yaml") }
 
 func defaultGlobal() *Global {
-	g := &Global{Services: map[string]bool{}, Versions: maps.Clone(DefaultVersions)}
+	g := &Global{Services: map[string]bool{}, Versions: map[string]string{}}
 	g.Ports.HTTP, g.Ports.HTTPS, g.Ports.Dashboard = 80, 443, 10999
 	g.Memory.OpenSearch = "2g"
 	g.Memory.Elasticsearch = "2g"
@@ -136,8 +127,11 @@ func defaultGlobal() *Global {
 	g.NodeVersion = DefaultNodeVersion
 	g.ContainerTimeout = "120s"
 	g.TLD = "test" // a config.yaml written before tld existed keeps .test; first run writes the OS default
-	for _, s := range SharedServices {
-		g.Services[s] = !slices.Contains(DefaultOff, s)
+	for _, s := range Services {
+		g.Services[s.Name] = s.DefaultOn
+		if versioned(s) {
+			g.Versions[s.Name] = s.DefaultVersion
+		}
 	}
 	return g
 }
@@ -177,7 +171,7 @@ func ParseGlobal(data []byte) (*Global, error) {
 		g.Services = d.Services
 	}
 	if g.MountVolume {
-		for _, s := range DataServices {
+		for _, s := range Names(hasData) {
 			if g.MountPaths[s] == "" {
 				if g.MountPaths == nil {
 					g.MountPaths = map[string]string{}
@@ -225,13 +219,13 @@ func (g *Global) Validate() error {
 		}
 	}
 	for s := range g.Services {
-		if err := oneOf("services", s, SharedServices); err != nil {
+		if err := oneOf("services", s, Names(nil)); err != nil {
 			return err
 		}
 	}
 	for _, s := range slices.Sorted(maps.Keys(g.Versions)) {
-		if !slices.Contains(VersionedServices, s) {
-			return fmt.Errorf("versions: unknown service %q (allowed: %s)", s, strings.Join(VersionedServices, ", "))
+		if svc, _ := Lookup(s); !versioned(svc) {
+			return fmt.Errorf("versions: unknown service %q (allowed: %s)", s, strings.Join(Names(versioned), ", "))
 		}
 		if !versionRe.MatchString(g.Versions[s]) {
 			return fmt.Errorf("versions.%s %q is not a version (e.g. 8.0)", s, g.Versions[s])
@@ -248,13 +242,14 @@ func (g *Global) Validate() error {
 		}
 	}
 	for _, s := range slices.Sorted(maps.Keys(g.MountPaths)) {
-		if !slices.Contains(DataServices, s) {
-			return fmt.Errorf("mount_paths: unknown service %q (allowed: %s)", s, strings.Join(DataServices, ", "))
+		if svc, _ := Lookup(s); !hasData(svc) {
+			return fmt.Errorf("mount_paths: unknown service %q (allowed: %s)", s, strings.Join(Names(hasData), ", "))
 		}
 	}
 	// Two servers on one data folder corrupt it (e.g. mysql and mariadb on one InnoDB datadir).
 	homes := filepath.Join(g.DataPath(), "web")
-	for i, a := range DataServices {
+	data := Names(hasData)
+	for i, a := range data {
 		pa := g.MountPath(a)
 		if pa == "" {
 			continue
@@ -262,7 +257,7 @@ func (g *Global) Validate() error {
 		if within(pa, homes) || within(homes, pa) {
 			return fmt.Errorf("mount_paths: %s would share data with the project homes (%s, %s)", a, pa, homes)
 		}
-		for _, b := range DataServices[i+1:] {
+		for _, b := range data[i+1:] {
 			if pb := g.MountPath(b); pb != "" && (within(pa, pb) || within(pb, pa)) {
 				return fmt.Errorf("mount_paths: %s and %s would share data (%s, %s)", a, b, pa, pb)
 			}
@@ -306,7 +301,7 @@ func (g *Global) PMAHosts() string {
 
 func (g *Global) EnabledServices() []string {
 	var out []string
-	for _, s := range SharedServices {
+	for _, s := range Names(nil) {
 		if g.Services[s] {
 			out = append(out, s)
 		}
