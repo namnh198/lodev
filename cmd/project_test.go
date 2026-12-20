@@ -829,7 +829,7 @@ func TestEnsureProjectDB(t *testing.T) {
 	oldExec := dbExec
 	t.Cleanup(func() { dbExec = oldExec })
 	var calls []string
-	dbExec = func(_, sql string) error { calls = append(calls, sql); return nil }
+	dbExec = func(_ dbTarget, sql string) error { calls = append(calls, sql); return nil }
 	shop := &config.Project{Name: "shop", Services: []string{"mysql"}}
 	for _, c := range []struct {
 		p    *config.Project
@@ -1242,7 +1242,7 @@ func TestStartWarmWaitsProjectServices(t *testing.T) {
 		return nil
 	}
 	waitHealthyFn = func(c string, _ time.Duration, _ string) error { calls = append(calls, "wait "+c); return nil }
-	dbExec = func(_, sql string) error { calls = append(calls, sql); return nil }
+	dbExec = func(_ dbTarget, sql string) error { calls = append(calls, sql); return nil }
 	if err := start(p, startOpts{noHooks: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -1261,7 +1261,7 @@ func TestStartWaitsDBOnce(t *testing.T) {
 	servicesUpFn = func(...string) error { calls = append(calls, "services up"); return nil }
 	containerRunning = func(c string) bool { return c != "lodev-mysql" }
 	waitHealthyFn = func(c string, _ time.Duration, _ string) error { calls = append(calls, "wait "+c); return nil }
-	dbExec = func(_, sql string) error { calls = append(calls, sql); return nil }
+	dbExec = func(_ dbTarget, sql string) error { calls = append(calls, sql); return nil }
 	if err := start(p, startOpts{noHooks: true}); err != nil {
 		t.Fatal(err)
 	}

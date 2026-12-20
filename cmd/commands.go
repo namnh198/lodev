@@ -232,11 +232,12 @@ func dbAddress(g *config.Global, db string) (host, port string) {
 		return "127.0.0.1", port
 	}
 	name := config.ServiceContainer(db)
-	if h := name + ".orb.local"; tcpReachable(h + ":3306") {
-		return h, "3306"
+	svc, _ := config.Lookup(db)
+	if h := name + ".orb.local"; tcpReachable(h + ":" + svc.Port) {
+		return h, svc.Port
 	}
-	if ip := containerIP(name); ip != "" && tcpReachable(net.JoinHostPort(ip, "3306")) {
-		return ip, "3306"
+	if ip := containerIP(name); ip != "" && tcpReachable(net.JoinHostPort(ip, svc.Port)) {
+		return ip, svc.Port
 	}
 	return "127.0.0.1", ""
 }

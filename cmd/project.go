@@ -396,9 +396,6 @@ var (
 	runningWebContainers = docker.RunningWebContainers
 	lodevContainers      = docker.LodevContainers
 	containerImages      = docker.ContainerImages
-	dbExec               = docker.ExecSQL
-	dbEmpty              = docker.DBEmpty
-	dbVersion            = docker.DBVersion
 	dockerServerVersion  = docker.ServerVersion
 	serviceStates        = docker.ServiceStates
 	composeDownByName    = docker.ComposeDown
@@ -1189,5 +1186,5 @@ func ensureProjectDB(p *config.Project, g *config.Global) error {
 	if db == "" || !g.AutoCreateDB {
 		return nil
 	}
-	return dbExec(db, fmt.Sprintf("CREATE DATABASE IF NOT EXISTS `%s`", p.DBName()))
+	return dbTarget{db, p.DBName()}.create()
 }

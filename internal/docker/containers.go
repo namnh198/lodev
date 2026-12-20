@@ -7,7 +7,6 @@ import (
 	"net"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -111,53 +110,6 @@ func forwardedPort(name string) (string, error) {
 // RemoveForwarders removes the database forwarders; a missing one is not an error.
 func RemoveForwarders() {
 	_, _ = output("rm", "-f", forwarderName("mysql"), forwarderName("mariadb"))
-}
-
-// ExecSQL runs sql as root in the shared database db ("mysql" or "mariadb"; MariaDB 11 has no mysql client).
-func ExecSQL(db, sql string) error {
-	_, err := output("exec", config.ServiceContainer(db), db, "-uroot", "-proot", "-e", sql)
-	return err
-}
-
-// MongoURI is the shared MongoDB's root login (MONGO_INITDB_ROOT_* in the services compose).
-const MongoURI = "mongodb://root:root@localhost:27017/?authSource=admin"
-
-// DBEmpty reports whether name in the shared database service has no tables (no collections in
-// MongoDB); a database that does not exist is empty too.
-func DBEmpty(service, name string) (bool, error) {
-	args := []string{"exec", config.ServiceContainer(service), service, "-uroot", "-proot", "-N", "-e",
-		"SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='" + name + "'"}
-	if service == "mongodb" {
-		args = []string{"exec", config.ServiceContainer(service), "mongosh", MongoURI, "--quiet", "--eval",
-			"db.getSiblingDB('" + name + "').getCollectionNames().length"}
-	}
-	out, err := output(args...)
-	if err != nil {
-		return false, err
-	}
-	n, err := strconv.Atoi(out)
-	if err != nil {
-		return false, fmt.Errorf("count the tables of %s in %s: %q is not a number", name, service, out)
-	}
-	return n == 0, nil
-}
-
-// DBVersion is the server version of the shared database service, as it reports it; only
-// MariaDB's -MariaDB-<build> suffix is cut (11.4.2-MariaDB-ubu2404 is 11.4.2).
-func DBVersion(service string) (string, error) {
-	args := []string{"exec", config.ServiceContainer(service), service, "-uroot", "-proot", "-N", "-e", "SELECT VERSION()"}
-	if service == "mongodb" {
-		args = []string{"exec", config.ServiceContainer(service), "mongosh", MongoURI, "--quiet", "--eval", "db.version()"}
-	}
-	out, err := output(args...)
-	if err != nil {
-		return "", err
-	}
-	v, _, _ := strings.Cut(strings.TrimSpace(out), "-MariaDB")
-	if v == "" {
-		return "", fmt.Errorf("%s gave no version", config.ServiceContainer(service))
-	}
-	return v, nil
 }
 
 // ComposeDown takes composeProject down by name; without -f compose reads the cwd's compose.yaml and .env, so it runs in an empty dir.

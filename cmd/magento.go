@@ -67,8 +67,7 @@ func magentoAfterImport(p *config.Project, t dbTarget) error {
 	if !magentoPrefixRe.MatchString(prefix) {
 		return fmt.Errorf("Magento: table prefix %q is not valid", prefix)
 	}
-	engine, err := dockerOutput("exec", config.ServiceContainer(t.service), t.service, "-uroot", "-proot", "-N", "-e",
-		fmt.Sprintf("SELECT value FROM `%s`.`%score_config_data` WHERE scope='default' AND scope_id=0 AND path='catalog/search/engine'", t.db, prefix))
+	engine, err := t.query(fmt.Sprintf("SELECT value FROM `%s`.`%score_config_data` WHERE scope='default' AND scope_id=0 AND path='catalog/search/engine'", t.db, prefix))
 	if err != nil {
 		return fmt.Errorf("Magento: %w", err)
 	}
@@ -82,7 +81,7 @@ func magentoAfterImport(p *config.Project, t dbTarget) error {
 	host := p.SearchHost()
 	url := "https://" + p.Domains[0] + "/"
 	for _, sql := range magentoSQL(t.db, prefix, url, engine, host, p.Name) {
-		if err := dbExec(t.service, sql); err != nil {
+		if err := dbExec(t, sql); err != nil {
 			return fmt.Errorf("Magento: %w", err)
 		}
 	}

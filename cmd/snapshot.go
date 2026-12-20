@@ -18,7 +18,6 @@ import (
 
 	"lodev/internal/compress"
 	"lodev/internal/config"
-	"lodev/internal/docker"
 	"lodev/internal/ui"
 )
 
@@ -58,10 +57,7 @@ func snapshotDir(project, name string) string { return filepath.Join(projectSnap
 
 // snapshotFile is the file a new snapshot dumps service to, zstd-compressed.
 func snapshotFile(service string) string {
-	if service == "mongodb" {
-		return "mongodb.archive.zst"
-	}
-	return service + ".sql.zst"
+	return service + dbTarget{service: service}.ext() + ".zst"
 }
 
 // snapshotPath finds service's dump in dir: the .zst file, else the .gz one an older lodev wrote.
@@ -225,7 +221,7 @@ func createSnapshot(p *config.Project, name string, force bool) error {
 		}
 		meta.Services = append(meta.Services, t.service)
 		// The running server's, not the configured version: the two can differ.
-		if v, err := dbVersion(t.service); err != nil {
+		if v, err := dbVersion(t); err != nil {
 			ui.Warn("snapshot %s: the %s version is unknown (%v)", name, t.service, err)
 		} else {
 			meta.Versions[t.service] = v
@@ -283,7 +279,7 @@ func restoreSnapshot(p *config.Project, s snapshotEntry, services []string) erro
 		if err != nil {
 			return err
 		}
-		err = dropDB(t) // a restore gives back the snapshot's database, not a merge with it
+		err = t.drop() // a restore gives back the snapshot's database, not a merge with it
 		if err == nil {
 			err = restoreStreamed(t, f, nil)
 		}
@@ -302,13 +298,11 @@ func resetDBs(p *config.Project, seed *snapshotEntry) error {
 		return err
 	}
 	for _, t := range snapshotTargets(p) {
-		if err := dropDB(t); err != nil {
+		if err := t.drop(); err != nil {
 			return err
 		}
-		if t.service != "mongodb" {
-			if err := dbExec(t.service, fmt.Sprintf("CREATE DATABASE IF NOT EXISTS `%s`", t.db)); err != nil {
-				return err
-			}
+		if err := t.create(); err != nil {
+			return err
 		}
 	}
 	if seed == nil {
@@ -392,7 +386,7 @@ func seedEmptyDBs(p *config.Project, seed *snapshotEntry) bool {
 		if !slices.Contains(seed.meta.Services, t.service) {
 			continue
 		}
-		ok, err := dbEmpty(t.service, t.db)
+		ok, err := dbEmpty(t)
 		if err != nil {
 			ui.Warn("seed: %v", err)
 			continue
@@ -414,16 +408,6 @@ func seedEmptyDBs(p *config.Project, seed *snapshotEntry) bool {
 	}
 	ui.Success("Seeded %s (%s) from snapshot %s", p.DBName(), strings.Join(empty, ", "), seed.name)
 	return true
-}
-
-// dropDB removes t's database, so tables or collections created after the snapshot go too.
-func dropDB(t dbTarget) error {
-	if t.service == "mongodb" {
-		_, err := dockerOutput(dbExecArgs(t, "mongosh", docker.MongoURI, "--quiet", "--eval",
-			fmt.Sprintf("db.getSiblingDB('%s').dropDatabase()", t.db))...)
-		return err
-	}
-	return dbExec(t.service, fmt.Sprintf("DROP DATABASE IF EXISTS `%s`", t.db))
 }
 
 func dumpFile(t dbTarget, path string) error {

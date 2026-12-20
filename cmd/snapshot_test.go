@@ -190,7 +190,7 @@ func TestSnapshotRestoreDamagedZstdDropsNothing(t *testing.T) {
 	b, _ := os.ReadFile(f)
 	os.WriteFile(f, b[:len(b)-8], 0o644)
 	var out []string
-	dbExec = func(_, sql string) error { out = append(out, sql); return nil }
+	dbExec = func(_ dbTarget, sql string) error { out = append(out, sql); return nil }
 	_, _, err := runConfig(t, newSnapshotCmd, "restore", "bad", "--yes")
 	if err == nil || err.Error() != "snapshot bad: mysql.sql.zst is damaged (unexpected EOF); nothing was changed" {
 		t.Errorf("err %v", err)
@@ -216,7 +216,7 @@ func TestSnapshotRestoreDamagedDropsNothing(t *testing.T) {
 	os.WriteFile(f, b[:len(b)-8], 0o644)
 	var out []string
 	dockerOutput = func(a ...string) (string, error) { out = append(out, strings.Join(a, " ")); return "", nil }
-	dbExec = func(_, sql string) error { out = append(out, sql); return nil }
+	dbExec = func(_ dbTarget, sql string) error { out = append(out, sql); return nil }
 	_, _, err := runConfig(t, newSnapshotCmd, "restore", "bad", "--yes")
 	want := "snapshot bad: mongodb.archive.gz is damaged (unexpected EOF); nothing was changed"
 	if err == nil || err.Error() != want {
@@ -267,7 +267,7 @@ func TestSnapshotRestoreDropsFirst(t *testing.T) {
 	writeSnapshot(t, "both", time.Now(), "mysql", "mongodb")
 	var out []string
 	dockerOutput = func(a ...string) (string, error) { out = append(out, strings.Join(a, " ")); return "", nil }
-	dbExec = func(_, sql string) error { out = append(out, sql); return nil }
+	dbExec = func(_ dbTarget, sql string) error { out = append(out, sql); return nil }
 	if _, _, err := runConfig(t, newSnapshotCmd, "restore", "both", "--yes"); err != nil {
 		t.Fatal(err)
 	}
@@ -363,10 +363,10 @@ func seedStart(t *testing.T, empty map[string]bool) (p *config.Project, restored
 		}
 		return nil
 	}
-	dbExec = func(_, s string) error { ran = append(ran, s); return nil }
+	dbExec = func(_ dbTarget, s string) error { ran = append(ran, s); return nil }
 	old := dbEmpty
 	t.Cleanup(func() { dbEmpty = old })
-	dbEmpty = func(service, _ string) (bool, error) { return empty[service], nil }
+	dbEmpty = func(t dbTarget) (bool, error) { return empty[t.service], nil }
 	return p, &got, &ran, hooks
 }
 
@@ -652,7 +652,7 @@ func stubDBVersions(t *testing.T, replies map[string]string, fail error) {
 	t.Helper()
 	old := dbVersion
 	t.Cleanup(func() { dbVersion = old })
-	dbVersion = func(service string) (string, error) { return replies[service], fail }
+	dbVersion = func(t dbTarget) (string, error) { return replies[t.service], fail }
 }
 
 func readMeta(t *testing.T, name string) snapshotMeta {

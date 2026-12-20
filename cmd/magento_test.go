@@ -50,7 +50,7 @@ func stubMagento(t *testing.T, webUp bool, prefix, engine string) (sql, web *[]s
 	userReady = func(*config.Project, string) bool { return true }
 	containerRunning = func(c string) bool { return webUp || !strings.HasSuffix(c, "-web") }
 	var s, w []string
-	dbExec = func(_, sql string) error {
+	dbExec = func(_ dbTarget, sql string) error {
 		if strings.HasPrefix(sql, "UPDATE") || strings.HasPrefix(sql, "DELETE") || strings.HasPrefix(sql, "INSERT") {
 			s = append(s, sql)
 		}
@@ -168,7 +168,7 @@ func TestMagentoPrefixReadSendsErrorsToStderr(t *testing.T) {
 	userReady = func(*config.Project, string) bool { return true }
 	containerRunning = func(string) bool { return true }
 	dockerRun = func(...string) error { return nil }
-	dbExec = func(string, string) error { return nil }
+	dbExec = func(dbTarget, string) error { return nil }
 	var phpArgs []string
 	dockerOutput = func(a ...string) (string, error) {
 		if slices.Contains(a, "-r") {

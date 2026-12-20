@@ -97,7 +97,7 @@ func removeData(p *config.Project, dropDB, keepData, yes bool) error {
 		ui.Success("Deleted %s", data)
 	}
 	if dropDB {
-		if err := dbExec(p.DB(), dropDBSQL(p.DBName())); err != nil {
+		if err := (dbTarget{p.DB(), p.DBName()}).drop(); err != nil {
 			return err
 		}
 		ui.Success("Dropped database %s", p.DBName())

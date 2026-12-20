@@ -16,7 +16,6 @@ import (
 
 	"lodev/internal/compress"
 	"lodev/internal/config"
-	"lodev/internal/docker"
 	"lodev/internal/ui"
 )
 
@@ -25,10 +24,6 @@ var dbServices = []string{"mysql", "mariadb", "mongodb"}
 // dbNameRe is what lodev puts between backticks in SQL and passes to the clients without escaping:
 // no leading - (mysqldump would read -A as an option), no $ (invalid in MongoDB).
 var dbNameRe = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]*$`)
-
-const mongoURI = "--uri=" + docker.MongoURI
-
-type dbTarget struct{ service, db string }
 
 // dbTargetFor picks the service (-s, else the project's database) and the database (--db-name or
 // the argument, else the project's).
@@ -67,45 +62,6 @@ func dbTargetFor(args []string, service, name string) (dbTarget, error) {
 		return dbTarget{}, errors.New("give the database name (not in a lodev project)")
 	}
 	return t, nil
-}
-
-// dbExecArgs runs cmd in the service container with stdin attached; the SQL password goes in
-// the environment so the client prints no "password on the command line" warning into a dump.
-func dbExecArgs(t dbTarget, cmd ...string) []string {
-	args := []string{"exec", "-i"}
-	if t.service != "mongodb" {
-		args = append(args, "-e", "MYSQL_PWD=root")
-	}
-	return append(append(args, config.ServiceContainer(t.service)), cmd...)
-}
-
-// dbDumpArgs is the dump command; extra (--extra-command) goes before the SQL database name, or
-// at the end for MongoDB.
-func dbDumpArgs(t dbTarget, extra []string) []string {
-	opts := []string{"-uroot", "--single-transaction", "--routines", "--triggers", "--events", "--no-tablespaces"}
-	switch t.service {
-	case "mongodb":
-		return dbExecArgs(t, append([]string{"mongodump", mongoURI, "--db=" + t.db, "--archive"}, extra...)...)
-	case "mariadb":
-		return dbExecArgs(t, sqlCmd("mariadb-dump", opts, extra, t.db)...)
-	}
-	return dbExecArgs(t, sqlCmd("mysqldump", opts, extra, t.db)...)
-}
-
-func dbRestoreArgs(t dbTarget, extra []string) []string {
-	switch t.service {
-	case "mongodb":
-		// Any source database lands in t.db; --drop replaces its collections, like a SQL dump's DROP TABLE.
-		return dbExecArgs(t, append([]string{"mongorestore", mongoURI, "--archive", "--drop", "--nsFrom=$db$.$col$", "--nsTo=" + t.db + ".$col$"}, extra...)...)
-	case "mariadb":
-		return dbExecArgs(t, sqlCmd("mariadb", []string{"-uroot"}, extra, t.db)...) // MariaDB 11 has no mysql client
-	}
-	return dbExecArgs(t, sqlCmd("mysql", []string{"-uroot"}, extra, t.db)...)
-}
-
-// sqlCmd is client opts... extra... db: the clients read options before the database name.
-func sqlCmd(client string, opts, extra []string, db string) []string {
-	return append(append(append([]string{client}, opts...), extra...), db)
 }
 
 // splitArgs splits --extra-command like a shell: words split on whitespace; '...' is literal;
@@ -161,10 +117,7 @@ func splitArgs(s string) ([]string, error) {
 }
 
 func dbDefaultFile(t dbTarget, format string, now time.Time) string {
-	ext := ".sql"
-	if t.service == "mongodb" {
-		ext = ".archive"
-	}
+	ext := t.ext()
 	if format != "" {
 		ext += "." + format
 	}
@@ -178,7 +131,7 @@ func dumpTo(t dbTarget, w io.Writer, format string, extra []string) error {
 		return err
 	}
 	s := ui.Stream(fmt.Sprintf("dump %s (%s)", t.db, t.service))
-	err = dockerStream(dbDumpArgs(t, extra), nil, zw, s)
+	err = dockerStream(t.dumpArgs(extra), nil, zw, s)
 	s.End(err)
 	if err != nil {
 		return err
@@ -203,12 +156,10 @@ func restoreDump(t dbTarget, r io.Reader, extra []string, errOut io.Writer) erro
 	}
 	defer zr.Close()
 	r = zr
-	if t.service != "mongodb" {
-		if err := dbExec(t.service, fmt.Sprintf("CREATE DATABASE IF NOT EXISTS `%s`", t.db)); err != nil {
-			return err
-		}
+	if err := t.create(); err != nil {
+		return err
 	}
-	return dockerStream(dbRestoreArgs(t, extra), r, nil, errOut)
+	return dockerStream(t.restoreArgs(extra), r, nil, errOut)
 }
 
 // dbFlags reads -s and -c and resolves the target, checking its container runs.

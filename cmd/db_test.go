@@ -35,8 +35,8 @@ func stubDBStream(t *testing.T, dump string) (calls *[][]string, stdin *bytes.Bu
 	}
 	containerRunning = func(string) bool { return true }
 	dockerOutput = func(a ...string) (string, error) { c = append(c, a); return "", nil }
-	dbExec = func(db, sql string) error { c = append(c, []string{db + ": " + sql}); return nil }
-	dbVersion = func(string) (string, error) { return "8.0.40", nil }
+	dbExec = func(t dbTarget, sql string) error { c = append(c, []string{t.service + ": " + sql}); return nil }
+	dbVersion = func(dbTarget) (string, error) { return "8.0.40", nil }
 	return &c, in
 }
 
@@ -77,10 +77,10 @@ func TestDBCommands(t *testing.T) {
 		{"mongodb", "exec -i lodev-mongodb mongodump --uri=mongodb://root:root@localhost:27017/?authSource=admin --db=shop --archive",
 			"exec -i lodev-mongodb mongorestore --uri=mongodb://root:root@localhost:27017/?authSource=admin --archive --drop --nsFrom=$db$.$col$ --nsTo=shop.$col$"},
 	} {
-		if got := strings.Join(dbDumpArgs(dbTarget{c.svc, "shop"}, nil), " "); got != c.dump {
+		if got := strings.Join(dbTarget{c.svc, "shop"}.dumpArgs(nil), " "); got != c.dump {
 			t.Errorf("%s dump:\n got %s\nwant %s", c.svc, got, c.dump)
 		}
-		if got := strings.Join(dbRestoreArgs(dbTarget{c.svc, "shop"}, nil), " "); got != c.restore {
+		if got := strings.Join(dbTarget{c.svc, "shop"}.restoreArgs(nil), " "); got != c.restore {
 			t.Errorf("%s restore:\n got %s\nwant %s", c.svc, got, c.restore)
 		}
 	}
@@ -303,10 +303,10 @@ func TestDBDumpRestoreExtra(t *testing.T) {
 		{"mariadb", "--no-tablespaces --x --y=1 shop", "mariadb -uroot --x --y=1 shop"},
 		{"mongodb", "--archive --x --y=1", "--nsTo=shop.$col$ --x --y=1"},
 	} {
-		if got := strings.Join(dbDumpArgs(dbTarget{c.svc, "shop"}, extra), " "); !strings.HasSuffix(got, c.dump) {
+		if got := strings.Join(dbTarget{c.svc, "shop"}.dumpArgs(extra), " "); !strings.HasSuffix(got, c.dump) {
 			t.Errorf("%s dump: %s", c.svc, got)
 		}
-		if got := strings.Join(dbRestoreArgs(dbTarget{c.svc, "shop"}, extra), " "); !strings.HasSuffix(got, c.restore) {
+		if got := strings.Join(dbTarget{c.svc, "shop"}.restoreArgs(extra), " "); !strings.HasSuffix(got, c.restore) {
 			t.Errorf("%s restore: %s", c.svc, got)
 		}
 	}
