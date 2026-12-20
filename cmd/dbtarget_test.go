@@ -19,8 +19,8 @@ func stubOutput(t *testing.T, reply string) *string {
 // MariaDB 11 has no mysql client: each database runs its own.
 func TestDBExecSQL(t *testing.T) {
 	for db, want := range map[string]string{
-		"mysql":   "exec lodev-mysql mysql -uroot -proot -e SELECT 1",
-		"mariadb": "exec lodev-mariadb mariadb -uroot -proot -e SELECT 1",
+		"mysql":   "exec -e MYSQL_PWD=root lodev-mysql mysql -uroot -e SELECT 1",
+		"mariadb": "exec -e MYSQL_PWD=root lodev-mariadb mariadb -uroot -e SELECT 1",
 	} {
 		got := stubOutput(t, "")
 		if err := execSQL(dbTarget{db, ""}, "SELECT 1"); err != nil || *got != want {
@@ -39,8 +39,8 @@ func TestDBTargetEmpty(t *testing.T) {
 		service, reply, argv string
 		empty                bool
 	}{
-		{"mysql", "0", "exec lodev-mysql mysql -uroot -proot -N -e SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='shop'", true},
-		{"mariadb", "12", "exec lodev-mariadb mariadb -uroot -proot -N -e SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='shop'", false},
+		{"mysql", "0", "exec -e MYSQL_PWD=root lodev-mysql mysql -uroot -N -e SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='shop'", true},
+		{"mariadb", "12", "exec -e MYSQL_PWD=root lodev-mariadb mariadb -uroot -N -e SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='shop'", false},
 		{"mongodb", "0", "exec lodev-mongodb mongosh mongodb://root:root@localhost:27017/?authSource=admin --quiet --eval db.getSiblingDB('shop').getCollectionNames().length", true},
 		{"mongodb", "3", "exec lodev-mongodb mongosh mongodb://root:root@localhost:27017/?authSource=admin --quiet --eval db.getSiblingDB('shop').getCollectionNames().length", false},
 	} {
@@ -62,8 +62,8 @@ func TestDBTargetEmpty(t *testing.T) {
 // serverVersion keeps the version the server reports, cutting only MariaDB's -MariaDB-<build> suffix.
 func TestDBTargetVersion(t *testing.T) {
 	for _, c := range []struct{ service, reply, argv, want string }{
-		{"mysql", "8.0.36-28\n", "exec lodev-mysql mysql -uroot -proot -N -e SELECT VERSION()", "8.0.36-28"},
-		{"mariadb", "11.4.2-MariaDB-ubu2404\n", "exec lodev-mariadb mariadb -uroot -proot -N -e SELECT VERSION()", "11.4.2"},
+		{"mysql", "8.0.36-28\n", "exec -e MYSQL_PWD=root lodev-mysql mysql -uroot -N -e SELECT VERSION()", "8.0.36-28"},
+		{"mariadb", "11.4.2-MariaDB-ubu2404\n", "exec -e MYSQL_PWD=root lodev-mariadb mariadb -uroot -N -e SELECT VERSION()", "11.4.2"},
 		{"mongodb", "8.0.4\n", "exec lodev-mongodb mongosh mongodb://root:root@localhost:27017/?authSource=admin --quiet --eval db.version()", "8.0.4"},
 	} {
 		got := stubOutput(t, c.reply)
@@ -78,5 +78,14 @@ func TestDBTargetVersion(t *testing.T) {
 	dockerOutput = func(...string) (string, error) { return "", errors.New("access denied") }
 	if _, err := serverVersion(dbTarget{"mysql", ""}); err == nil || err.Error() != "access denied" {
 		t.Errorf("err %v", err)
+	}
+}
+
+// Every SQL call passes the root password in the environment, never on the command line.
+func TestDBTargetQuery(t *testing.T) {
+	got := stubOutput(t, "opensearch")
+	v, err := dbTarget{"mariadb", "shop"}.query("SELECT 1")
+	if err != nil || v != "opensearch" || *got != "exec -e MYSQL_PWD=root lodev-mariadb mariadb -uroot -N -e SELECT 1" {
+		t.Errorf("%q %v, argv %q", v, err, *got)
 	}
 }

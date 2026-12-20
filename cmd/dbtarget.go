@@ -88,22 +88,26 @@ func (t dbTarget) drop() error {
 	return dbExec(t, dropDBSQL(t.db))
 }
 
+// sqlArgs runs t's SQL client as root with opts; the password goes in the environment, like execArgs.
+func (t dbTarget) sqlArgs(opts ...string) []string {
+	return append([]string{"exec", "-e", "MYSQL_PWD=root", config.ServiceContainer(t.service), t.service, "-uroot"}, opts...)
+}
+
 // query is the single value a SQL query on t's server prints.
 func (t dbTarget) query(sql string) (string, error) {
-	return dockerOutput("exec", config.ServiceContainer(t.service), t.service, "-uroot", "-proot", "-N", "-e", sql)
+	return dockerOutput(t.sqlArgs("-N", "-e", sql)...)
 }
 
 // execSQL runs sql as root on t's SQL server (MariaDB 11 has no mysql client: each runs its own).
 func execSQL(t dbTarget, sql string) error {
-	_, err := dockerOutput("exec", config.ServiceContainer(t.service), t.service, "-uroot", "-proot", "-e", sql)
+	_, err := dockerOutput(t.sqlArgs("-e", sql)...)
 	return err
 }
 
 // databaseEmpty reports whether t has no tables (no collections in MongoDB); a database that does
 // not exist is empty too.
 func databaseEmpty(t dbTarget) (bool, error) {
-	args := []string{"exec", config.ServiceContainer(t.service), t.service, "-uroot", "-proot", "-N", "-e",
-		"SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='" + t.db + "'"}
+	args := t.sqlArgs("-N", "-e", "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='"+t.db+"'")
 	if t.mongo() {
 		args = []string{"exec", config.ServiceContainer(t.service), "mongosh", mongoURI, "--quiet", "--eval",
 			"db.getSiblingDB('" + t.db + "').getCollectionNames().length"}
@@ -122,7 +126,7 @@ func databaseEmpty(t dbTarget) (bool, error) {
 // serverVersion is the version t's server reports; only MariaDB's -MariaDB-<build> suffix is cut
 // (11.4.2-MariaDB-ubu2404 is 11.4.2).
 func serverVersion(t dbTarget) (string, error) {
-	args := []string{"exec", config.ServiceContainer(t.service), t.service, "-uroot", "-proot", "-N", "-e", "SELECT VERSION()"}
+	args := t.sqlArgs("-N", "-e", "SELECT VERSION()")
 	if t.mongo() {
 		args = []string{"exec", config.ServiceContainer(t.service), "mongosh", mongoURI, "--quiet", "--eval", "db.version()"}
 	}
