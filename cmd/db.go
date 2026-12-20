@@ -344,10 +344,12 @@ func importFile(w io.Writer, t dbTarget, file string, extra []string) error {
 	if err != nil {
 		return err
 	}
-	what := fmt.Sprintf("%s into %s (%s)", filepath.Base(file), t.db, t.service)
+	name := filepath.Base(file)
 	tty := stderrIsTerminal()
 	var clientErr bytes.Buffer
-	err = restoreTo(t, ui.Progress(w, tty, "Importing "+what, "Imported "+what, fi.Size(), f), extra, &clientErr)
+	// The bar measures the file read, which can end before the client fails, so its end line claims only the read.
+	pr := ui.Progress(w, tty, fmt.Sprintf("Importing %s into %s (%s)", name, t.db, t.service), "Read "+name, fi.Size(), f)
+	err = restoreTo(t, pr, extra, &clientErr)
 	if err != nil {
 		if tty {
 			fmt.Fprintln(w) // the client can stop before the bar reaches its end line
