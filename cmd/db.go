@@ -352,7 +352,7 @@ func importFile(w io.Writer, t dbTarget, file string, extra []string) error {
 	err = restoreTo(t, pr, extra, &clientErr)
 	if err != nil {
 		if tty {
-			fmt.Fprintln(w) // the client can stop before the bar reaches its end line
+			endBar(w, f, fi.Size())
 		}
 		w.Write(clientErr.Bytes())
 	}

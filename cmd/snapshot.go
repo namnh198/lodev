@@ -79,6 +79,13 @@ func snapshotPath(dir, service string) string {
 // snapshotCheckOut is where checkSnapshotFile draws its progress; swapped in tests.
 var snapshotCheckOut io.Writer = os.Stderr
 
+// endBar ends a progress bar over f that stopped before f's end (a reader failed), so what follows starts on its own line.
+func endBar(w io.Writer, f *os.File, size int64) {
+	if at, err := f.Seek(0, io.SeekCurrent); err == nil && at < size {
+		fmt.Fprintln(w)
+	}
+}
+
 // checkSnapshotFile reads the whole compressed stream, so a truncated or corrupt file is found before a restore drops anything.
 func checkSnapshotFile(path string) error {
 	f, err := os.Open(path)
@@ -90,8 +97,14 @@ func checkSnapshotFile(path string) error {
 	if err != nil {
 		return err
 	}
-	name := filepath.Join(filepath.Base(filepath.Dir(path)), filepath.Base(path))
-	r := ui.Progress(snapshotCheckOut, stderrIsTerminal(), "Checking "+name, "Checked "+name, fi.Size(), f)
+	var r io.Reader = f
+	tty := stderrIsTerminal()
+	if tty { // off a terminal the check stays silent: it only prints when something is damaged
+		name := filepath.Join(filepath.Base(filepath.Dir(path)), filepath.Base(path))
+		// A damaged file can read to its end and still fail, so the bar's end line claims only the read.
+		r = ui.Progress(snapshotCheckOut, true, "Checking "+name, "Read "+name, fi.Size(), f)
+		defer endBar(snapshotCheckOut, f, fi.Size())
+	}
 	zr, err := compress.ReaderOf(r, strings.TrimPrefix(filepath.Ext(path), "."))
 	if err != nil {
 		return err

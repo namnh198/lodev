@@ -774,29 +774,31 @@ func TestSnapshotListJSON(t *testing.T) {
 	}
 }
 
-// Checking a snapshot reads every dump in full, so on a terminal it shows a progress bar per file.
+// Checking a snapshot reads every dump in full, so on a terminal it shows a progress bar per file;
+// the bar ends with the read only, since a damaged file can read to its end and still fail.
 func TestCheckSnapshotFileShowsProgress(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "before-upgrade", "mysql.sql.zst")
-	os.MkdirAll(filepath.Dir(path), 0o755)
-	f, _ := os.Create(path)
-	zw, _ := compress.Writer(f, "zst")
-	io.WriteString(zw, "-- dump\n")
+	dir := filepath.Join(t.TempDir(), "before-upgrade")
+	os.MkdirAll(dir, 0o755)
+	good, bad := filepath.Join(dir, "mysql.sql.zst"), filepath.Join(dir, "mariadb.sql.zst")
+	var zst bytes.Buffer
+	zw, _ := compress.Writer(&zst, "zst")
+	io.WriteString(zw, strings.Repeat("-- dump\n", 1000))
 	zw.Close()
-	f.Close()
+	os.WriteFile(good, zst.Bytes(), 0o600)
+	os.WriteFile(bad, zst.Bytes()[:zst.Len()/2], 0o600) // truncated
 	oldOut, oldTerm := snapshotCheckOut, stderrIsTerminal
 	t.Cleanup(func() { snapshotCheckOut, stderrIsTerminal = oldOut, oldTerm })
-	for _, tty := range []bool{false, true} {
-		var out bytes.Buffer
-		snapshotCheckOut, stderrIsTerminal = &out, func() bool { return tty }
-		if err := checkSnapshotFile(path); err != nil {
-			t.Fatal(err)
-		}
-		want := "Checking before-upgrade/mysql.sql.zst\n"
-		if tty {
-			want = "m  Checked before-upgrade/mysql.sql.zst  0.0 MB\n" // after the colored ◇
-		}
-		if !strings.HasSuffix(out.String(), want) {
-			t.Errorf("tty %v: %q, want suffix %q", tty, out.String(), want)
-		}
+	var out bytes.Buffer
+	snapshotCheckOut, stderrIsTerminal = &out, func() bool { return false }
+	if err := checkSnapshotFile(good); err != nil || out.Len() != 0 {
+		t.Errorf("no terminal: %q %v, want no output", out.String(), err)
+	}
+	stderrIsTerminal = func() bool { return true }
+	if err := checkSnapshotFile(good); err != nil || !strings.HasSuffix(out.String(), "m  Read before-upgrade/mysql.sql.zst  0.0 MB\n") {
+		t.Errorf("good: %q %v", out.String(), err)
+	}
+	out.Reset()
+	if err := checkSnapshotFile(bad); err == nil || strings.Contains(out.String(), "Checked") || !strings.HasSuffix(out.String(), "\n") {
+		t.Errorf("truncated: %q %v, want an error, no Checked and the line ended", out.String(), err)
 	}
 }
