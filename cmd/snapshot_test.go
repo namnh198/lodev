@@ -773,3 +773,30 @@ func TestSnapshotListJSON(t *testing.T) {
 		t.Errorf("old databases %+v", d)
 	}
 }
+
+// Checking a snapshot reads every dump in full, so on a terminal it shows a progress bar per file.
+func TestCheckSnapshotFileShowsProgress(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "before-upgrade", "mysql.sql.zst")
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	f, _ := os.Create(path)
+	zw, _ := compress.Writer(f, "zst")
+	io.WriteString(zw, "-- dump\n")
+	zw.Close()
+	f.Close()
+	oldOut, oldTerm := snapshotCheckOut, stderrIsTerminal
+	t.Cleanup(func() { snapshotCheckOut, stderrIsTerminal = oldOut, oldTerm })
+	for _, tty := range []bool{false, true} {
+		var out bytes.Buffer
+		snapshotCheckOut, stderrIsTerminal = &out, func() bool { return tty }
+		if err := checkSnapshotFile(path); err != nil {
+			t.Fatal(err)
+		}
+		want := "Checking before-upgrade/mysql.sql.zst\n"
+		if tty {
+			want = "m  Checked before-upgrade/mysql.sql.zst  0.0 MB\n" // after the colored ◇
+		}
+		if !strings.HasSuffix(out.String(), want) {
+			t.Errorf("tty %v: %q, want suffix %q", tty, out.String(), want)
+		}
+	}
+}

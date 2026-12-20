@@ -76,6 +76,9 @@ func snapshotPath(dir, service string) string {
 	return zst
 }
 
+// snapshotCheckOut is where checkSnapshotFile draws its progress; swapped in tests.
+var snapshotCheckOut io.Writer = os.Stderr
+
 // checkSnapshotFile reads the whole compressed stream, so a truncated or corrupt file is found before a restore drops anything.
 func checkSnapshotFile(path string) error {
 	f, err := os.Open(path)
@@ -83,7 +86,13 @@ func checkSnapshotFile(path string) error {
 		return err
 	}
 	defer f.Close()
-	zr, err := compress.ReaderOf(f, strings.TrimPrefix(filepath.Ext(path), "."))
+	fi, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	name := filepath.Join(filepath.Base(filepath.Dir(path)), filepath.Base(path))
+	r := ui.Progress(snapshotCheckOut, stderrIsTerminal(), "Checking "+name, "Checked "+name, fi.Size(), f)
+	zr, err := compress.ReaderOf(r, strings.TrimPrefix(filepath.Ext(path), "."))
 	if err != nil {
 		return err
 	}
