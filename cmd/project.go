@@ -390,6 +390,8 @@ var (
 	containerRunning     = docker.Running
 	containerState       = docker.ContainerState
 	containerIP          = docker.ContainerIP
+	dbForward            = docker.ForwardPort
+	removeForwarders     = docker.RemoveForwarders
 	projectContainers    = docker.ProjectContainers
 	runningWebContainers = docker.RunningWebContainers
 	lodevContainers      = docker.LodevContainers

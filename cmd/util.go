@@ -64,6 +64,9 @@ func servicesComposeFile() string {
 
 // servicesCompose runs a non-interactive compose call on the shared services in a stream block.
 func servicesCompose(sub ...string) error {
+	if sub[0] == "down" {
+		removeForwarders() // compose cannot remove the lodev network while a forwarder is on it
+	}
 	return composeStreamed("lodev-services", servicesComposeTarget(), sub...)
 }
 

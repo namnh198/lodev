@@ -390,9 +390,10 @@ func TestShippedUserOverride(t *testing.T) {
 // A `# Needs: db` command gets the published port, else the first address that answers; any other
 // command gets 127.0.0.1 and the published port (or none) without a probe.
 func TestHostCommandDBAddress(t *testing.T) {
-	oldProbe, oldIP := tcpReachable, containerIP
-	t.Cleanup(func() { tcpReachable, containerIP = oldProbe, oldIP })
+	oldProbe, oldIP, oldForward := tcpReachable, containerIP, dbForward
+	t.Cleanup(func() { tcpReachable, containerIP, dbForward = oldProbe, oldIP, oldForward })
 	containerIP = func(name string) string { return map[string]string{"lodev-mysql": "172.18.0.3"}[name] }
+	dbForward = func(db string) (string, error) { return map[string]string{"mysql": "32768"}[db], nil }
 	p := &config.Project{Name: "shop", Type: "php", Root: t.TempDir(), Services: []string{"mysql"}}
 	for _, c := range []struct {
 		name, header, port string
@@ -405,7 +406,7 @@ func TestHostCommandDBAddress(t *testing.T) {
 		{"published", "# Needs: db\n", "3310", []string{"lodev-mysql.orb.local:3306"}, "127.0.0.1:3310", nil},
 		{"orbstack", "# Needs: db\n", "", []string{"lodev-mysql.orb.local:3306", "172.18.0.3:3306"}, "lodev-mysql.orb.local:3306", []string{"lodev-mysql.orb.local:3306"}},
 		{"container ip", "# Needs: db\n", "", []string{"172.18.0.3:3306"}, "172.18.0.3:3306", []string{"lodev-mysql.orb.local:3306", "172.18.0.3:3306"}},
-		{"unreachable", "# Needs: db\n", "", nil, "127.0.0.1:", []string{"lodev-mysql.orb.local:3306", "172.18.0.3:3306"}},
+		{"forwarder", "# Needs: db\n", "", nil, "127.0.0.1:32768", []string{"lodev-mysql.orb.local:3306", "172.18.0.3:3306"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Setenv("LODEV_HOME", t.TempDir())
@@ -436,5 +437,21 @@ func TestHostCommandDBAddress(t *testing.T) {
 				t.Errorf("probed %q, want %q", probed, c.probed)
 			}
 		})
+	}
+}
+
+// With no published port and no direct address, a forwarder that fails to start names the fallback.
+func TestHostCommandForwarderFails(t *testing.T) {
+	t.Setenv("LODEV_HOME", t.TempDir())
+	oldForward := dbForward
+	t.Cleanup(func() { dbForward = oldForward })
+	dbForward = func(string) (string, error) { return "", errors.New("no such image: traefik:v3") }
+	stubHostRun(t)
+	p := &config.Project{Name: "shop", Type: "php", Root: t.TempDir(), Services: []string{"mariadb"}}
+	cmd, _ := commands.Parse("db", commands.Host, "", []byte("# Needs: db\necho\n"))
+	_, _, err := hostProcess(t.Context(), cmd, p, p.Root, nil)
+	want := "start the mariadb forwarder: no such image: traefik:v3; or publish the port: lodev config-global --mariadb-port=3307, then lodev service start"
+	if err == nil || err.Error() != want {
+		t.Errorf("err %v, want %q", err, want)
 	}
 }

@@ -30,6 +30,8 @@ func TestMain(m *testing.M) {
 	// lodev-mysql.orb.local answers on a dev machine: no test reaches a real database by default.
 	tcpReachable = func(string) bool { return false }
 	containerIP = func(string) string { return "" }
+	dbForward = func(string) (string, error) { return "", errors.New("no forwarder in tests") }
+	removeForwarders = func() {}
 	// Streamed docker calls land in whatever dockerRun a test stubs, args unchanged.
 	dockerRunTo = func(_ io.Writer, a ...string) error { return dockerRun(a...) }
 	os.Exit(m.Run())

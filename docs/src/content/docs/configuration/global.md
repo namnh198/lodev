@@ -22,7 +22,7 @@ ports:
   http: 80
   https: 443
   dashboard: 10999  # Traefik dashboard
-  mysql: ""         # e.g. 3306 for a fixed host port; lodev tableplus etc. work without one on OrbStack and Linux
+  mysql: ""         # e.g. 3306 for a fixed host port; lodev tableplus etc. work without one
   mariadb: ""       # e.g. 3307; must differ from mysql
   mongodb: ""       # e.g. 27017 to reach MongoDB from MongoDB Compass etc.
 services:           # traefik is always on

@@ -1012,3 +1012,23 @@ func TestServicesComposeStreamsLogsAttached(t *testing.T) {
 		t.Errorf("attached %q, want %q", attached, want)
 	}
 }
+
+// compose down cannot remove the lodev network while a forwarder is on it.
+func TestServicesDownRemovesForwardersFirst(t *testing.T) {
+	t.Setenv("LODEV_HOME", t.TempDir())
+	runs := stubPoweroff(t, nil)
+	oldRemove := removeForwarders
+	t.Cleanup(func() { removeForwarders = oldRemove })
+	removeForwarders = func() { *runs = append(*runs, "rm forwarders") }
+	if err := servicesCompose("down"); err != nil {
+		t.Fatal(err)
+	}
+	if len(*runs) != 2 || (*runs)[0] != "rm forwarders" || !strings.HasSuffix((*runs)[1], " down") {
+		t.Errorf("runs %q", *runs)
+	}
+	*runs = nil
+	servicesCompose("up", "-d")
+	if slices.Contains(*runs, "rm forwarders") {
+		t.Errorf("up removed the forwarders: %q", *runs)
+	}
+}

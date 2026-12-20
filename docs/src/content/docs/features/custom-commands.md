@@ -99,7 +99,7 @@ exec php bin/report.php "$@"
 lodev also ships host commands that open the project's MySQL/MariaDB database in a GUI.
 
 - Each has `# Needs: db`: it uses the published `ports.mysql`/`ports.mariadb` if set, else the database container directly (OrbStack, native Linux). No host port is needed there.
-- On Docker Desktop, publish the port: `lodev config-global --mysql-port=3306` or `--mariadb-port=3307`, then `lodev service start`.
+- On Docker Desktop it starts a temporary forwarder container (`lodev-mysql-forward`, `lodev-mariadb-forward`) that publishes the database on a random `127.0.0.1` port, is reused by the next command, and exits after 30 minutes without a connection or at `lodev service stop`. If it cannot start, publish the port: `lodev config-global --mysql-port=3306` or `--mariadb-port=3307`, then `lodev service start`.
 - Each exits 1 with the reason when there is no project, no database service, no reachable database, or no such app on the OS.
 - The connection is named `lodev-<project>`.
 - On Linux, they also exit 1 when the app's command is not on PATH.
@@ -147,7 +147,7 @@ lodev also ships host commands that open the project's MySQL/MariaDB database in
 | `LODEV_WEB_CONTAINER`, `LODEV_CONTAINER_USER`, `LODEV_WORKDIR` | the web container, its project user and `working_dir` |
 | `LODEV_PROJECT_STATUS` | `running` or `stopped` |
 | `LODEV_DB_TYPE`, `LODEV_DB_HOST`, `LODEV_DB_PORT`, `LODEV_DB_USER`, `LODEV_DB_PASSWORD`, `LODEV_DB_NAME` | with MySQL or MariaDB: `mysql`/`mariadb`, `127.0.0.1`, the global `ports.mysql`/`ports.mariadb` (empty when not published), `root`, `root`, the project's database |
-| `LODEV_DB_HOST`, `LODEV_DB_PORT` with `# Needs: db` | the first that works: `127.0.0.1` and the published port; `lodev-mysql.orb.local` (or `lodev-mariadb.orb.local`) and `3306` on OrbStack; the container IP and `3306` on Linux. Else `127.0.0.1` and an empty port |
+| `LODEV_DB_HOST`, `LODEV_DB_PORT` with `# Needs: db` | the first that works: `127.0.0.1` and the published port; `lodev-mysql.orb.local` (or `lodev-mariadb.orb.local`) and `3306` on OrbStack; the container IP and `3306` on Linux. Else `127.0.0.1` and the port of a forwarder container lodev starts (Docker Desktop) |
 
 - Outside a project, only `LODEV_BIN` and `LODEV_PWD` are set.
 - Any of these variables inherited from a parent lodev command is removed first, so a nested command sees only its own values.

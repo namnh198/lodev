@@ -190,3 +190,63 @@ func TestRemovedContainers(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+// ForwardPort reuses a running forwarder, else starts one; a lost start race reuses the winner's.
+func TestForwardPort(t *testing.T) {
+	old := output
+	t.Cleanup(func() { output = old })
+	for _, c := range []struct {
+		name     string
+		running  bool // a forwarder answers docker port before the run
+		runErr   error
+		wantPort string
+		wantErr  string
+		wantRun  bool
+	}{
+		{"running", true, nil, "32768", "", false},
+		{"start", false, nil, "32768", "", true},
+		{"lost race", false, errors.New("name in use"), "32768", "", true},
+		{"start fails", false, errors.New("no such image"), "", "no such image", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			started, ran := c.running, false
+			output = func(a ...string) (string, error) {
+				switch a[0] {
+				case "port":
+					if a[1] != "lodev-mysql-forward" || a[2] != "3306" {
+						t.Errorf("port argv %q", a)
+					}
+					if started {
+						return "127.0.0.1:32768", nil
+					}
+					return "", errors.New("no such container")
+				case "run":
+					ran = true
+					want := "run -d --rm --name lodev-mysql-forward --network lodev -p 127.0.0.1::3306 --entrypoint sh traefik:v3 -c"
+					if got := strings.Join(a[:len(a)-1], " "); got != want || !strings.Contains(a[len(a)-1], "nc -lk -p 3306 -e nc mysql 3306") {
+						t.Errorf("run argv %q", a)
+					}
+					started = c.runErr == nil || c.name == "lost race"
+					return "", c.runErr
+				}
+				t.Fatalf("unexpected docker %q", a)
+				return "", nil
+			}
+			port, err := ForwardPort("mysql")
+			if port != c.wantPort || (err == nil) != (c.wantErr == "") || (err != nil && !strings.Contains(err.Error(), c.wantErr)) {
+				t.Errorf("port %q err %v, want %q %q", port, err, c.wantPort, c.wantErr)
+			}
+			if ran != c.wantRun {
+				t.Errorf("ran %v, want %v", ran, c.wantRun)
+			}
+		})
+	}
+}
+
+func TestRemoveForwarders(t *testing.T) {
+	got := stubOutput(t, "")
+	RemoveForwarders()
+	if *got != "rm -f lodev-mysql-forward lodev-mariadb-forward" {
+		t.Errorf("argv %q", *got)
+	}
+}

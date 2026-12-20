@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"strconv"
 	"strings"
@@ -61,6 +62,48 @@ func ContainerIP(name string) string {
 	out, _ := output("inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", name)
 	ip, _, _ := strings.Cut(strings.TrimSpace(out), " ")
 	return ip
+}
+
+// forwarderScript relays 3306 to database %[1]s and exits after 30 minutes with no established
+// connection on 3306 (state 01, port 0CEA in /proc/net/tcp); BusyBox nc in traefik's image does the relay.
+const forwarderScript = `nc -lk -p 3306 -e nc %[1]s 3306 &
+idle=0
+while sleep 10; do
+  if awk '$4=="01" && ($2 ~ /:0CEA$/ || $3 ~ /:0CEA$/) {f=1} END {exit !f}' /proc/net/tcp /proc/net/tcp6 2>/dev/null
+  then idle=0; else idle=$((idle+10)); fi
+  [ "$idle" -ge 1800 ] && exit 0
+done`
+
+func forwarderName(db string) string { return config.ServiceContainer(db) + "-forward" }
+
+// ForwardPort is the 127.0.0.1 port of shared database db's forwarder, started when none runs.
+func ForwardPort(db string) (string, error) {
+	name := forwarderName(db)
+	if port, err := forwardedPort(name); err == nil {
+		return port, nil
+	}
+	_, runErr := output("run", "-d", "--rm", "--name", name, "--network", "lodev", "-p", "127.0.0.1::3306",
+		"--entrypoint", "sh", "traefik:v3", "-c", fmt.Sprintf(forwarderScript, db))
+	port, err := forwardedPort(name) // a concurrent start that won the name is reused
+	if err != nil && runErr != nil {
+		return "", runErr
+	}
+	return port, err
+}
+
+func forwardedPort(name string) (string, error) {
+	out, err := output("port", name, "3306")
+	if err != nil {
+		return "", err
+	}
+	first, _, _ := strings.Cut(out, "\n")
+	_, port, err := net.SplitHostPort(strings.TrimSpace(first))
+	return port, err
+}
+
+// RemoveForwarders removes the database forwarders; a missing one is not an error.
+func RemoveForwarders() {
+	_, _ = output("rm", "-f", forwarderName("mysql"), forwarderName("mariadb"))
 }
 
 // ExecSQL runs sql as root in the shared database db ("mysql" or "mariadb"; MariaDB 11 has no mysql client).

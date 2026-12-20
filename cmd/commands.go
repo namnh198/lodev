@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -202,6 +203,13 @@ func hostProcess(ctx context.Context, c commands.Command, p *config.Project, wd 
 	x.Env = append(commands.DropEnv(os.Environ()), commands.HostEnv(p, g, wd, bin, running)...)
 	if c.NeedsDB && p != nil && p.DB() != "" {
 		host, port := dbAddress(g, p.DB())
+		if port == "" { // dbAddress gave 127.0.0.1: the forwarder publishes there
+			if port, err = dbForward(p.DB()); err != nil {
+				cleanup()
+				return nil, nil, fmt.Errorf("start the %s forwarder: %v; or publish the port: lodev config-global --%s-port=%s, then lodev service start",
+					p.DB(), err, p.DB(), map[string]string{"mysql": "3306", "mariadb": "3307"}[p.DB()])
+			}
+		}
 		// exec.Cmd keeps the last value of a duplicated key.
 		x.Env = append(x.Env, "LODEV_DB_HOST="+host, "LODEV_DB_PORT="+port)
 	}
