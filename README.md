@@ -94,7 +94,11 @@ How `https://myshop.test` reaches your project:
 - **HTTPS.** Traefik serves every domain with a certificate made by
   [mkcert](https://github.com/FiloSottile/mkcert). With mkcert installed, lodev uses it and its CA is
   added to your trust store once. Without it, lodev runs mkcert in a container, keeps its own CA in
-  `~/.lodev/rootCA`, and prints the one command that makes your system and browsers trust it.
+  `~/.lodev/rootCA`, and prints the one command that makes your system and browsers trust it. On macOS:
+
+  ```bash
+  sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain ~/.lodev/rootCA/rootCA.pem
+  ```
 - **Between projects.** The web containers trust the same CA and resolve every project's domains, so
   one project can call another over HTTPS (e.g. a Next.js front end querying `https://myshop.test/graphql`).
 
