@@ -10,7 +10,7 @@ Create a project, start it, open the site and reach the database.
 
 ## First run
 
-The first `lodev` command sets lodev up in `~/.lodev`. It skips `help`, `version`, `completion` and `self-upgrade`. It writes:
+The first `lodev` command (except `help`, `version`, `completion` and `self-upgrade`) sets lodev up in `~/.lodev`:
 
 - `config.yaml` with the defaults
 - `projects.json`
@@ -18,7 +18,7 @@ The first `lodev` command sets lodev up in `~/.lodev`. It skips `help`, `version
 - the pinned `docker-compose` and `docker-buildx` in `bin/`, checked against the sha256 lodev ships (not a checksum file fetched next to them)
 - the local CA in `rootCA/`, only without mkcert and with Docker running
 
-Commands that talk to Docker stop with `Docker is not running: start Docker Desktop (or the docker service) and try again` when it is not running:
+Without Docker, these commands stop with `Docker is not running: start Docker Desktop (or the docker service) and try again`:
 
 - `start`, `stop`, `restart`, `remove`, `ssh`, `exec`, `logs`, `xdebug`
 - `service …`, `poweroff`, `clean`
@@ -40,11 +40,19 @@ lodev start                  # → https://myshop.test
 
 The steps for each project type are in [CMS Quickstart](./cms-quickstart.md).
 
-- Each `docker compose` step of `lodev start` (`up`, `down`), each image pull or build, each database dump or import (`db-export`, `db-import -f -`, `snapshot`, seeding), Magento's `cache:flush` after an import, `lodev clean`'s build cache prune (which keeps its "Total reclaimed space" line), and each hook runs in its own block, which also holds what the database client prints. On a terminal it shows the last 5 output lines under a header that counts the elapsed seconds, then collapses to `◇ compose up lodev-myshop [12s]`; a failure shows `■` and the full output. `LODEV_DEBUG=1` prints the raw output instead. Blocks go to stderr, so `lodev exec … > file` keeps only the command's output.
-- `lodev start` asks for your sudo password when `/etc/hosts` needs the project's `.test` names. That is the first time, and when a domain changes.
-- `lodev create` lists the commands the repo runs, and asks you to approve them. See [commands the repo runs](../extending/repo-commands.md).
-- From any folder, name the project instead of using the current folder: `lodev start myshop`. This also works for `stop`, `restart`, `remove` and `ssh`.
+- `lodev create` lists the commands the repo runs and asks you to approve them. See [commands the repo runs](../extending/repo-commands.md).
+- `lodev start` asks for your sudo password when `/etc/hosts` needs the project's `.test` names: the first time, and when a domain changes.
+- Name the project to run from any folder: `lodev start myshop`. Also works for `stop`, `restart`, `remove` and `ssh`.
 - Run a tool in the web container with `lodev magento setup:upgrade`, or any command with `lodev exec <cmd>`.
+
+Long steps print in their own collapsing block:
+
+- Steps: each `docker compose` step of `lodev start` (`up`, `down`), each image pull or build, each database dump or import (`db-export`, `db-import -f -`, `snapshot`, seeding), Magento's `cache:flush` after an import, `lodev clean`'s build cache prune (which keeps its "Total reclaimed space" line), and each hook.
+- A block also holds what the database client prints.
+- On a terminal it shows the last 5 output lines under a header counting the elapsed seconds, then collapses to `◇ compose up lodev-myshop [12s]`.
+- A failure shows `■` and the full output.
+- `LODEV_DEBUG=1` prints the raw output instead.
+- Blocks go to stderr, so `lodev exec … > file` keeps only the command's output.
 
 ## 3. Open the site and the tools
 
@@ -66,7 +74,7 @@ All ports listen on `127.0.0.1` only.
 
 ## 4. Reach the database
 
-- The database is named after the project, with `-` replaced by `_`. `myshop` → `myshop`; `my-shop` → `my_shop`.
+- The database is named after the project, `-` replaced by `_`: `myshop` → `myshop`, `my-shop` → `my_shop`.
 - Login: `root`, password `root`. `lodev describe` prints both.
 
 Inside the project container, the connection is already set:
@@ -84,9 +92,13 @@ lodev db-import -f dump.sql  # into the project's database
 lodev db-export              # writes myshop-<time>.sql
 ```
 
-`lodev tableplus` (also `sequelace`, `dbeaver`, `mysqlworkbench`, `tablepro`) opens the project's database in that app. On OrbStack and Linux it connects to the database container directly, with no port to publish. On Docker Desktop it starts a temporary forwarder container (`lodev-mysql-forward`, `lodev-mariadb-forward`) that publishes the database on a random `127.0.0.1` port, is reused by the next command, and exits after 30 minutes without a connection or at `lodev service stop`.
+`lodev tableplus` (also `sequelace`, `dbeaver`, `mysqlworkbench`, `tablepro`) opens the project's database in that app:
 
-To connect a GUI client by hand, use the `Host:` address `lodev describe` prints for the database (on OrbStack, `lodev-mysql.orb.local:3306`). On Docker Desktop there is none; for a fixed address:
+- On OrbStack and Linux it connects to the database container directly, with no port to publish.
+- On Docker Desktop it starts a temporary forwarder container (`lodev-mysql-forward`, `lodev-mariadb-forward`) that publishes the database on a random `127.0.0.1` port.
+- The next command reuses the forwarder. It exits after 30 minutes without a connection, or at `lodev service stop`.
+
+To connect a GUI client by hand, use the `Host:` address `lodev describe` prints for the database (on OrbStack, `lodev-mysql.orb.local:3306`). Docker Desktop has none; for a fixed address:
 
 1. Publish the MySQL port and apply it:
 
