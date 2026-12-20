@@ -175,6 +175,17 @@ func TestDescribeRowsExact(t *testing.T) {
 	}
 }
 
+// describe and config show one effective config: a project without nodejs gets the global node_version.
+func TestDescribeEffectiveNodeJS(t *testing.T) {
+	t.Setenv("LODEV_HOME", t.TempDir())
+	g, _ := config.LoadGlobal()
+	g.NodeVersion = "22"
+	p := describeProject("nginx", "mysql")
+	if d := describe(p, g, func(string) string { return "" }, nil); d.NodeJS != "22" || d.Docroot != p.Effective(g).Docroot {
+		t.Errorf("nodejs %q, docroot %q", d.NodeJS, d.Docroot)
+	}
+}
+
 // A search engine lodev builds shows the image its container runs, not the image it is built from.
 func TestDescribeSearchRunImage(t *testing.T) {
 	t.Setenv("LODEV_HOME", t.TempDir())

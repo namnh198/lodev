@@ -68,10 +68,10 @@ type describedTool struct {
 // describe gathers what describe shows; state gives a container's Docker state ("" = none).
 func describe(p *config.Project, g *config.Global, state func(string) string, extra []serviceInfo) projectDescription {
 	status := func(s string) string { return cmp.Or(s, "stopped") }
-	d := projectDescription{Name: p.Name, Path: p.Root, Type: p.Type, PHP: p.PHP, Webserver: p.Webserver,
-		Docroot: cmp.Or(p.Docroot, "."), NodeJS: p.NodeJS, PerformanceMode: p.EffectivePerformanceMode(g),
+	e := p.Effective(g)
+	d := projectDescription{Name: e.Name, Path: p.Root, Type: e.Type, PHP: e.PHP, Webserver: e.Webserver,
+		Docroot: e.Docroot, NodeJS: e.NodeJS, User: e.User, PerformanceMode: e.PerformanceMode,
 		VolumeDirs: []string{}, URLs: []string{}, Services: []describedService{}, Tools: []describedTool{}}
-	d.User, _ = p.ContainerUser()
 	for _, dir := range p.VolumeDirsFor(g) {
 		d.VolumeDirs = append(d.VolumeDirs, dir.Path)
 	}

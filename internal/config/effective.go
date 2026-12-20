@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"reflect"
 	"strconv"
 	"strings"
@@ -50,12 +51,19 @@ type Effective struct {
 	VolumeDirs                []string `json:"volume_dirs"`
 }
 
-// Effective is p's config after its defaults.
+// Effective is p's config after its defaults; with g nil, the keys a default fills keep the file's value.
 func (p *Project) Effective(g *Global) Effective {
 	list := func(l []string) []string { return append([]string{}, l...) } // [], not null
-	return Effective{p.Name, p.Type, p.PHP, p.Webserver, p.Docroot, p.EffectiveContainerPort(), list(p.Domains), list(p.Services),
+	e := Effective{p.Name, p.Type, p.PHP, p.Webserver, p.Docroot, p.EffectiveContainerPort(), list(p.Domains), list(p.Services),
 		p.NodeJS, list(p.PHPExtensions), list(p.Packages), p.User, p.WorkDir(), p.IDEServerName(), p.EnableXdebug,
 		p.OpcacheValidates(), p.Varnish, p.VarnishVersion, p.Cron, p.PerformanceMode, list(p.VolumeDirs)}
+	if g != nil {
+		e.Docroot = cmp.Or(p.Docroot, ".")
+		e.NodeJS = cmp.Or(p.NodeJS, g.NodeVersion) // the web image's Node.js unless the project installs its own
+		e.User, _ = p.ContainerUser()
+		e.PerformanceMode = p.EffectivePerformanceMode(g)
+	}
+	return e
 }
 
 // Rows are e as {json key, value} rows in field order; list renders a list value.
