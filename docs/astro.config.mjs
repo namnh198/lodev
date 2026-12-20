@@ -1,5 +1,6 @@
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
+import mermaid from 'astro-mermaid';
 import { unified } from '@astrojs/markdown-remark';
 import rehypeMdLinks from './src/rehype-md-links.mjs';
 
@@ -26,6 +27,8 @@ export default defineConfig({
     processor: unified({ rehypePlugins: [[rehypeMdLinks, { base: '' }]] }),
   },
   integrations: [
+    // Before starlight, so its markdown sees the mermaid code blocks first.
+    mermaid(),
     starlight({
       title: 'lodev',
       logo: { src: './public/lodev-logo.svg', replacesTitle: true },
