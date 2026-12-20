@@ -27,9 +27,9 @@ Which user runs inside the web container, and who owns the files PHP writes.
 ## Moving from an older lodev
 
 - Projects started by an older lodev ran in `/var/www/html`.
-- The first start after the change warns about it. Then you can flush the caches that hold paths, and update the IDE's path mapping.
-- After upgrading, the first `lodev start` rebuilds `lodev/webserver`. The base image no longer bakes the host UID into `www-data`.
-- Run `lodev restart` in every project that was running before the upgrade. Otherwise `ssh` and `exec` won't find your user.
+- The first start after the change warns about it. Flush the caches that hold paths, and update the IDE's path mapping.
+- The first `lodev start` after upgrading rebuilds `lodev/webserver`: the base image no longer bakes the host UID into `www-data`.
+- Run `lodev restart` in every project that was running before the upgrade, or `ssh` and `exec` won't find your user.
 
 ## Other services
 
@@ -40,7 +40,7 @@ Which user runs inside the web container, and who owns the files PHP writes.
 
 ## Another user or project
 
-- `-u` / `--user` runs as another user, in any service. Without it, web runs as the `user:` key and other services as their image's default.
+- `-u` / `--user` runs as another user, in any service. Default: the `user:` key in web, the image's default elsewhere.
   - `lodev exec -u root apt-get install -y htop`
   - `lodev ssh -u root`
   - `lodev exec -s redis -u redis id`
@@ -52,5 +52,6 @@ Which user runs inside the web container, and who owns the files PHP writes.
 
 The shortcuts (`php`, `composer`, `magento`...) and `xdebug status` / `info` need the project running. So do `ssh` and `exec` without a terminal.
 
-- At a terminal, `ssh` and `exec` start a stopped project first, with its hooks, as `lodev start` does. The project must be registered (`lodev create`), so a repo you just cloned never runs its hooks unreviewed. They print `<name> is not running; starting it`.
+- At a terminal, `ssh` and `exec` start a stopped project first, with its hooks, as `lodev start` does. They print `<name> is not running; starting it`.
+- That needs a registered project (`lodev create`), so a repo you just cloned never runs its hooks unreviewed.
 - Otherwise, when the web container is down, they stop with `project is not running. run 'lodev start'`. A script without a terminal never starts a project.

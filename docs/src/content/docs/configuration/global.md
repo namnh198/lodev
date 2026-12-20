@@ -8,9 +8,8 @@ sidebar:
 
 Machine-wide settings for every project. All keys are optional; defaults are shown below.
 
-- Change them with `lodev config-global` (e.g. `--mysql-version=8.4`, `--enable-services=rabbitmq`). Its flags are in [commands](../usage/commands.md).
-- Or edit the file.
-- Run `lodev service start` after editing. `lodev start` leaves the shared services alone while everything it needs is running, so it does not apply these changes.
+- Change them with `lodev config-global` (e.g. `--mysql-version=8.4`, `--enable-services=rabbitmq`), or edit the file. Its flags are in [commands](../usage/commands.md).
+- Then run `lodev service start`. `lodev start` does not apply these changes: it leaves the shared services alone while everything it needs is running.
 
 Where lodev keeps its files:
 
@@ -94,7 +93,7 @@ The home (`/home/<user>`) is rebuilt every time the container is created, from:
 
 ### How the copies reach the container
 
-The container never reads `homeadditional` from the repo. Instead:
+The container never reads `homeadditional` from the repo:
 
 - Each `lodev start` copies it to `<data_dir>/web/<name>-web/homeadditional` and mounts that copy. The copy is made only when the folder exists.
 - A change or a new folder takes effect on the next `lodev restart`.
@@ -144,7 +143,8 @@ A shared service keeps its data in its `lodev-<service>` volume, unless `mount_p
 - `service start` refuses to copy the `lodev-mysql` volume into a case-insensitive folder. On macOS, `config-global` warns when you set a MySQL folder.
   - MySQL 8 refuses data from a Linux volume in a case-insensitive folder ("Different lower_case_table_names settings").
   - macOS and Windows folders are case-insensitive by default. On macOS, use a case-sensitive APFS volume (Disk Utility), or keep MySQL in its volume. MariaDB and the other services are not affected.
-  - A MySQL that starts for the first time on an empty folder (no `lodev-mysql` volume yet) works. It sets `lower_case_table_names=2` itself. For `1`, add `lower_case_table_names=1` under `[mysqld]` in `lodev.cnf` before that first start. Then import your dumps with `lodev db-import`.
+  - A MySQL that starts for the first time on an empty folder (no `lodev-mysql` volume yet) works, and sets `lower_case_table_names=2` itself.
+  - For `1`, add `lower_case_table_names=1` under `[mysqld]` in `lodev.cnf` before that first start. Then import your dumps with `lodev db-import`.
 - Remove the path (`--mysql-mount-path=`) to go back to the volume.
   - The next `service start` stops the service and replaces its volume with the folder it was running on.
   - First, it copies the volume's old data to a new volume, `lodev-mysql-before-<date>`. If the service never ran on the folder, that volume holds your real data.
@@ -161,7 +161,7 @@ A shared service keeps its data in its `lodev-<service>` volume, unless `mount_p
 - The first command that needs one downloads it to `~/.lodev/bin/`, sha256-checked, with a progress bar.
 - Upgrading lodev replaces it when the pin changes.
 - If the download fails, lodev warns and uses the system plugin.
-- To always use the system plugins, set `use_docker_compose_system: true` and `use_docker_buildx_system: true`. Or run `lodev config-global --use-docker-compose-system=true`.
+- To always use the system plugins, set `use_docker_compose_system: true` and `use_docker_buildx_system: true` (e.g. `lodev config-global --use-docker-compose-system=true`).
 - `lodev version` shows which one runs.
 
 ### Changing a database version

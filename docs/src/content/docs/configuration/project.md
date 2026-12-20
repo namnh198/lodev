@@ -8,10 +8,8 @@ sidebar:
 
 Reference for every key in a project's `.lodev/config.yaml`, and the local override files.
 
-- Most keys: change them with `lodev config`. Its flags are in [commands](../usage/commands.md).
-  - Examples: `--php-version=8.4`, `--add-services=redis`, `--nodejs-version=""`.
-- `lodev config` keeps your comments.
-- It saves nothing when the result is invalid.
+- Change most keys with `lodev config`, e.g. `--php-version=8.4`, `--add-services=redis`, `--nodejs-version=""`. Its flags are in [commands](../usage/commands.md).
+- `lodev config` keeps your comments, and saves nothing when the result is invalid.
 - `lodev config` alone prints the current values.
 - Keys without a flag are edited in the file: `name`, `working_dir`, `php_ide_config`, `cron_jobs`, `hooks`, `environment`, `web_extra_daemons`, `web_extra_exposed_ports`, `lodev_version_constraint`.
 - An invalid value stops the commands that read the file, and they print the reason.
@@ -99,7 +97,6 @@ lodev_version_constraint: ">= 1.4.0, < 2"   # start and restart refuse another l
 ```
 
 - A nextjs project uses `type: nextjs` with `webserver: nginx`, and may set `container_port`. See [Next.js](../usage/nextjs.md).
-- A `php` project with `cron: true` needs `cron_jobs`.
 - For the shared services and the global settings, see [global config](./global.md).
 
 ## Local overrides — `.lodev/config.*.yaml`
@@ -111,6 +108,7 @@ Any `.lodev/config.<something>.yaml` (e.g. `config.local.yaml`) is laid over `co
 - Any other value replaces the one below it. Lists too.
 - `name` cannot be overridden.
 - The files are git-ignored (`.lodev/.gitignore`), so they hold per-machine settings.
+- `lodev config-global --tld` also moves the `domains` in override files.
 
 What `lodev config` does with overrides:
 
@@ -129,7 +127,6 @@ The two local keys are the exception:
 - An override that sorts after `config.local.yaml` still wins, with the same warning.
 - `lodev start` warns when `config.yaml` itself holds one of these keys.
 - lodev never edits `config.yaml` to move a local key.
-- `lodev config-global --tld` also moves the `domains` in override files.
 
 ## Project image
 
@@ -143,6 +140,5 @@ These make lodev build a project image, `lodev/<name>-web`, on top of the PHP im
 Projects with none of them use the shared PHP image and build nothing.
 
 - The image is rebuilt on the next `lodev start` or `lodev restart` after one of them changes.
-- `lodev start --rebuild` forces a rebuild.
 - apt and Node downloads are kept in BuildKit cache mounts. A layer that reruns (e.g. after the PHP image changed) installs without downloading again.
-- `--rebuild` uses no cache at all, so it downloads everything.
+- `lodev start --rebuild` forces a rebuild with no cache at all, so it downloads everything.

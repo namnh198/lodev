@@ -33,8 +33,8 @@ Nothing is written if any project cannot move.
 
 ## Choosing a TLD
 
-- On macOS, `.local` goes through mDNS. That is slow, and it may skip `/etc/hosts`.
-- On macOS, `test` or `localhost` work better.
+- On macOS, avoid `.local`: it goes through mDNS, which is slow and may skip `/etc/hosts`.
+- On macOS, use `test` or `localhost`.
 
 ## After editing `tld` by hand
 

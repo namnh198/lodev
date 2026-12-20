@@ -74,8 +74,7 @@ Where the image comes from:
 ### Taking over a generated config
 
 - A generated webserver conf starts with `# lodev-generated: delete this line to manage this file yourself`.
-- Delete that line to take the file over.
-- lodev then stops regenerating it, and it is no longer git-ignored.
+- Delete that line to take the file over: lodev stops regenerating it, and it is no longer git-ignored.
 
 ### PHP in upload folders
 
@@ -97,4 +96,4 @@ Where the image comes from:
 
 ### Upgrading from an older lodev
 
-Run `lodev start` once in each project, before `stop`, `exec` or `ssh`. They use the generated `lodev.compose-full.yml`.
+Run `lodev start` once in each project, before `stop`, `exec` or `ssh`: they use the `lodev.compose-full.yml` it generates.

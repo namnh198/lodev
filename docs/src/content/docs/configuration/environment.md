@@ -17,7 +17,7 @@ The web container gets four layers. A later layer wins:
 3. `environment:` from `.lodev/config.yaml`.
 4. `.lodev/.env`.
 
-So any of the last three can override `DB_HOST`, and a project overrides your global values.
+So layers 2 to 4 can override `DB_HOST`, and a project overrides your global values.
 
 ## Rules
 
@@ -41,7 +41,6 @@ lodev dotenv get --app-key                                # abc
 
 ## The `.env` file
 
-- It is a plain `KEY=value` file. Comments, quotes and `export` are allowed.
-- You can also edit it by hand.
+- A plain `KEY=value` file: comments, quotes and `export` are allowed. Edit it by hand or with `lodev dotenv set`.
 - Changes apply on `lodev restart`.
-- Cron jobs, `lodev ssh` and `lodev exec` see them too.
+- Cron jobs, `lodev ssh` and `lodev exec` see its values too.
