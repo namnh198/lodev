@@ -18,7 +18,7 @@ What it contains:
 - Composer.
 - Node.js (`node_version`, default 26) with pnpm, Yarn 1.x and grunt-cli.
 - wp-cli, n98-magerun2, nano, vim-tiny, sqlite3 and patch.
-- Extensions, for each PHP version: bcmath, curl, gd, imagick, intl, mbstring, mysql, soap, xml and zip. Also redis and xdebug (on 8.6, Xdebug is the 3.6 alpha, the only release that supports it), and opcache (built into PHP from 8.5).
+- Extensions, for each PHP version: bcmath, curl, gd, imagick, intl, mbstring, mysql, soap, sqlite3 (with pdo_sqlite), xml and zip. Also redis and xdebug (on 8.6, Xdebug is the 3.6 alpha, the only release that supports it), and opcache (built into PHP from 8.5).
 - For native extensions and the services: gcc, g++, make, autoconf, pkg-config, `phpize` and `pecl` (`php<ver>-dev` is installed).
 - The `mysql` and `redis-cli` clients.
 - Mailpit: PHP `mail()` and Symfony Mailer's `native://default` transport (Magento 2.4.8's sendmail option) go to it.

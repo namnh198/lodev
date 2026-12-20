@@ -105,7 +105,7 @@ lodev open
 </TabItem>
 </Tabs>
 
-- The database login comes from the container's `DB_*` variables. Only `DB_CONNECTION=mysql` goes in `.env`: the web image has no SQLite driver.
+- The database login comes from the container's `DB_*` variables. `DB_CONNECTION=mysql` in `.env` uses the project's MySQL; `sqlite` works too (the image has `pdo_sqlite`).
 - Services: MySQL, Redis. Docroot: `public`.
 - Cron: `lodev config --cron=true`, then `lodev restart`, runs `artisan schedule:run`.
 
