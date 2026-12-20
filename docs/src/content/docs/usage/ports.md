@@ -10,16 +10,12 @@ Makes a server inside the web container (e.g. a Vite dev server) reachable at it
 
 ## What it does
 
-- `web_extra_exposed_ports` routes `https://<name>.<first domain>` to a web container port.
-  - Example: `https://vite.shop.test`.
+- `web_extra_exposed_ports` routes `https://<name>.<first domain>` (e.g. `https://vite.shop.test`) to a web container port.
 - It goes straight to the web container, even with Varnish.
-- The host joins the certificate, `/etc/hosts` and the domain checks, like any domain.
-- Rules:
-  - It needs a webserver.
-  - The host cannot equal one of `domains`.
-- The web container gets `LODEV_EXPOSED_<NAME>_URL` with the URL.
-  - `<NAME>` is the name upper-cased, with `-` turned into `_`.
-- Changes apply on `lodev restart`.
+- The host gets the certificate, `/etc/hosts` and domain checks of any domain.
+- It needs a webserver. The host cannot equal one of `domains`.
+- The web container gets the URL in `LODEV_EXPOSED_<NAME>_URL` (name upper-cased, `-` → `_`).
+- Apply changes with `lodev restart`.
 
 ## Example: Vite
 
