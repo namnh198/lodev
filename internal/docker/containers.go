@@ -8,6 +8,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"lodev/internal/config"
 	"lodev/internal/ui"
@@ -84,7 +85,12 @@ func ForwardPort(db string) (string, error) {
 	}
 	_, runErr := output("run", "-d", "--rm", "--name", name, "--network", "lodev", "-p", "127.0.0.1::3306",
 		"--entrypoint", "sh", "traefik:v3", "-c", fmt.Sprintf(forwarderScript, db))
-	port, err := forwardedPort(name) // a concurrent start that won the name is reused
+	port, err := forwardedPort(name)
+	// A concurrent start won the name: its container exists before it starts, so wait for its port.
+	for i := 0; err != nil && runErr != nil && strings.Contains(runErr.Error(), "is already in use") && i < 30; i++ {
+		time.Sleep(100 * time.Millisecond)
+		port, err = forwardedPort(name)
+	}
 	if err != nil && runErr != nil {
 		return "", runErr
 	}

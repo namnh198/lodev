@@ -205,18 +205,20 @@ func TestForwardPort(t *testing.T) {
 	}{
 		{"running", true, nil, "32768", "", false},
 		{"start", false, nil, "32768", "", true},
-		{"lost race", false, errors.New("name in use"), "32768", "", true},
+		{"lost race", false, errors.New(`Conflict. The container name "/lodev-mysql-forward" is already in use`), "32768", "", true},
 		{"start fails", false, errors.New("no such image"), "", "no such image", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			started, ran := c.running, false
+			started, ran, ports := c.running, false, 0
 			output = func(a ...string) (string, error) {
 				switch a[0] {
 				case "port":
 					if a[1] != "lodev-mysql-forward" || a[2] != "3306" {
 						t.Errorf("port argv %q", a)
 					}
-					if started {
+					ports++
+					// The race winner's container exists before it starts: its port shows a moment later.
+					if started && (c.name != "lost race" || ports > 3) {
 						return "127.0.0.1:32768", nil
 					}
 					return "", errors.New("no such container")
