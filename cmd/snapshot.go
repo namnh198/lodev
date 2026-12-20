@@ -285,7 +285,7 @@ func restoreSnapshot(p *config.Project, s snapshotEntry, services []string) erro
 		}
 		err = dropDB(t) // a restore gives back the snapshot's database, not a merge with it
 		if err == nil {
-			err = restoreFrom(t, f, nil)
+			err = restoreStreamed(t, f, nil)
 		}
 		f.Close()
 		if err != nil {

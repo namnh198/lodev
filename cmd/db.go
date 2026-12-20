@@ -186,17 +186,17 @@ func dumpTo(t dbTarget, w io.Writer, format string, extra []string) error {
 	return zw.Close()
 }
 
-// restoreFrom loads a plain, gzip or zstd dump into t in a stream block. Shared by db-import and snapshot.
-func restoreFrom(t dbTarget, r io.Reader, extra []string) error {
+// restoreStreamed loads a plain, gzip or zstd dump into t in a stream block. Shared by db-import and snapshot.
+func restoreStreamed(t dbTarget, r io.Reader, extra []string) error {
 	s := ui.Stream(fmt.Sprintf("import %s (%s)", t.db, t.service))
-	err := restoreTo(t, r, extra, s)
+	err := restoreDump(t, r, extra, s)
 	s.End(err)
 	return err
 }
 
-// restoreTo loads a plain, gzip or zstd dump into t, creating the SQL database first; the client's
+// restoreDump loads a plain, gzip or zstd dump into t, creating the SQL database first; the client's
 // stderr goes to errOut.
-func restoreTo(t dbTarget, r io.Reader, extra []string, errOut io.Writer) error {
+func restoreDump(t dbTarget, r io.Reader, extra []string, errOut io.Writer) error {
 	zr, err := compress.Reader(r)
 	if err != nil {
 		return err
@@ -302,7 +302,7 @@ func newDBImportCmd() *cobra.Command {
 			case "":
 				return errors.New("give the dump with -f <file> (or -f - for stdin)")
 			case "-":
-				err = restoreFrom(t, c.InOrStdin(), extra)
+				err = restoreStreamed(t, c.InOrStdin(), extra)
 			default:
 				err = importFile(c.ErrOrStderr(), t, file, extra)
 			}
@@ -349,7 +349,7 @@ func importFile(w io.Writer, t dbTarget, file string, extra []string) error {
 	var clientErr bytes.Buffer
 	// The bar measures the file read, which can end before the client fails, so its end line claims only the read.
 	pr := ui.Progress(w, tty, fmt.Sprintf("Importing %s into %s (%s)", name, t.db, t.service), "Read "+name, fi.Size(), f)
-	err = restoreTo(t, pr, extra, &clientErr)
+	err = restoreDump(t, pr, extra, &clientErr)
 	if err != nil {
 		if tty {
 			endBar(w, f, fi.Size())
