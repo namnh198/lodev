@@ -6,7 +6,7 @@ sidebar:
   order: 5
 ---
 
-A cloned repo can make lodev run commands. This page lists them and how lodev asks before it runs them.
+What a cloned repo can make lodev run, and how lodev asks before it runs them.
 
 ## What a repo can make lodev run
 

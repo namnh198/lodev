@@ -22,8 +22,6 @@ services:
     networks: [lodev, default]   # lodev: reach redis/mysql; default: talk to web
 ```
 
-Rules:
-
 - Do not name an extra service `mysql`, `redis`, `opensearch`, `mailpit` or `phpmyadmin`. It would collide with the shared ones on the `lodev` network.
 - `lodev create` scaffolds `example.compose.yml.example`.
 

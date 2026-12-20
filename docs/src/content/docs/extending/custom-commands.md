@@ -51,14 +51,13 @@ echo "hello $*"
 - The exit code is the script's.
 - Options on a bash shebang (`#!/bin/bash -e`) are ignored, because the file runs with `bash -c`. Use `set -e` in the script instead.
 
-The header lines are read after a shebang line too, so they must be comments for the interpreter.
-That holds for sh, bash, python, ruby and perl. It breaks two languages:
+Header lines after a shebang must be comments for the interpreter. Fine for sh, bash, python, ruby and perl. Not for:
 
 - PHP: the `#` lines before `<?php` are printed on every run, since PHP strips only line 1.
 - Node: a `#` line after line 1 is a syntax error.
 
-So a PHP or Node command gets no header (Use and Description take their defaults, and there is no
-Type filter). Or wrap it in a small bash command that calls the interpreter, e.g. `.lodev/commands/web/report`:
+So a PHP or Node command gets no header: Usage and Description take their defaults, and there is no
+Type filter. Or wrap it in a small bash command that calls the interpreter, e.g. `.lodev/commands/web/report`:
 
 ```bash
 # Type: magento
@@ -87,7 +86,7 @@ exec php bin/report.php "$@"
 
 - lodev ships these web command files: `php`, `composer`, `npm`, `node`, `pnpm`, `yarn`, `grunt`, `artisan`, `wp`, `magento`, `n98`.
 - They are written to `~/.lodev/commands/web/` by any command except `help`, `version`, `completion` and `self-upgrade`.
-- A file is rewritten only when it is missing, or when it still has the marker line (on line 1, or on line 2 after a shebang) and differs.
+- A file is rewritten only when it is missing, or when it still has the marker line (see [Precedence](#precedence)) and differs.
 - The host commands below are synced the same way into `~/.lodev/commands/host/`.
 - To edit one, delete its marker line. lodev then leaves the file alone and runs it instead of its own copy.
 - A file lodev cannot read, or a symlink, is left as it is too.
@@ -159,9 +158,10 @@ lodev also ships host commands that open the project's MySQL/MariaDB database in
 
 ## Autocomplete scripts
 
-A command can complete its arguments on TAB with an autocomplete script. It is a file named like the
-command, in an `autocomplete/` folder next to it. For example, `.lodev/commands/web/autocomplete/report`
-completes `.lodev/commands/web/report`.
+A command can complete its arguments on TAB with an autocomplete script.
+
+- It is a file named like the command, in an `autocomplete/` folder next to it.
+- Example: `.lodev/commands/web/autocomplete/report` completes `.lodev/commands/web/report`.
 
 - Arguments: the words typed after `lodev <name>`. The last one is the word being completed, and may be `""`.
 - Output: one suggestion per line, as `value` or `value<TAB>description`. lodev keeps the lines whose value starts with the word being completed.

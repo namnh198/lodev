@@ -9,7 +9,7 @@ sidebar:
 Runs steps in the web container at five moments in a project's life.
 
 - Runs as your user, in `working_dir`.
-- Needs the web container running (see the last section).
+- Needs the web container running (see [Running](#running)).
 
 | Event | When |
 |---|---|
@@ -37,7 +37,7 @@ hooks:
 ```
 
 - A step is a shell command, or a script in the project (`script:`).
-- A file in `.lodev/hooks/<event>.d/` runs after the config's steps, e.g. `.lodev/hooks/post-start.d/10-composer.sh`.
+- A `.d/` file example: `.lodev/hooks/post-start.d/10-composer.sh`.
 - Skipped in `.d/`: dot files and `.example` files.
 - A script needs no `chmod +x`. An executable script runs as is. One that is not executable runs through the interpreter its shebang names (`#!/usr/bin/env bash` runs `/usr/bin/env bash <script>`), or `sh` when it has no shebang.
 - A command step runs with `sh -c`.
@@ -78,8 +78,7 @@ echo "removed $LODEV_PROJECT ($LODEV_PROJECT_ROOT)" >> ~/lodev-removed.log
 - A failing step shows `■ <event>: <step> [<elapsed>]` followed by its full output.
 - Piped output, CI, and `LODEV_DEBUG=1` print the step's raw output as it comes, between its title and its `◇`/`■` line.
 - The block and the step's output go to stderr, so a command's stdout stays its own.
-- A failing step stops the remaining ones, and lodev exits with an error.
-- The command itself is not undone.
+- A failing step stops the remaining ones, and lodev exits with an error. The command itself is not undone.
 - A hook needs the web container running. Without it, the step fails with `hook <event>: lodev-<name>-web is not running`.
 
 ## Skipping hooks
