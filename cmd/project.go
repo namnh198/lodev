@@ -490,16 +490,17 @@ func start(p *config.Project, rebuild startOpts) error {
 	if err != nil {
 		return err
 	}
-	if err := ensureProjectDB(p, g, !servicesWaited); err != nil {
+	// Already running is not healthy: hooks and the site need every service p uses, not only its database.
+	if !servicesWaited && len(p.Services) > 0 {
+		if err := waitServicesFn(p.Services, g.ContainerWait()); err != nil {
+			return err
+		}
+	}
+	if err := ensureProjectDB(p, g); err != nil {
 		return err
 	}
 	// An explicit --seed-snapshot seeds even with auto_create_db off.
 	seeding := g.AutoCreateDB || rebuild.resetDB || rebuild.seed != ""
-	if seeding && !servicesWaited {
-		if err := waitSeedDBs(p, g, rebuild.resetDB, seed); err != nil {
-			return err
-		}
-	}
 	if rebuild.resetDB {
 		if err := resetDBs(p, seed); err != nil {
 			return err
@@ -1181,17 +1182,12 @@ func registerExisting(root string, yes bool) error {
 	return nil
 }
 
-// ensureProjectDB waits for the project's SQL database (unless wait is false: servicesUp just did)
-// and creates it, unless auto_create_db is off (the user manages databases; db-import still creates its own).
-func ensureProjectDB(p *config.Project, g *config.Global, wait bool) error {
+// ensureProjectDB creates the project's SQL database (start has waited for it), unless auto_create_db
+// is off (the user manages databases; db-import still creates its own).
+func ensureProjectDB(p *config.Project, g *config.Global) error {
 	db := p.DB()
 	if db == "" || !g.AutoCreateDB {
 		return nil
-	}
-	if wait {
-		if err := waitDB(db, g); err != nil {
-			return err
-		}
 	}
 	return dbExec(db, fmt.Sprintf("CREATE DATABASE IF NOT EXISTS `%s`", p.DBName()))
 }

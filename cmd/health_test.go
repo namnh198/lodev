@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -103,10 +102,7 @@ func TestWaitWebUsesContainerTimeout(t *testing.T) {
 	if err := waitWeb(&config.Project{Name: "shop"}, g); err != nil {
 		t.Fatal(err)
 	}
-	if err := waitDB("mariadb", g); err != nil {
-		t.Fatal(err)
-	}
-	want := []string{"lodev-shop-web 1m30s lodev logs -s web", "lodev-mariadb 1m30s lodev service logs mariadb"}
+	want := []string{"lodev-shop-web 1m30s lodev logs -s web"}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
@@ -179,20 +175,5 @@ func TestWaitWebShowsLine(t *testing.T) {
 	}
 	if got, want := o.String(), "Project shop\nwaiting lodev-shop-web healthy\n◇ lodev-shop-web healthy\n"; got != want {
 		t.Errorf("got %q, want %q", got, want)
-	}
-}
-
-func TestWaitDBShowsFailure(t *testing.T) {
-	o, _, restore := ui.Capture(false)
-	t.Cleanup(restore)
-	old := waitHealthyFn
-	t.Cleanup(func() { waitHealthyFn = old })
-	boom := errors.New("lodev-mariadb exited (code 1)")
-	waitHealthyFn = func(string, time.Duration, string) error { return boom }
-	if err := waitDB("mariadb", &config.Global{}); err != boom {
-		t.Fatalf("error %v", err)
-	}
-	if got, want := o.String(), "Shared services\nwaiting lodev-mariadb healthy\n■ lodev-mariadb unhealthy\n"; got != want {
-		t.Errorf("got %q", got)
 	}
 }

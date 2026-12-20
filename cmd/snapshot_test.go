@@ -433,12 +433,14 @@ func TestStartResetDB(t *testing.T) {
 		return nil
 	}
 	var waited []string
-	waitHealthyFn = func(c string, _ time.Duration, _ string) error { waited = append(waited, c); return nil }
+	oldWait := waitServicesFn
+	t.Cleanup(func() { waitServicesFn = oldWait })
+	waitServicesFn = func(s []string, _ time.Duration) error { waited = append(waited, s...); return nil }
 	if err := start(p, startOpts{resetDB: true}); err != nil {
 		t.Fatal(err)
 	}
-	// auto_create_db off: nothing else waited for the databases before the dump.
-	if !slices.Contains(waited, "lodev-mysql") || !slices.Contains(waited, "lodev-mongodb") {
+	// auto_create_db off: the databases are still waited for before the dump.
+	if !slices.Contains(waited, "mysql") || !slices.Contains(waited, "mongodb") {
 		t.Errorf("waited %q", waited)
 	}
 	all := strings.Join(*events, "\n")

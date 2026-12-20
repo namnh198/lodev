@@ -115,12 +115,6 @@ func waitWeb(p *config.Project, g *config.Global) error {
 	return waitShown("Project "+p.Name, c, func() error { return waitHealthyFn(c, g.ContainerWait(), "lodev logs -s web") })
 }
 
-// waitDB waits for the shared database a project uses.
-func waitDB(db string, g *config.Global) error {
-	c := config.ServiceContainer(db)
-	return waitShown(sharedServicesTitle, c, func() error { return waitHealthyFn(c, g.ContainerWait(), "lodev service logs "+db) })
-}
-
 // waitShown runs one health wait behind a spinner line for container in a block titled title.
 func waitShown(title, container string, wait func() error) error {
 	l := ui.Spin(title, "waiting "+container+" healthy")

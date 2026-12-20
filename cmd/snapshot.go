@@ -374,23 +374,6 @@ func snapshotAt(path string) (*snapshotEntry, error) {
 	return &e, nil
 }
 
-// waitSeedDBs waits for the databases a reset or the seed will touch. With auto_create_db on,
-// ensureProjectDB has already waited for the SQL one.
-func waitSeedDBs(p *config.Project, g *config.Global, reset bool, seed *snapshotEntry) error {
-	if seed == nil && !reset {
-		return nil
-	}
-	for _, t := range snapshotTargets(p) {
-		if t.service != "mongodb" && g.AutoCreateDB {
-			continue
-		}
-		if err := waitDB(t.service, g); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // seedEmptyDBs restores the seed snapshot into each of p's databases that is empty, and reports
 // whether it restored any. A failure only warns: the site still starts, and an empty database
 // gets the seed again on the next start.

@@ -12,6 +12,7 @@ Every container has a Docker healthcheck. `lodev start` and `lodev service start
 
 - The wait shows two blocks, one line per container:
   - `Shared services`: traefik, the enabled services and every shared service the project uses (even one off globally), each once.
+    When they already run, only the services the project uses.
   - `Project <name>`: the web container, after `docker compose up`.
 
 ```

@@ -823,30 +823,28 @@ func TestStartRebuildFlags(t *testing.T) {
 	}
 }
 
-// TestEnsureProjectDB: start waits for the project's database (unless servicesUp just did) and
-// creates it, unless auto_create_db is off; a project without a SQL database has nothing to do.
+// TestEnsureProjectDB: start creates the project's database, unless auto_create_db is off; a project
+// without a SQL database has nothing to do.
 func TestEnsureProjectDB(t *testing.T) {
-	oldWait, oldExec := waitHealthyFn, dbExec
-	t.Cleanup(func() { waitHealthyFn, dbExec = oldWait, oldExec })
+	oldExec := dbExec
+	t.Cleanup(func() { dbExec = oldExec })
 	var calls []string
-	waitHealthyFn = func(c string, _ time.Duration, _ string) error { calls = append(calls, "wait "+c); return nil }
 	dbExec = func(_, sql string) error { calls = append(calls, sql); return nil }
 	shop := &config.Project{Name: "shop", Services: []string{"mysql"}}
 	for _, c := range []struct {
-		p        *config.Project
-		on, wait bool
-		want     []string
+		p    *config.Project
+		on   bool
+		want []string
 	}{
-		{shop, true, true, []string{"wait lodev-mysql", "CREATE DATABASE IF NOT EXISTS `shop`"}},
-		{shop, true, false, []string{"CREATE DATABASE IF NOT EXISTS `shop`"}}, // servicesUp already waited it
-		{shop, false, true, nil},
-		{&config.Project{Name: "cli"}, true, true, nil},
+		{shop, true, []string{"CREATE DATABASE IF NOT EXISTS `shop`"}},
+		{shop, false, nil},
+		{&config.Project{Name: "cli"}, true, nil},
 	} {
 		calls = nil
 		g, _ := config.ParseGlobal(nil)
 		g.AutoCreateDB = c.on
-		if err := ensureProjectDB(c.p, g, c.wait); err != nil || !slices.Equal(calls, c.want) {
-			t.Errorf("%s on=%v wait=%v: %q %v", c.p.Name, c.on, c.wait, calls, err)
+		if err := ensureProjectDB(c.p, g); err != nil || !slices.Equal(calls, c.want) {
+			t.Errorf("%s on=%v: %q %v", c.p.Name, c.on, calls, err)
 		}
 	}
 }
@@ -1227,6 +1225,29 @@ func TestNewProjectConfigFollowsGlobalSearch(t *testing.T) {
 	}
 	if !slices.Equal(p.Services, []string{"mysql", "redis", "elasticsearch"}) {
 		t.Errorf("services %v", p.Services)
+	}
+}
+
+// A warm start (the services already run) still waits every service the project uses, not only its database.
+func TestStartWarmWaitsProjectServices(t *testing.T) {
+	p, _ := startStubs(t, "services:\n  web:\n    networks: {lodev: {}, default: {}}\n")
+	p.Services = []string{"mysql", "redis", "opensearch"}
+	oldUp, oldExec, oldWait := servicesUpFn, dbExec, waitServicesFn
+	t.Cleanup(func() { servicesUpFn, dbExec, waitServicesFn = oldUp, oldExec, oldWait })
+	var calls []string
+	servicesUpFn = func(...string) error { calls = append(calls, "services up"); return nil }
+	containerRunning = func(string) bool { return true }
+	waitServicesFn = func(svcs []string, _ time.Duration) error {
+		calls = append(calls, "wait "+strings.Join(svcs, ","))
+		return nil
+	}
+	waitHealthyFn = func(c string, _ time.Duration, _ string) error { calls = append(calls, "wait "+c); return nil }
+	dbExec = func(_, sql string) error { calls = append(calls, sql); return nil }
+	if err := start(p, startOpts{noHooks: true}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"wait mysql,redis,opensearch", "CREATE DATABASE IF NOT EXISTS `shop`", "wait lodev-shop-web"}; !slices.Equal(calls, want) {
+		t.Errorf("calls %q, want %q", calls, want)
 	}
 }
 
