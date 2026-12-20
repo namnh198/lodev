@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -75,9 +76,9 @@ func TestCleanKeepsUsedImages(t *testing.T) {
 func stubClean(t *testing.T, rmiFail string) *[]string {
 	t.Helper()
 	t.Setenv("LODEV_HOME", t.TempDir())
-	oldOut, oldRun, oldImgs, oldLodev, oldDown := dockerOutput, dockerRun, containerImages, lodevContainers, composeDownByName
+	oldOut, oldRun, oldTo, oldImgs, oldLodev, oldDown := dockerOutput, dockerRun, dockerRunTo, containerImages, lodevContainers, composeDownByName
 	t.Cleanup(func() {
-		dockerOutput, dockerRun, containerImages, lodevContainers, composeDownByName = oldOut, oldRun, oldImgs, oldLodev, oldDown
+		dockerOutput, dockerRun, dockerRunTo, containerImages, lodevContainers, composeDownByName = oldOut, oldRun, oldTo, oldImgs, oldLodev, oldDown
 	})
 	var calls []string
 	containerImages = func() ([]string, error) { return nil, nil }
@@ -101,7 +102,21 @@ func stubClean(t *testing.T, rmiFail string) *[]string {
 		return "", nil
 	}
 	dockerRun = func(a ...string) error { calls = append(calls, strings.Join(a, " ")); return nil }
+	dockerRunTo = func(w io.Writer, a ...string) error {
+		calls = append(calls, strings.Join(a, " "))
+		io.WriteString(w, "Deleted build cache objects:\nabc123\n\nTotal reclaimed space: 1.2GB\n")
+		return nil
+	}
 	return &calls
+}
+
+// The build cache prune runs in a block that keeps the space it reclaimed.
+func TestCleanPrunesBuildCacheInBlock(t *testing.T) {
+	stubClean(t, "")
+	_, stderr, err := runConfig(t, newCleanCmd, "--yes")
+	if want := "docker builder prune\nDeleted build cache objects:\nabc123\n\nTotal reclaimed space: 1.2GB\n◇ docker builder prune [0s]\n"; err != nil || !strings.HasSuffix(stderr, want) {
+		t.Errorf("stderr %q %v, want suffix %q", stderr, err, want)
+	}
 }
 
 func TestCleanCommand(t *testing.T) {

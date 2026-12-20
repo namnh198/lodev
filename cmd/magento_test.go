@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -42,9 +43,9 @@ func TestMagentoSQL(t *testing.T) {
 // stubMagento answers the prefix read with prefix, the search engine read with engine, and records SQL and web-container commands.
 func stubMagento(t *testing.T, webUp bool, prefix, engine string) (sql, web *[]string) {
 	t.Helper()
-	oldOut, oldRun, oldUp, oldReady, oldExec := dockerOutput, dockerRun, containerRunning, userReady, dbExec
+	oldOut, oldRun, oldTo, oldUp, oldReady, oldExec := dockerOutput, dockerRun, dockerRunTo, containerRunning, userReady, dbExec
 	t.Cleanup(func() {
-		dockerOutput, dockerRun, containerRunning, userReady, dbExec = oldOut, oldRun, oldUp, oldReady, oldExec
+		dockerOutput, dockerRun, dockerRunTo, containerRunning, userReady, dbExec = oldOut, oldRun, oldTo, oldUp, oldReady, oldExec
 	})
 	userReady = func(*config.Project, string) bool { return true }
 	containerRunning = func(c string) bool { return webUp || !strings.HasSuffix(c, "-web") }
@@ -66,6 +67,11 @@ func stubMagento(t *testing.T, webUp bool, prefix, engine string) (sql, web *[]s
 		return "", nil
 	}
 	dockerRun = func(a ...string) error { w = append(w, strings.Join(a[len(a)-3:], " ")); return nil }
+	dockerRunTo = func(out io.Writer, a ...string) error {
+		w = append(w, strings.Join(a[len(a)-3:], " "))
+		io.WriteString(out, "Flushed cache types\n")
+		return nil
+	}
 	return &s, &w
 }
 
@@ -75,8 +81,14 @@ func magentoProject() *config.Project {
 
 func TestMagentoAfterImport(t *testing.T) {
 	sql, web := stubMagento(t, true, "m2_", "")
-	if err := magentoAfterImport(magentoProject(), dbTarget{"mysql", "shop"}); err != nil {
+	_, e, restore := ui.Capture(false)
+	err := magentoAfterImport(magentoProject(), dbTarget{"mysql", "shop"})
+	restore()
+	if err != nil {
 		t.Fatal(err)
+	}
+	if want := "Magento: cache:flush\nFlushed cache types\n◇ Magento: cache:flush [0s]\n"; e.String() != want {
+		t.Errorf("stderr %q, want %q", e.String(), want)
 	}
 	if len(*sql) != 7 || !strings.Contains((*sql)[0], "`m2_core_config_data`") {
 		t.Errorf("sql %q", *sql)

@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -320,8 +321,7 @@ func runClean(c *cobra.Command) error {
 	}
 	ui.Success("Removed %d image(s)", removed)
 	if !keepCache {
-		// docker prints the space it reclaimed.
-		if err := dockerRun("builder", "prune", "-f", "--filter", "until=168h"); err != nil {
+		if err := pruneBuildCache(); err != nil {
 			fail("build cache", err)
 		}
 	}
@@ -347,3 +347,18 @@ func newCleanCmd() *cobra.Command {
 }
 
 func init() { rootCmd.AddCommand(newCleanCmd()) }
+
+// pruneBuildCache drops build cache older than a week in a block that keeps docker's "Total reclaimed space" line.
+func pruneBuildCache() error {
+	s := ui.Stream("docker builder prune")
+	var out bytes.Buffer
+	err := dockerRunTo(io.MultiWriter(s, &out), "builder", "prune", "-f", "--filter", "until=168h")
+	var kept []string
+	for _, l := range strings.Split(out.String(), "\n") {
+		if strings.HasPrefix(l, "Total reclaimed space") {
+			kept = append(kept, l)
+		}
+	}
+	s.End(err, kept...)
+	return err
+}
