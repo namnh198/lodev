@@ -52,7 +52,9 @@ func renderTable(headers []string, rows [][]string) string {
 				if h < len(lines[i]) {
 					c = lines[i][h]
 				}
-				b.WriteString("│ " + c + strings.Repeat(" ", w-cellWidth(c)) + " ")
+				b.WriteString("│ ")
+				b.WriteString(c)
+				b.WriteString(strings.Repeat(" ", w-cellWidth(c)+1))
 			}
 			b.WriteString("│")
 		}
