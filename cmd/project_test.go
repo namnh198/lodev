@@ -1248,3 +1248,10 @@ func TestStartWaitsDBOnce(t *testing.T) {
 		t.Errorf("calls %q, want %q", calls, want)
 	}
 }
+
+func TestRemovedContainers(t *testing.T) {
+	out := " Container lodev-shop-web Stopping \n Container lodev-shop-web Removed \nContainer lodev-shop-varnish Removed\n Network lodev-shop_default Removed \n"
+	if got, want := removedContainers(out), []string{"lodev-shop-web removed", "lodev-shop-varnish removed"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

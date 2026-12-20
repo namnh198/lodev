@@ -139,3 +139,28 @@ func TestStreamLiveColor(t *testing.T) {
 		}
 	}
 }
+
+// A finished block keeps the lines its caller names, such as the containers compose down removed.
+func TestStreamLiveKeepsNamedLinesOnSuccess(t *testing.T) {
+	_, o := setup(t, false, false)
+	setTTY(true)
+	clock(t)
+	s := Stream("compose down")
+	fmt.Fprint(s, "Container a Removed\n")
+	s.End(nil, "a removed", "b removed")
+	if want := "◇  compose down [12s]\n\x1b[J│  ◇ a removed\n│  ◇ b removed\n"; !strings.HasSuffix(o.String(), want) {
+		t.Errorf("got %q, want suffix %q", o.String(), want)
+	}
+}
+
+// Plain output already holds every line, so the kept ones are not repeated.
+func TestStreamPlainDoesNotRepeatKeptLines(t *testing.T) {
+	_, o := setup(t, false, false)
+	clock(t)
+	s := Stream("compose down")
+	fmt.Fprint(s, "Container a Removed\n")
+	s.End(nil, "a removed")
+	if got, want := o.String(), "compose down\nContainer a Removed\n◇ compose down [12s]\n"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

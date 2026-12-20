@@ -81,8 +81,8 @@ func (s *Streamed) Write(p []byte) (int, error) {
 }
 
 // End finishes the block: ◇ title [elapsed] when err is nil, else ■ title [elapsed] and, on a
-// terminal, the whole output.
-func (s *Streamed) End(failure error) {
+// terminal, the whole output. On a terminal a success keeps the kept lines under the title.
+func (s *Streamed) End(failure error, kept ...string) {
 	code, icon := colorDone, glyphDone
 	if failure != nil {
 		code, icon = colorFail, glyphFail
@@ -97,6 +97,12 @@ func (s *Streamed) End(failure error) {
 	}
 	line := fmt.Sprintf("%s  %s [%s]", err.paint(code, icon), s.title, elapsed)
 	fmt.Fprintf(err.w, "\x1b[%dA\r\x1b[2K%s\n\x1b[J", len(s.window)+1, line)
+	if failure == nil {
+		w := max(termWidth(err.w)-3, 0) // the gutter takes 3 columns
+		for _, k := range kept {
+			fmt.Fprintf(err.w, "%s  %s\n", err.paint(colorGutter, glyphBar), err.paint(colorDone, glyphDone)+fit(" "+k, w-1))
+		}
+	}
 	if failure != nil && s.full.Len() > 0 {
 		err.w.Write(s.full.Bytes())
 		if !bytes.HasSuffix(s.full.Bytes(), []byte("\n")) {
