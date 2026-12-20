@@ -57,7 +57,7 @@ Then look at the logs and the Docker commands:
 ## Database clients and GUI apps
 
 - A GUI command (`lodev tableplus`, `sequelace`, `dbeaver`, `mysqlworkbench`, `tablepro`) exits 1 with
-  the reason when the project has no MySQL or MariaDB, or this machine cannot reach it. Without a
+  the reason when the project has no MySQL or MariaDB, or its forwarder cannot start. Without a
   published port it tries the container directly (`lodev-mysql.orb.local` on OrbStack, the container
   IP on Linux); on Docker Desktop it starts a forwarder container. Check the database is running (`lodev service status`).
   When the forwarder cannot start, the error says why; publish the port instead with

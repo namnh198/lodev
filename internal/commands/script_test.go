@@ -154,8 +154,6 @@ func TestDBScripts(t *testing.T) {
 			env  map[string]string
 			want string
 		}{
-			{"no port, mysql", env("LODEV_DB_PORT", ""), "MySQL is not reachable from this machine: lodev config-global --mysql-port=3306, then lodev service start"},
-			{"no port, mariadb", env("LODEV_DB_TYPE", "mariadb", "LODEV_DB_PORT", ""), "MariaDB is not reachable from this machine: lodev config-global --mariadb-port=3307, then lodev service start"},
 			{"no database", env("LODEV_DB_TYPE", ""), "has no MySQL/MariaDB service"},
 			{"no project", env("LODEV_PROJECT", ""), "not in a lodev project"},
 		} {

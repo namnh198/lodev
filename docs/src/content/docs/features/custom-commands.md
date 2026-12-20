@@ -100,7 +100,7 @@ lodev also ships host commands that open the project's MySQL/MariaDB database in
 
 - Each has `# Needs: db`: it uses the published `ports.mysql`/`ports.mariadb` if set, else the database container directly (OrbStack, native Linux). No host port is needed there.
 - On Docker Desktop it starts a temporary forwarder container (`lodev-mysql-forward`, `lodev-mariadb-forward`) that publishes the database on a random `127.0.0.1` port, is reused by the next command, and exits after 30 minutes without a connection or at `lodev service stop`. If it cannot start, publish the port: `lodev config-global --mysql-port=3306` or `--mariadb-port=3307`, then `lodev service start`.
-- Each exits 1 with the reason when there is no project, no database service, no reachable database, or no such app on the OS.
+- Each exits 1 with the reason when there is no project, no database service, or no such app on the OS. lodev itself stops the command when the database forwarder cannot start.
 - The connection is named `lodev-<project>`.
 - On Linux, they also exit 1 when the app's command is not on PATH.
 - `dbeaver` and `mysqlworkbench` pass their arguments through `open -a ... --args`. macOS honors that only when the app is not already running, so quit it first.

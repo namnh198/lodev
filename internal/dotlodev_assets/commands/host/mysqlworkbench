@@ -8,11 +8,6 @@
 # Limit: macOS passes --args only when the app is not already running: quit it first.
 [ -n "$LODEV_PROJECT" ] || { echo "not in a lodev project"; exit 1; }
 [ -n "$LODEV_DB_TYPE" ] || { echo "$LODEV_PROJECT has no MySQL/MariaDB service"; exit 1; }
-if [ -z "$LODEV_DB_PORT" ]; then
-  [ "$LODEV_DB_TYPE" = mariadb ] && { n=MariaDB p=3307; } || { n=MySQL p=3306; }
-  echo "$n is not reachable from this machine: lodev config-global --$LODEV_DB_TYPE-port=$p, then lodev service start"
-  exit 1
-fi
 case $(uname -s) in
   Darwin) open -a MySQLWorkbench --args --query "$LODEV_DB_USER@$LODEV_DB_HOST:$LODEV_DB_PORT" ;;
   *) command -v mysql-workbench >/dev/null || { echo "mysql-workbench is not installed (install MySQL Workbench)"; exit 1; }
