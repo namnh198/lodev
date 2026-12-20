@@ -1,0 +1,190 @@
+---
+title: "CMS Quickstart"
+description: "Get a Magento, Laravel, WordPress, Next.js or plain PHP project running with lodev."
+sidebar:
+  label: CMS Quickstart
+  order: 3
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+The commands to get each project type running, from an empty folder or a Git clone.
+
+- Run them from a new, empty project folder (or the folder you cloned).
+- The project is named after its folder, and so are its database and its URL (`https://<folder>.test`).
+- Framework tools run in the web container: `lodev composer`, `lodev magento`, `lodev artisan`, `lodev wp`. See [Commands](../usage/commands.md).
+- Composer and `create-next-app` refuse a folder that is not empty, and `lodev create` adds `.lodev/` to it. So a new project is created in `temp/`, then copied up.
+
+## Magento
+
+Put your Adobe Commerce Marketplace keys in `~/.lodev/homeadditional/.config/composer/auth.json` first. The public key is the username, the private key the password:
+
+```json
+{ "http-basic": { "repo.magento.com": { "username": "<public key>", "password": "<private key>" } } }
+```
+
+<Tabs syncKey="source">
+<TabItem label="Composer">
+
+```bash
+mkdir -p myshop && cd myshop
+lodev create --type=magento --no-ask
+lodev start
+lodev composer create-project --no-install --no-scripts --repository https://repo.magento.com/ magento/project-community-edition temp
+lodev exec cp -a temp/. .
+rm -rf temp
+lodev composer install
+lodev magento setup:install --base-url=https://myshop.test/ --backend-frontname=admin \
+  --db-host=mysql --db-name=myshop --db-user=root --db-password=root \
+  --search-engine=opensearch --opensearch-host=opensearch --opensearch-port=9200 \
+  --admin-firstname=Magento --admin-lastname=User --admin-email=user@example.com \
+  --admin-user=admin --admin-password=Password123 --language=en_US
+lodev magento deploy:mode:set developer
+lodev magento module:disable Magento_TwoFactorAuth Magento_AdminAdobeImsTwoFactorAuth
+lodev open
+```
+
+The admin is at `https://myshop.test/admin`.
+
+</TabItem>
+<TabItem label="Git clone">
+
+```bash
+git clone <your-repo> myshop && cd myshop
+lodev create --no-ask                  # detected by bin/magento
+lodev start
+lodev composer install
+lodev db-import -f dump.sql            # also points the base URLs at myshop.test
+lodev magento setup:upgrade
+lodev open
+```
+
+`app/etc/env.php` must use the hosts `mysql`, `redis` and `opensearch`. See what `db-import` changes in [Commands](../usage/commands.md#magento-settings-after-db-import).
+
+</TabItem>
+</Tabs>
+
+- Services: MySQL, Redis, OpenSearch. Docroot: `pub`.
+- Cron: `lodev config --cron=true`, then `lodev restart`. See [Cron](../configuration/cron-daemons.md#cron).
+
+## Laravel
+
+<Tabs syncKey="source">
+<TabItem label="Composer">
+
+```bash
+mkdir -p myapp && cd myapp
+lodev create --type=laravel --no-ask
+lodev start
+lodev composer create-project --no-install --no-scripts laravel/laravel temp
+lodev exec cp -a temp/. .
+rm -rf temp
+cp .env.example .env
+lodev exec sed -i 's/^DB_CONNECTION=.*/DB_CONNECTION=mysql/' .env
+lodev composer install
+lodev artisan key:generate
+lodev artisan migrate
+lodev open
+```
+
+</TabItem>
+<TabItem label="Git clone">
+
+```bash
+git clone <your-repo> myapp && cd myapp
+lodev create --no-ask                  # detected by artisan
+lodev start
+cp .env.example .env
+lodev exec sed -i 's/^DB_CONNECTION=.*/DB_CONNECTION=mysql/' .env
+lodev composer install
+lodev artisan key:generate
+lodev artisan migrate
+lodev open
+```
+
+</TabItem>
+</Tabs>
+
+- The database login comes from the container's `DB_*` variables. Only `DB_CONNECTION=mysql` goes in `.env`: the web image has no SQLite driver.
+- Services: MySQL, Redis. Docroot: `public`.
+- Cron: `lodev config --cron=true`, then `lodev restart`, runs `artisan schedule:run`.
+
+## WordPress
+
+<Tabs syncKey="source">
+<TabItem label="WP-CLI">
+
+```bash
+mkdir -p myblog && cd myblog
+lodev create --type=wordpress --no-ask
+lodev start
+lodev wp core download
+lodev wp config create --dbname=myblog --dbuser=root --dbpass=root --dbhost=mysql
+lodev wp core install --url=https://myblog.test --title='My WordPress site' \
+  --admin_user=admin --admin_password=admin --admin_email=admin@example.com
+lodev open
+```
+
+</TabItem>
+<TabItem label="Git clone">
+
+```bash
+git clone <your-repo> myblog && cd myblog
+lodev create --no-ask                  # detected by wp-login.php, wp-config.php or wp-includes
+lodev start
+lodev wp config create --dbname=myblog --dbuser=root --dbpass=root --dbhost=mysql   # if the repo has none
+lodev db-import -f dump.sql
+lodev wp search-replace https://www.example.com https://myblog.test
+lodev open
+```
+
+</TabItem>
+</Tabs>
+
+- Services: MySQL. Docroot: the project root.
+- Cron: `lodev config --cron=true`, then `lodev restart`, runs `wp cron event run --due-now`.
+
+## Next.js
+
+<Tabs syncKey="source">
+<TabItem label="create-next-app">
+
+```bash
+mkdir -p myfront && cd myfront
+lodev create --type=nextjs --no-ask
+lodev start
+lodev exec npx create-next-app@latest temp --yes
+lodev exec cp -a temp/. .
+rm -rf temp
+lodev restart                          # installs the packages, then runs the dev script
+lodev open
+```
+
+</TabItem>
+<TabItem label="Git clone">
+
+```bash
+git clone <your-repo> myfront && cd myfront
+lodev create --no-ask                  # detected by next.config.ts, .js or .mjs
+lodev start                            # installs the packages, then runs the dev script
+lodev open
+```
+
+</TabItem>
+</Tabs>
+
+- Add `allowedDevOrigins: ["myfront.test"]` to `next.config.*`, or Next.js blocks its dev assets.
+- No shared services, no PHP. Package manager, port and production mode: see [Next.js](../usage/nextjs.md).
+
+## PHP
+
+```bash
+mkdir -p myphp && cd myphp
+lodev create --type=php --no-ask
+echo '<?php phpinfo();' > index.php
+lodev start
+lodev open
+```
+
+- Any folder that is none of the types above. Services: MySQL. Docroot: the project root; `--docroot` changes it.
+- Cron has no default job: set `cron_jobs`. See [Cron](../configuration/cron-daemons.md#cron).
