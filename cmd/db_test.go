@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"compress/gzip"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -349,8 +350,30 @@ func TestDBExportImportStreamClientStderr(t *testing.T) {
 	if want := "dump shop (mysql)\nmysqldump: [Warning] slow\n◇ dump shop (mysql) [0s]\n"; err != nil || stderr != want {
 		t.Errorf("export: %q %v, want %q", stderr, err, want)
 	}
-	_, stderr, err = runConfig(t, newDBImportCmd, "-f", f, "--no-magento")
-	if want := "import shop (mysql)\nmysql: [Warning] slow\n◇ import shop (mysql) [0s]\n"; err != nil || stderr != want {
-		t.Errorf("import: %q %v, want %q", stderr, err, want)
+}
+
+// An import from a file shows its progress instead; the client's stderr is shown only when it fails.
+func TestDBImportFileShowsProgressAndStderrOnFailure(t *testing.T) {
+	newShop(t)
+	stubDBStream(t, "")
+	old := stderrIsTerminal
+	t.Cleanup(func() { stderrIsTerminal = old })
+	stderrIsTerminal = func() bool { return false }
+	var fail error
+	dockerStream = func(_ []string, r io.Reader, _, e io.Writer) error {
+		io.Copy(io.Discard, r)
+		io.WriteString(e, "ERROR 1064 at line 1\n")
+		return fail
+	}
+	f := filepath.Join(t.TempDir(), "d.sql")
+	os.WriteFile(f, []byte("SELECT 1;\n"), 0o644)
+	out, stderr, err := runConfig(t, newDBImportCmd, "-f", f, "--no-magento")
+	if want := "Importing d.sql into shop (mysql)\nImported into shop (mysql)\n"; err != nil || out != want || stderr != "" {
+		t.Errorf("success: out %q stderr %q %v, want out %q", out, stderr, err, want)
+	}
+	fail = errors.New("exit status 1")
+	out, _, err = runConfig(t, newDBImportCmd, "-f", f, "--no-magento")
+	if want := "Importing d.sql into shop (mysql)\nERROR 1064 at line 1\n"; err == nil || err.Error() != "import into shop on mysql: exit status 1" || !strings.HasPrefix(out, want) {
+		t.Errorf("failure: out %q %v, want prefix %q", out, err, want)
 	}
 }

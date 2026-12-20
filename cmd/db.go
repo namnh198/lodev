@@ -1,10 +1,12 @@
 package cmd
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -184,9 +186,17 @@ func dumpTo(t dbTarget, w io.Writer, format string, extra []string) error {
 	return zw.Close()
 }
 
-// restoreFrom loads a plain, gzip or zstd dump into t, creating the SQL database first. Shared by
-// db-import and snapshot.
+// restoreFrom loads a plain, gzip or zstd dump into t in a stream block. Shared by db-import and snapshot.
 func restoreFrom(t dbTarget, r io.Reader, extra []string) error {
+	s := ui.Stream(fmt.Sprintf("import %s (%s)", t.db, t.service))
+	err := restoreTo(t, r, extra, s)
+	s.End(err)
+	return err
+}
+
+// restoreTo loads a plain, gzip or zstd dump into t, creating the SQL database first; the client's
+// stderr goes to errOut.
+func restoreTo(t dbTarget, r io.Reader, extra []string, errOut io.Writer) error {
 	zr, err := compress.Reader(r)
 	if err != nil {
 		return err
@@ -198,10 +208,7 @@ func restoreFrom(t dbTarget, r io.Reader, extra []string) error {
 			return err
 		}
 	}
-	s := ui.Stream(fmt.Sprintf("import %s (%s)", t.db, t.service))
-	err = dockerStream(dbRestoreArgs(t, extra), r, nil, s)
-	s.End(err)
-	return err
+	return dockerStream(dbRestoreArgs(t, extra), r, nil, errOut)
 }
 
 // dbFlags reads -s and -c and resolves the target, checking its container runs.
@@ -290,21 +297,16 @@ func newDBExportCmd() *cobra.Command {
 func newDBImportCmd() *cobra.Command {
 	c := dbCmd("db-import", "Load a dump (plain, gzip or zstd) into a database of the shared mysql, mariadb or mongodb",
 		func(c *cobra.Command, t dbTarget, _ string, file string, extra []string) error {
-			var r io.Reader
+			var err error
 			switch file {
 			case "":
 				return errors.New("give the dump with -f <file> (or -f - for stdin)")
 			case "-":
-				r = c.InOrStdin()
+				err = restoreFrom(t, c.InOrStdin(), extra)
 			default:
-				f, err := os.Open(file)
-				if err != nil {
-					return err
-				}
-				defer f.Close()
-				r = f
+				err = importFile(c.ErrOrStderr(), t, file, extra)
 			}
-			if err := restoreFrom(t, r, extra); err != nil {
+			if err != nil {
 				return fmt.Errorf("import into %s on %s: %w", t.db, t.service, err)
 			}
 			fmt.Fprintf(c.ErrOrStderr(), "Imported into %s (%s)\n", t.db, t.service)
@@ -329,3 +331,28 @@ func newDBImportCmd() *cobra.Command {
 }
 
 func init() { rootCmd.AddCommand(newDBExportCmd(), newDBImportCmd()) }
+
+// importFile loads file into t with a progress bar over its size; the client's stderr would break
+// the bar, so it is shown only when the import fails.
+func importFile(w io.Writer, t dbTarget, file string, extra []string) error {
+	f, err := os.Open(file)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	what := fmt.Sprintf("%s into %s (%s)", filepath.Base(file), t.db, t.service)
+	tty := stderrIsTerminal()
+	var clientErr bytes.Buffer
+	err = restoreTo(t, ui.Progress(w, tty, "Importing "+what, "Imported "+what, fi.Size(), f), extra, &clientErr)
+	if err != nil {
+		if tty {
+			fmt.Fprintln(w) // the client can stop before the bar reaches its end line
+		}
+		w.Write(clientErr.Bytes())
+	}
+	return err
+}
