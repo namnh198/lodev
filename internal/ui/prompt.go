@@ -219,7 +219,8 @@ func (p *prompt) draw(lines []string) {
 	if p.lines > 1 {
 		fmt.Fprintf(&b, "\x1b[%dA", p.lines-1)
 	}
-	b.WriteString("\x1b[J" + strings.Join(lines, "\r\n"))
+	b.WriteString("\x1b[J")
+	b.WriteString(strings.Join(lines, "\r\n"))
 	fmt.Fprint(p.out.w, b.String())
 	p.lines = 0
 	w := termWidth(p.out.w)
