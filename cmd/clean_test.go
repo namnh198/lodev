@@ -76,10 +76,11 @@ func TestCleanKeepsUsedImages(t *testing.T) {
 func stubClean(t *testing.T, rmiFail string) *[]string {
 	t.Helper()
 	t.Setenv("LODEV_HOME", t.TempDir())
-	oldOut, oldRun, oldTo, oldImgs, oldLodev, oldDown := dockerOutput, dockerRun, dockerRunTo, containerImages, lodevContainers, composeDownByName
+	oldOut, oldRun, oldTo, oldImgs, oldLodev, oldDown, oldVols := dockerOutput, dockerRun, dockerRunTo, containerImages, lodevContainers, composeDownByName, labeledVolumes
 	t.Cleanup(func() {
-		dockerOutput, dockerRun, dockerRunTo, containerImages, lodevContainers, composeDownByName = oldOut, oldRun, oldTo, oldImgs, oldLodev, oldDown
+		dockerOutput, dockerRun, dockerRunTo, containerImages, lodevContainers, composeDownByName, labeledVolumes = oldOut, oldRun, oldTo, oldImgs, oldLodev, oldDown, oldVols
 	})
+	labeledVolumes = func(bool) (map[string]string, error) { return map[string]string{}, nil }
 	var calls []string
 	containerImages = func() ([]string, error) { return nil, nil }
 	composeDownByName = func(project string) error { calls = append(calls, "down "+project); return nil }
@@ -151,16 +152,17 @@ func cleanFixture(t *testing.T) (calls, hostsCalls *[]string, g *config.Global) 
 	reply := dockerOutput
 	dockerOutput = func(a ...string) (string, error) {
 		s := strings.Join(a, " ")
-		switch {
-		case s == "volume ls -q -f label=lodev.project=gone":
-			return "lodev-gone-var", nil
-		case strings.HasPrefix(s, "volume ls -f label=lodev.project --format"):
-			return "lodev-old-var\told\nlodev-shop-var\tshop\nlodev-gone-var\tgone", nil
-		case strings.HasPrefix(s, "volume "):
+		if strings.HasPrefix(s, "volume ") {
 			*calls = append(*calls, s)
 			return "", nil
 		}
 		return reply(a...)
+	}
+	labeledVolumes = func(dangling bool) (map[string]string, error) {
+		if dangling {
+			return map[string]string{}, nil
+		}
+		return map[string]string{"lodev-old-var": "old", "lodev-shop-var": "shop", "lodev-gone-var": "gone"}, nil
 	}
 	hostsCalls = &[]string{}
 	old := applyHosts
@@ -307,16 +309,12 @@ func TestCleanOrphans(t *testing.T) {
 // its cached volume and no container mounts them; the cached volume itself always stays.
 func TestCleanOldVolumes(t *testing.T) {
 	calls, _, _ := cleanFixture(t)
-	reply := dockerOutput
-	dockerOutput = func(a ...string) (string, error) {
-		switch s := strings.Join(a, " "); s {
-		case "volume ls -q -f label=lodev.project":
-			return "lodev-shop-cached\nlodev-shop-var\nlodev-shop-generated\nlodev-blog-node_modules", nil
-		case `volume ls -f label=lodev.project -f dangling=true --format {{.Name}}	{{.Label "lodev.project"}}`:
-			// generated is still mounted; blog never started on this lodev, so it has no cached volume.
-			return "lodev-shop-cached\tshop\nlodev-shop-var\tshop\nlodev-blog-node_modules\tblog", nil
+	labeledVolumes = func(dangling bool) (map[string]string, error) {
+		if dangling { // generated is still mounted; blog never started on this lodev, so it has no cached volume.
+			return map[string]string{"lodev-shop-cached": "shop", "lodev-shop-var": "shop", "lodev-blog-node_modules": "blog"}, nil
 		}
-		return reply(a...)
+		return map[string]string{"lodev-old-var": "old", "lodev-gone-var": "gone", "lodev-shop-cached": "shop", "lodev-shop-var": "shop",
+			"lodev-shop-generated": "shop", "lodev-blog-node_modules": "blog"}, nil
 	}
 	reg, _ := registry.Load()
 	reg["blog"] = registry.Entry{Path: t.TempDir()}

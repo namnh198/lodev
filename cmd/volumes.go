@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,17 +12,24 @@ import (
 	"strings"
 
 	"lodev/internal/config"
+	"lodev/internal/docker"
 	"lodev/internal/templates"
 	"lodev/internal/ui"
 )
 
 // projectVolumes is the names of the volumes labelled for the project, whatever the current config says.
 func projectVolumes(name string) ([]string, error) {
-	out, err := dockerOutput("volume", "ls", "-q", "-f", "label=lodev.project="+name)
+	vols, err := labeledVolumes(false)
 	if err != nil {
 		return nil, err
 	}
-	return strings.Fields(out), nil
+	var out []string
+	for _, v := range slices.Sorted(maps.Keys(vols)) {
+		if vols[v] == name {
+			out = append(out, v)
+		}
+	}
+	return out, nil
 }
 
 // ensureVolumes creates the project's cached volume if needed and fills each missing subfolder from
@@ -126,13 +134,13 @@ func checkEngine() error {
 
 // ensureCachedVolume creates the project's cached volume, or checks that an existing one is the project's.
 func ensureCachedVolume(project, name string) error {
-	if owner, err := dockerOutput("volume", "inspect", "-f", `{{index .Labels "lodev.project"}}`, name); err == nil {
+	if owner, err := dockerOutput("volume", "inspect", "-f", `{{index .Labels "`+docker.ProjectLabel+`"}}`, name); err == nil {
 		if owner = strings.TrimSpace(owner); owner != project {
 			return fmt.Errorf("volume %s belongs to project %q (or was not made by lodev); remove the volume", name, owner)
 		}
 		return nil
 	}
-	_, err := dockerOutput("volume", "create", "--label", "lodev.project="+project, name)
+	_, err := dockerOutput("volume", "create", "--label", docker.ProjectLabel+"="+project, name)
 	return err
 }
 

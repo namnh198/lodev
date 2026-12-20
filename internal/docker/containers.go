@@ -155,3 +155,26 @@ func fields(out string, err error) ([]string, error) {
 	}
 	return strings.Fields(out), nil
 }
+
+// ProjectLabel marks a volume lodev made for a project; its value is the project's name.
+const ProjectLabel = "lodev.project"
+
+// ProjectVolumes are the volumes labelled for a project, name → project; danglingOnly keeps those
+// no container mounts.
+func ProjectVolumes(danglingOnly bool) (map[string]string, error) {
+	args := []string{"volume", "ls", "-f", "label=" + ProjectLabel}
+	if danglingOnly {
+		args = append(args, "-f", "dangling=true")
+	}
+	out, err := output(append(args, "--format", "{{.Name}}\t{{.Label \""+ProjectLabel+"\"}}")...)
+	if err != nil {
+		return nil, err
+	}
+	vols := map[string]string{}
+	for _, l := range strings.Split(out, "\n") {
+		if name, project, ok := strings.Cut(l, "\t"); ok {
+			vols[name] = project
+		}
+	}
+	return vols, nil
+}

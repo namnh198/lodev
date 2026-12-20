@@ -396,6 +396,7 @@ var (
 	runningWebContainers = docker.RunningWebContainers
 	lodevContainers      = docker.LodevContainers
 	containerImages      = docker.ContainerImages
+	labeledVolumes       = docker.ProjectVolumes
 	dockerServerVersion  = docker.ServerVersion
 	serviceStates        = docker.ServiceStates
 	composeDownByName    = docker.ComposeDown

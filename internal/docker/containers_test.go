@@ -199,3 +199,22 @@ func TestRemoveForwarders(t *testing.T) {
 		t.Errorf("argv %q", *got)
 	}
 }
+
+// ProjectVolumes maps each labelled volume to its project; dangling ones only when asked.
+func TestProjectVolumes(t *testing.T) {
+	got := stubOutput(t, "lodev-shop-cached\tshop\nlodev-blog-var\tblog")
+	vols, err := ProjectVolumes(false)
+	if err != nil || len(vols) != 2 || vols["lodev-shop-cached"] != "shop" || vols["lodev-blog-var"] != "blog" ||
+		*got != "volume ls -f label=lodev.project --format {{.Name}}\t{{.Label \"lodev.project\"}}" {
+		t.Errorf("%v %v, argv %q", vols, err, *got)
+	}
+	stubOutput(t, "")
+	if vols, err := ProjectVolumes(true); err != nil || len(vols) != 0 {
+		t.Errorf("none: %v %v", vols, err)
+	}
+	got = stubOutput(t, "")
+	ProjectVolumes(true)
+	if !strings.Contains(*got, "-f dangling=true") {
+		t.Errorf("dangling argv %q", *got)
+	}
+}

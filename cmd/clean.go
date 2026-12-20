@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -92,20 +93,19 @@ func oldSnapshots(reg registry.Registry) ([][]string, error) {
 // oldVolumes are the per-folder volumes an older lodev made for the projects whose folder exists,
 // once start has copied them into the project's cached volume and no container mounts them.
 func oldVolumes(reg registry.Registry) ([]string, error) {
-	all, err := dockerOutput("volume", "ls", "-q", "-f", "label=lodev.project")
+	have, err := labeledVolumes(false)
 	if err != nil {
 		return nil, err
 	}
-	have := strings.Fields(all)
-	ls, err := dockerOutput("volume", "ls", "-f", "label=lodev.project", "-f", "dangling=true", "--format", `{{.Name}}	{{.Label "lodev.project"}}`)
+	dangling, err := labeledVolumes(true)
 	if err != nil {
 		return nil, err
 	}
 	var out []string
-	for _, l := range strings.Split(ls, "\n") {
-		v, name, ok := strings.Cut(l, "\t")
+	for _, v := range slices.Sorted(maps.Keys(dangling)) {
+		name := dangling[v]
 		e, known := reg[name]
-		if !ok || !known || v == config.CachedVolume(name) || !slices.Contains(have, config.CachedVolume(name)) {
+		if _, cached := have[config.CachedVolume(name)]; !known || v == config.CachedVolume(name) || !cached {
 			continue
 		}
 		if _, err := os.Stat(e.Path); err == nil {

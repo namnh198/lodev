@@ -189,13 +189,15 @@ func TestDeleteRemovesProjectImage(t *testing.T) {
 	dockerRun = func(...string) error { return nil }
 	defer func(o func(string) error) { composeDownByName = o }(composeDownByName)
 	composeDownByName = func(string) error { return nil }
+	defer func(o func(bool) (map[string]string, error)) { labeledVolumes = o }(labeledVolumes)
+	stubVolumes()
 
 	p, _ := newProjectConfig(t.TempDir(), "shop", "php", "8.3", "", "")
 	var got []string
 	for _, rmiErr := range []error{nil, errors.New("Error response from daemon: No such image: lodev/shop-web:latest")} {
 		got = nil
 		dockerOutput = func(a ...string) (string, error) {
-			if a[0] != "rmi" { // the volume listing
+			if a[0] != "rmi" {
 				return "", nil
 			}
 			got = a

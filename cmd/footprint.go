@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -95,7 +96,7 @@ func orphanData(g *config.Global, reg registry.Registry) (dirs, vols []string, e
 		}
 	}
 	slices.Sort(dirs)
-	ls, err := dockerOutput("volume", "ls", "-f", "label=lodev.project", "--format", `{{.Name}}\t{{.Label "lodev.project"}}`)
+	labeled, err := labeledVolumes(false)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -104,8 +105,8 @@ func orphanData(g *config.Global, reg registry.Registry) (dirs, vols []string, e
 	if err != nil {
 		return nil, nil, err
 	}
-	for _, l := range strings.Split(ls, "\n") {
-		if v, name, ok := strings.Cut(l, "\t"); ok && name != "" && !known(name) && !slices.Contains(containers, config.WebContainer(name)) {
+	for _, v := range slices.Sorted(maps.Keys(labeled)) {
+		if name := labeled[v]; name != "" && !known(name) && !slices.Contains(containers, config.WebContainer(name)) {
 			vols = append(vols, v)
 		}
 	}

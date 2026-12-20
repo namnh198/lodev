@@ -89,10 +89,11 @@ func TestPortsToCheck(t *testing.T) {
 // container state and the running projects with running.
 func stubDocker(t *testing.T, running string) *[]string {
 	t.Helper()
-	oldRun, oldOut, oldState, oldDown, oldRunning := dockerRun, dockerOutput, containerState, composeDownByName, runningWebContainers
+	oldRun, oldOut, oldState, oldDown, oldRunning, oldVols := dockerRun, dockerOutput, containerState, composeDownByName, runningWebContainers, labeledVolumes
 	t.Cleanup(func() {
-		dockerRun, dockerOutput, containerState, composeDownByName, runningWebContainers = oldRun, oldOut, oldState, oldDown, oldRunning
+		dockerRun, dockerOutput, containerState, composeDownByName, runningWebContainers, labeledVolumes = oldRun, oldOut, oldState, oldDown, oldRunning, oldVols
 	})
+	labeledVolumes = func(bool) (map[string]string, error) { return map[string]string{}, nil }
 	containerState = func(string) string { return running }
 	runningWebContainers = func() ([]string, error) { return strings.Fields(running), nil }
 	var calls []string

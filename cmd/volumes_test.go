@@ -28,8 +28,11 @@ func volumeFixture(t *testing.T, reply func(args string) (string, error)) (p *co
 	}
 	p = &config.Project{Name: "shop", Type: "magento", Root: t.TempDir(), PerformanceMode: "bind", VolumeDirs: []string{"pub/media"}}
 	calls = &[]string{}
-	old, oldDown, oldVer := dockerOutput, composeDownByName, dockerServerVersion
-	t.Cleanup(func() { dockerOutput, composeDownByName, dockerServerVersion = old, oldDown, oldVer })
+	old, oldDown, oldVer, oldVols := dockerOutput, composeDownByName, dockerServerVersion, labeledVolumes
+	t.Cleanup(func() {
+		dockerOutput, composeDownByName, dockerServerVersion, labeledVolumes = old, oldDown, oldVer, oldVols
+	})
+	stubVolumes()
 	dockerServerVersion = func() (string, error) { *calls = append(*calls, "server version"); return "26.0.0", nil }
 	composeDownByName = func(project string) error { *calls = append(*calls, "down "+project); return nil }
 	dockerOutput = func(a ...string) (string, error) {
@@ -62,6 +65,17 @@ func missing(s string) (string, error) {
 		return strings.Join(out, "\n"), nil
 	}
 	return "", nil
+}
+
+// stubVolumes makes names shop's labelled volumes.
+func stubVolumes(names ...string) {
+	labeledVolumes = func(bool) (map[string]string, error) {
+		vols := map[string]string{}
+		for _, n := range names {
+			vols[n] = "shop"
+		}
+		return vols, nil
+	}
 }
 
 // preparing is the one `docker run` that fills the cached volume.
@@ -107,12 +121,8 @@ func TestEnsureVolumesCreatesCachedVolume(t *testing.T) {
 
 // Each missing subfolder is filled from its old volume, else the host (volume_dirs only), else nothing.
 func TestEnsureVolumesFillSources(t *testing.T) {
-	p, g, calls := volumeFixture(t, func(s string) (string, error) {
-		if strings.HasPrefix(s, "volume ls") {
-			return "lodev-shop-var\nlodev-shop-pub-media", nil
-		}
-		return missing(s)
-	})
+	p, g, calls := volumeFixture(t, missing)
+	stubVolumes("lodev-shop-var", "lodev-shop-pub-media")
 	p.VolumeDirs = []string{"pub/media", "app/etc"}
 	os.MkdirAll(filepath.Join(p.Root, "pub", "media"), 0o755)
 	os.MkdirAll(filepath.Join(p.Root, "app", "etc"), 0o755)
@@ -138,12 +148,8 @@ func TestEnsureVolumesFillSources(t *testing.T) {
 
 // Each hint names a folder that starts empty; copied folders need no rebuild.
 func TestEnsureVolumesHintFollowsEmptyFolders(t *testing.T) {
-	p, g, _ := volumeFixture(t, func(s string) (string, error) {
-		if strings.HasPrefix(s, "volume ls") {
-			return "lodev-shop-generated", nil
-		}
-		return missing(s)
-	})
+	p, g, _ := volumeFixture(t, missing)
+	stubVolumes("lodev-shop-generated")
 	writeFile(t, filepath.Join(p.Root, "package.json"), "{}")
 	out, _, restore := ui.Capture(false)
 	defer restore()
@@ -272,30 +278,24 @@ func TestEnsureVolumesSkipsSymlink(t *testing.T) {
 // Old per-folder volumes stay, listed as unused; so do subfolders no folder uses any more.
 func TestEnsureVolumesListsUnused(t *testing.T) {
 	p, g, _ := volumeFixture(t, func(s string) (string, error) {
-		switch {
-		case strings.HasPrefix(s, "volume ls"):
-			return "lodev-shop-var\nlodev-shop-cached\nlodev-shop-old", nil
-		case strings.HasPrefix(s, "run "):
+		if strings.HasPrefix(s, "run ") {
 			return "var\ngenerated\npub-media\napp-etc\n.cache", nil
 		}
 		return ownedBy("shop")(s)
 	})
+	stubVolumes("lodev-shop-var", "lodev-shop-cached", "lodev-shop-old")
 	out, _, restore := ui.Capture(false)
 	defer restore()
 	if _, err := ensureVolumes(p, g, "img"); err != nil {
 		t.Fatal(err)
 	}
-	mustContain(t, out.String(), "unused volumes: lodev-shop-var, lodev-shop-old (docker volume rm …)",
+	mustContain(t, out.String(), "unused volumes: lodev-shop-old, lodev-shop-var (docker volume rm …)",
 		"unused folders in lodev-shop-cached: app-etc, .cache")
 }
 
 func TestEnsureVolumesNoneListsUnused(t *testing.T) {
-	p, g, calls := volumeFixture(t, func(s string) (string, error) {
-		if strings.HasPrefix(s, "volume ls") {
-			return "lodev-shop-cached", nil
-		}
-		return "", nil
-	})
+	p, g, calls := volumeFixture(t, nil)
+	stubVolumes("lodev-shop-cached")
 	p.PerformanceMode = "none"
 	out, _, restore := ui.Capture(false)
 	defer restore()
@@ -303,7 +303,7 @@ func TestEnsureVolumesNoneListsUnused(t *testing.T) {
 	if err != nil || len(vols) != 0 {
 		t.Fatalf("%v %v", vols, err)
 	}
-	if got := *calls; !slices.Equal(got, []string{"volume ls -q -f label=lodev.project=shop"}) {
+	if got := *calls; len(got) != 0 {
 		t.Errorf("calls = %v", got)
 	}
 	mustContain(t, out.String(), "unused volumes: lodev-shop-cached")
@@ -367,11 +367,11 @@ func TestRemoveByNameWithFolderGone(t *testing.T) {
 	}
 }
 
-func labelled(s string) (string, error) {
-	if strings.HasPrefix(s, "volume ls") {
-		return "lodev-shop-var\nlodev-shop-pub-media", nil
-	}
-	return "", nil
+// labelledFixture is deleteFixture with shop's two labelled volumes.
+func labelledFixture(t *testing.T) *[]string {
+	calls := deleteFixture(t, nil)
+	stubVolumes("lodev-shop-var", "lodev-shop-pub-media")
+	return calls
 }
 
 // shopData makes the project data remove deals with: its home folder and a snapshot.
@@ -390,7 +390,7 @@ func shopData(t *testing.T) (home, snaps string) {
 
 // remove deletes the project's data (home folder, snapshots, volumes) once confirmed.
 func TestDeleteRemovesData(t *testing.T) {
-	calls := deleteFixture(t, labelled)
+	calls := labelledFixture(t)
 	home, snaps := shopData(t)
 	p, _ := newProjectConfig(t.TempDir(), "shop", "php", "8.3", "", "")
 	if err := deleteProject(p, false, false, true, false); err != nil {
@@ -401,12 +401,12 @@ func TestDeleteRemovesData(t *testing.T) {
 			t.Errorf("%s kept: %v", d, err)
 		}
 	}
-	mustContain(t, strings.Join(*calls, "\n"), "volume ls -q -f label=lodev.project=shop", "volume rm lodev-shop-var", "volume rm lodev-shop-pub-media")
+	mustContain(t, strings.Join(*calls, "\n"), "volume rm lodev-shop-var", "volume rm lodev-shop-pub-media")
 }
 
 // --keep-data keeps all of it without asking.
 func TestDeleteKeepData(t *testing.T) {
-	calls := deleteFixture(t, labelled)
+	calls := labelledFixture(t)
 	home, snaps := shopData(t)
 	p, _ := newProjectConfig(t.TempDir(), "shop", "php", "8.3", "", "")
 	out, _, restore := ui.Capture(false)
@@ -422,12 +422,12 @@ func TestDeleteKeepData(t *testing.T) {
 	if strings.Contains(strings.Join(*calls, "\n"), "volume rm") {
 		t.Errorf("volumes removed: %v", *calls)
 	}
-	mustContain(t, out.String(), "Kept "+home+", "+snaps+", volumes lodev-shop-var, lodev-shop-pub-media (lodev clean deletes them)")
+	mustContain(t, out.String(), "Kept "+home+", "+snaps+", volumes lodev-shop-pub-media, lodev-shop-var (lodev clean deletes them)")
 }
 
 // Without an answer (no terminal, no --yes) nothing is deleted.
 func TestDeleteUnconfirmedKeepsData(t *testing.T) {
-	calls := deleteFixture(t, labelled)
+	calls := labelledFixture(t)
 	home, _ := shopData(t)
 	p, _ := newProjectConfig(t.TempDir(), "shop", "php", "8.3", "", "")
 	out, _, restore := ui.Capture(false)

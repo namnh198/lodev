@@ -17,9 +17,10 @@ import (
 func mountsFixture(t *testing.T) (*config.Global, *config.Project) {
 	t.Helper()
 	t.Setenv("LODEV_HOME", t.TempDir())
-	old := dockerOutput
-	t.Cleanup(func() { dockerOutput = old })
+	old, oldVols := dockerOutput, labeledVolumes
+	t.Cleanup(func() { dockerOutput, labeledVolumes = old, oldVols })
 	dockerOutput = func(...string) (string, error) { return "", nil }
+	stubVolumes()
 	_, _, restore := ui.Capture(false)
 	t.Cleanup(restore)
 	g, err := config.LoadGlobal()
