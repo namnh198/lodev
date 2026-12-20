@@ -5,7 +5,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"golang.org/x/term"
 
@@ -36,27 +35,16 @@ func composeStreamed(project, file string, sub ...string) error {
 	err := dockerRunTo(io.MultiWriter(s, &out), append([]string{"compose", "--progress", "plain"}, args[1:]...)...)
 	var kept []string
 	if sub[0] == "down" || sub[0] == "rm" {
-		kept = removedContainers(out.String())
+		kept = docker.RemovedContainers(out.String())
 	}
 	s.End(err, kept...)
 	return err
 }
 
-// removedContainers is "<name> removed" for each "Container <name> Removed" line of compose's plain progress.
-func removedContainers(out string) []string {
-	var names []string
-	for _, l := range strings.Split(out, "\n") {
-		if f := strings.Fields(l); len(f) == 3 && f[0] == "Container" && f[2] == "Removed" {
-			names = append(names, f[1]+" removed")
-		}
-	}
-	return names
-}
-
 // dockerPipe runs docker from | docker to; swapped in tests.
 var dockerPipe = docker.Pipe
 
-// dockerStream runs docker with the given stdin/stdout; swapped in tests.
+// dockerStream runs docker with the given stdin, stdout and stderr; swapped in tests.
 var dockerStream = docker.Stream
 
 // servicesCompose runs on the merged file; stacks generated before custom files existed have only the base.

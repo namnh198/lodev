@@ -229,7 +229,6 @@ var (
 		return out
 	}
 	build   = BuildImage
-	run     = Run
 	runTo   = RunTo
 	pull    = func(ref string) error { return streamed(ref, "pull", ref) }
 	tag     = func(src, dst string) error { _, err := Output("tag", src, dst); return err }

@@ -2,10 +2,13 @@ package docker
 
 import (
 	"errors"
+	"io"
 	"os"
 	"slices"
 	"strings"
 	"testing"
+
+	"lodev/internal/ui"
 )
 
 // stubOutput answers every docker query with reply and records the argv in *got.
@@ -120,14 +123,18 @@ func TestDBVersion(t *testing.T) {
 // Down needs no compose file: an empty project directory and no .env keep the cwd's out of it.
 // A stack with neither containers nor networks left is skipped: compose would only warn.
 func TestComposeDown(t *testing.T) {
-	oldRun, oldOut := run, output
-	t.Cleanup(func() { run, output = oldRun, oldOut })
+	oldRun, oldOut := runTo, output
+	t.Cleanup(func() { runTo, output = oldRun, oldOut })
 	for _, c := range []struct {
 		name, ids, nets string
 		down            bool
 	}{{"containers", "c1", "", true}, {"networks only", "", "n1", true}, {"nothing left", "", "", false}} {
 		var runs []string
-		run = func(args ...string) error { runs = append(runs, strings.Join(args, " ")); return nil }
+		runTo = func(w io.Writer, args ...string) error {
+			runs = append(runs, strings.Join(args, " "))
+			io.WriteString(w, " Container lodev-old-web Removed \n")
+			return nil
+		}
 		output = func(args ...string) (string, error) {
 			switch strings.Join(args, " ") {
 			case "ps -aq --filter label=com.docker.compose.project=lodev-old":
@@ -138,12 +145,17 @@ func TestComposeDown(t *testing.T) {
 			t.Fatalf("unexpected docker %q", args)
 			return "", nil
 		}
+		_, e, restore := ui.Capture(false)
 		if err := ComposeDown("lodev-old"); err != nil {
 			t.Fatal(err)
 		}
-		downed := len(runs) == 1 && strings.HasPrefix(runs[0], "compose --env-file "+os.DevNull+" --project-directory ") && strings.HasSuffix(runs[0], " -p lodev-old down")
+		restore()
+		downed := len(runs) == 1 && strings.HasPrefix(runs[0], "compose --progress plain --env-file "+os.DevNull+" --project-directory ") && strings.HasSuffix(runs[0], " -p lodev-old down")
 		if downed != c.down || len(runs) > 1 {
 			t.Errorf("%s: runs %q", c.name, runs)
+		}
+		if want := "compose down lodev-old\n Container lodev-old-web Removed \n◇ compose down lodev-old [0s]\n"; c.down && e.String() != want {
+			t.Errorf("%s: stderr %q, want %q", c.name, e.String(), want)
 		}
 	}
 }
@@ -158,5 +170,12 @@ func TestServiceStates(t *testing.T) {
 	output = func(...string) (string, error) { return "", errors.New("Cannot connect to the Docker daemon") }
 	if _, err := ServiceStates(); err == nil {
 		t.Error("docker error dropped")
+	}
+}
+
+func TestRemovedContainers(t *testing.T) {
+	out := " Container lodev-shop-web Stopping \n Container lodev-shop-web Removed \nContainer lodev-shop-varnish Removed\n Network lodev-shop_default Removed \n"
+	if got, want := RemovedContainers(out), []string{"lodev-shop-web removed", "lodev-shop-varnish removed"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }

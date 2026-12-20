@@ -1,12 +1,15 @@
 package docker
 
 import (
+	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"strings"
 
 	"lodev/internal/config"
+	"lodev/internal/ui"
 )
 
 // output is Output, swapped in tests.
@@ -118,7 +121,22 @@ func ComposeDown(composeProject string) error {
 		return err
 	}
 	defer os.RemoveAll(dir)
-	return run("compose", "--env-file", os.DevNull, "--project-directory", dir, "-p", composeProject, "down")
+	s := ui.Stream("compose down " + composeProject)
+	var out bytes.Buffer
+	err = runTo(io.MultiWriter(s, &out), "compose", "--progress", "plain", "--env-file", os.DevNull, "--project-directory", dir, "-p", composeProject, "down")
+	s.End(err, RemovedContainers(out.String())...)
+	return err
+}
+
+// RemovedContainers is "<name> removed" for each "Container <name> Removed" line of compose's plain progress.
+func RemovedContainers(out string) []string {
+	var names []string
+	for _, l := range strings.Split(out, "\n") {
+		if f := strings.Fields(l); len(f) == 3 && f[0] == "Container" && f[2] == "Removed" {
+			names = append(names, f[1]+" removed")
+		}
+	}
+	return names
 }
 
 func fields(out string, err error) ([]string, error) {
