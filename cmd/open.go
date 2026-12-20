@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -48,9 +49,9 @@ func openTarget(target string, reg registry.Registry, g *config.Global, here *co
 
 func newURLCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "url [project|phpmyadmin|mailpit|rabbitmq|mongo-express|traefik]",
-		Short: "Print a project's or a shared service's URL",
-		Args:  cobra.MaximumNArgs(1),
+		Use:   "url [project|phpmyadmin|mailpit|rabbitmq|mongo-express|traefik] [/path]",
+		Short: "Print a project's or a shared service's URL, with an optional /path appended",
+		Args:  cobra.MaximumNArgs(2),
 		RunE: func(c *cobra.Command, args []string) error {
 			reg, err := registry.Load()
 			if err != nil {
@@ -61,15 +62,22 @@ func newURLCmd() *cobra.Command {
 				return err
 			}
 			here, _ := currentProject() // nil outside a project
-			target := ""
-			if len(args) > 0 {
-				target = args[0]
+			var target, path string
+			for _, a := range args {
+				p := &target
+				if strings.HasPrefix(a, "/") {
+					p = &path
+				}
+				if *p != "" {
+					return fmt.Errorf("give one target and one /path at most, in any order")
+				}
+				*p = a
 			}
 			url, err := openTarget(target, reg, g, here)
 			if err != nil {
 				return err
 			}
-			fmt.Fprintln(c.OutOrStdout(), url)
+			fmt.Fprintln(c.OutOrStdout(), url+path)
 			return nil
 		},
 	}

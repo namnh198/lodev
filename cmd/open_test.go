@@ -47,4 +47,20 @@ func TestURLCommand(t *testing.T) {
 	if err != nil || out != "https://shop.test\n" {
 		t.Errorf("url: %q %v", out, err)
 	}
+	for _, c := range []struct {
+		args      []string
+		want, err string
+	}{
+		{[]string{"/admin"}, "https://shop.test/admin\n", ""},
+		{[]string{"/a?b=1#c"}, "https://shop.test/a?b=1#c\n", ""},
+		{[]string{"traefik", "/api"}, "http://localhost:10999/api\n", ""},
+		{[]string{"/api", "traefik"}, "http://localhost:10999/api\n", ""},
+		{[]string{"/a", "/b"}, "", "give one target and one /path"},
+		{[]string{"traefik", "shop"}, "", "give one target and one /path"},
+	} {
+		out, _, err := runConfig(t, newURLCmd, c.args...)
+		if c.err == "" && (err != nil || out != c.want) || c.err != "" && (err == nil || !strings.Contains(err.Error(), c.err)) {
+			t.Errorf("%q: %q %v", c.args, out, err)
+		}
+	}
 }
