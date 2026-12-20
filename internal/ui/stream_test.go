@@ -154,6 +154,18 @@ func TestStreamLiveKeepsNamedLinesOnSuccess(t *testing.T) {
 	}
 }
 
+// A kept line colors its icon and last word (the state) green, like a healthy line.
+func TestStreamKeptLineColorsState(t *testing.T) {
+	_, o := setup(t, false, true)
+	setTTY(true)
+	clock(t)
+	s := Stream("compose up")
+	s.End(nil, "lodev-shop-web started")
+	if want := "\x1b[32m◇\x1b[0m lodev-shop-web \x1b[32mstarted\x1b[0m\n"; !strings.HasSuffix(o.String(), want) {
+		t.Errorf("got %q, want suffix %q", o.String(), want)
+	}
+}
+
 // Plain output already holds every line, so the kept ones are not repeated.
 func TestStreamPlainDoesNotRepeatKeptLines(t *testing.T) {
 	_, o := setup(t, false, false)

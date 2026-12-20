@@ -153,7 +153,13 @@ func (s *Streamed) End(failure error, kept ...string) {
 	if failure == nil {
 		w := max(termWidth(err.w)-3, 0) // the gutter takes 3 columns
 		for _, k := range kept {
-			fmt.Fprintf(err.w, "%s  %s\n", err.paint(colorGutter, glyphBar), err.paint(colorDone, glyphDone)+fit(" "+k, w-1))
+			// Like a healthy line: the state (the last word) is green too.
+			full := " " + k
+			cut, at := fit(full, w-1), strings.LastIndexByte(full, ' ')+1
+			if len(cut) > at {
+				cut = cut[:at] + err.paint(colorDone, cut[at:])
+			}
+			fmt.Fprintf(err.w, "%s  %s\n", err.paint(colorGutter, glyphBar), err.paint(colorDone, glyphDone)+cut)
 		}
 	}
 	if failure != nil && s.full.Len() > 0 {

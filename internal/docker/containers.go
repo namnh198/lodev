@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -180,16 +181,17 @@ func ComposeDown(composeProject string) error {
 	s := ui.Stream("compose down " + composeProject)
 	var out bytes.Buffer
 	err = runTo(io.MultiWriter(s, &out), "compose", "--progress", "plain", "--env-file", os.DevNull, "--project-directory", dir, "-p", composeProject, "down")
-	s.End(err, RemovedContainers(out.String())...)
+	s.End(err, ContainerStates(out.String(), "Removed")...)
 	return err
 }
 
-// RemovedContainers is "<name> removed" for each "Container <name> Removed" line of compose's plain progress.
-func RemovedContainers(out string) []string {
+// ContainerStates is "<name> <state>" for each "Container <name> <State>" line of compose's plain
+// progress whose State is one of states.
+func ContainerStates(out string, states ...string) []string {
 	var names []string
 	for _, l := range strings.Split(out, "\n") {
-		if f := strings.Fields(l); len(f) == 3 && f[0] == "Container" && f[2] == "Removed" {
-			names = append(names, f[1]+" removed")
+		if f := strings.Fields(l); len(f) == 3 && f[0] == "Container" && slices.Contains(states, f[2]) {
+			names = append(names, f[1]+" "+strings.ToLower(f[2]))
 		}
 	}
 	return names

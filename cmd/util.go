@@ -34,8 +34,11 @@ func composeStreamed(project, file string, sub ...string) error {
 	var out bytes.Buffer
 	err := dockerRunTo(io.MultiWriter(s, &out), append([]string{"compose", "--progress", "plain"}, args[1:]...)...)
 	var kept []string
-	if sub[0] == "down" || sub[0] == "rm" {
-		kept = docker.RemovedContainers(out.String())
+	switch sub[0] {
+	case "down", "rm":
+		kept = docker.ContainerStates(out.String(), "Removed")
+	case "up":
+		kept = docker.ContainerStates(out.String(), "Started", "Running")
 	}
 	s.End(err, kept...)
 	return err

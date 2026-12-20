@@ -184,10 +184,22 @@ func TestServiceStates(t *testing.T) {
 	}
 }
 
-func TestRemovedContainers(t *testing.T) {
-	out := " Container lodev-shop-web Stopping \n Container lodev-shop-web Removed \nContainer lodev-shop-varnish Removed\n Network lodev-shop_default Removed \n"
-	if got, want := RemovedContainers(out), []string{"lodev-shop-web removed", "lodev-shop-varnish removed"}; !slices.Equal(got, want) {
-		t.Errorf("got %q, want %q", got, want)
+func TestContainerStates(t *testing.T) {
+	down := " Container lodev-shop-web Stopping \n Container lodev-shop-web Removed \nContainer lodev-shop-varnish Removed\n Network lodev-shop_default Removed \n"
+	// compose up's plain progress: a recreated container ends Started, an unchanged one Running.
+	up := " Network lodev-shop_default Created \n Container lodev-shop-web Recreate \n Container lodev-shop-web Recreated \n" +
+		" Container lodev-shop-web Starting \n Container lodev-shop-varnish Running \n Container lodev-shop-web Started \n"
+	for _, c := range []struct {
+		out    string
+		states []string
+		want   []string
+	}{
+		{down, []string{"Removed"}, []string{"lodev-shop-web removed", "lodev-shop-varnish removed"}},
+		{up, []string{"Started", "Running"}, []string{"lodev-shop-varnish running", "lodev-shop-web started"}},
+	} {
+		if got := ContainerStates(c.out, c.states...); !slices.Equal(got, c.want) {
+			t.Errorf("%v: got %q, want %q", c.states, got, c.want)
+		}
 	}
 }
 

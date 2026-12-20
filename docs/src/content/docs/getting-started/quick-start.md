@@ -50,6 +50,7 @@ Long steps print in their own collapsing block:
 - Steps: each `docker compose` step of `lodev start` (`up`, `down`), each image pull or build, each database dump or import (`db-export`, `db-import -f -`, `snapshot`, seeding), Magento's `cache:flush` after an import, `lodev clean`'s build cache prune (which keeps its "Total reclaimed space" line), and each hook.
 - A block also holds what the database client prints.
 - On a terminal it shows the last 5 output lines under a header counting the elapsed seconds, then collapses to `◇ compose up lodev-myshop [12s]`.
+  - A compose block keeps one line per container: `started` or `running` after `up`, `removed` after `down`.
 - A failure shows `■` and the full output.
 - `LODEV_DEBUG=1` prints the raw output instead.
 - Blocks go to stderr, so `lodev exec … > file` keeps only the command's output.
