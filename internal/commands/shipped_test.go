@@ -70,6 +70,18 @@ func TestShippedWeb(t *testing.T) {
 	}
 }
 
+func TestShippedNeedsDB(t *testing.T) {
+	var got []string
+	for _, c := range Shipped() {
+		if c.NeedsDB {
+			got = append(got, c.Name)
+		}
+	}
+	if want := []string{"dbeaver", "mysqlworkbench", "sequelace", "tableplus", "tablepro"}; !slices.Equal(got, want) {
+		t.Errorf("# Needs: db on %q, want %q", got, want)
+	}
+}
+
 func TestSync(t *testing.T) {
 	home := t.TempDir()
 	if w := Sync(home); len(w) != 0 {

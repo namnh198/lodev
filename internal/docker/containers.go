@@ -56,6 +56,13 @@ func ServiceStates() (map[string]string, error) {
 	return states, nil
 }
 
+// ContainerIP is name's first network IP, or "" when it has none (or does not exist).
+func ContainerIP(name string) string {
+	out, _ := output("inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", name)
+	ip, _, _ := strings.Cut(strings.TrimSpace(out), " ")
+	return ip
+}
+
 // ExecSQL runs sql as root in the shared database db ("mysql" or "mariadb"; MariaDB 11 has no mysql client).
 func ExecSQL(db, sql string) error {
 	_, err := output("exec", config.ServiceContainer(db), db, "-uroot", "-proot", "-e", sql)

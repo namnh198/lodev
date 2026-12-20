@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # lodev-generated: delete this line to manage this file yourself
 # Usage: mysqlworkbench
-# Description: Open the project's MySQL/MariaDB database in MySQL Workbench; it asks for the password (needs ports.mysql or ports.mariadb)
+# Description: Open the project's MySQL/MariaDB database in MySQL Workbench; it asks for the password
+# Needs: db
 # Source: https://dev.mysql.com/doc/workbench/en/wb-command-line-options.html lists --query [connection]; the
 # user@host:port form comes from Workbench's man page (--query <user>@<host>:<port>). Not run here: no password option exists.
 # Limit: macOS passes --args only when the app is not already running: quit it first.

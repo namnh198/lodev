@@ -55,6 +55,17 @@ func TestContainerState(t *testing.T) {
 	}
 }
 
+func TestContainerIP(t *testing.T) {
+	got := stubOutput(t, "172.18.0.3 ")
+	if ip := ContainerIP("lodev-mysql"); ip != "172.18.0.3" || *got != "inspect -f {{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}} lodev-mysql" {
+		t.Errorf("ip %q, argv %q", ip, *got)
+	}
+	output = func(...string) (string, error) { return "", errors.New("No such object") }
+	if ip := ContainerIP("lodev-mysql"); ip != "" {
+		t.Errorf("missing container: ip %q", ip)
+	}
+}
+
 // MariaDB 11 has no mysql client: each database runs its own.
 func TestExecSQL(t *testing.T) {
 	for db, want := range map[string]string{

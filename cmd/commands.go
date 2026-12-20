@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"errors"
+	"net"
 	"os"
 	"os/exec"
 	"slices"
@@ -199,5 +200,35 @@ func hostProcess(ctx context.Context, c commands.Command, p *config.Project, wd 
 	}
 	bin, _ := executable()
 	x.Env = append(commands.DropEnv(os.Environ()), commands.HostEnv(p, g, wd, bin, running)...)
+	if c.NeedsDB && p != nil && p.DB() != "" {
+		host, port := dbAddress(g, p.DB())
+		// exec.Cmd keeps the last value of a duplicated key.
+		x.Env = append(x.Env, "LODEV_DB_HOST="+host, "LODEV_DB_PORT="+port)
+	}
 	return x, cleanup, nil
+}
+
+// tcpReachable reports whether addr accepts a TCP connection within a short timeout.
+var tcpReachable = func(addr string) bool {
+	c, err := net.DialTimeout("tcp", addr, 300*time.Millisecond)
+	if err == nil {
+		c.Close()
+	}
+	return err == nil
+}
+
+// dbAddress is where this machine reaches database db: the published port, else the container
+// directly (OrbStack's <container>.orb.local, then its IP on Linux), else 127.0.0.1 with no port.
+func dbAddress(g *config.Global, db string) (host, port string) {
+	if port := g.DBPort(db); port != "" {
+		return "127.0.0.1", port
+	}
+	name := config.ServiceContainer(db)
+	if h := name + ".orb.local"; tcpReachable(h + ":3306") {
+		return h, "3306"
+	}
+	if ip := containerIP(name); ip != "" && tcpReachable(net.JoinHostPort(ip, "3306")) {
+		return ip, "3306"
+	}
+	return "127.0.0.1", ""
 }

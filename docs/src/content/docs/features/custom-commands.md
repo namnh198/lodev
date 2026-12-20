@@ -21,7 +21,7 @@ Add your own `lodev <name>` commands, run in the web container or on your machin
 - Skipped with a warning: any other bad name, or an unknown `Type`.
 - `lodev create` scaffolds `.lodev/commands/{web,host}/hello.example`. Rename one to `hello` to try it.
 
-The leading `#` lines are the header. lodev reads three keys:
+The leading `#` lines are the header. lodev reads four keys:
 
 ```bash
 # Usage: hello [args...]
@@ -36,6 +36,7 @@ echo "hello $*"
   - Inside a project, the command exists only in those types.
   - Outside a project, it is not filtered.
   - Without `Type`, the command is for every project.
+- `Needs: db`: host commands only. `LODEV_DB_HOST`/`LODEV_DB_PORT` carry an address this machine can reach (see [Running a command](#running-a-command)).
 
 ## How a file runs
 
@@ -97,8 +98,9 @@ exec php bin/report.php "$@"
 
 lodev also ships host commands that open the project's MySQL/MariaDB database in a GUI.
 
-- Each needs the database published on a host port: `lodev config-global --mysql-port=3306` or `--mariadb-port=3307`, then `lodev service start`.
-- Each exits 1 with the reason when there is no project, no database service, no published port, or no such app on the OS.
+- Each has `# Needs: db`: it uses the published `ports.mysql`/`ports.mariadb` if set, else the database container directly (OrbStack, native Linux). No host port is needed there.
+- On Docker Desktop, publish the port: `lodev config-global --mysql-port=3306` or `--mariadb-port=3307`, then `lodev service start`.
+- Each exits 1 with the reason when there is no project, no database service, no reachable database, or no such app on the OS.
 - The connection is named `lodev-<project>`.
 - On Linux, they also exit 1 when the app's command is not on PATH.
 - `dbeaver` and `mysqlworkbench` pass their arguments through `open -a ... --args`. macOS honors that only when the app is not already running, so quit it first.
@@ -145,6 +147,7 @@ lodev also ships host commands that open the project's MySQL/MariaDB database in
 | `LODEV_WEB_CONTAINER`, `LODEV_CONTAINER_USER`, `LODEV_WORKDIR` | the web container, its project user and `working_dir` |
 | `LODEV_PROJECT_STATUS` | `running` or `stopped` |
 | `LODEV_DB_TYPE`, `LODEV_DB_HOST`, `LODEV_DB_PORT`, `LODEV_DB_USER`, `LODEV_DB_PASSWORD`, `LODEV_DB_NAME` | with MySQL or MariaDB: `mysql`/`mariadb`, `127.0.0.1`, the global `ports.mysql`/`ports.mariadb` (empty when not published), `root`, `root`, the project's database |
+| `LODEV_DB_HOST`, `LODEV_DB_PORT` with `# Needs: db` | the first that works: `127.0.0.1` and the published port; `lodev-mysql.orb.local` (or `lodev-mariadb.orb.local`) and `3306` on OrbStack; the container IP and `3306` on Linux. Else `127.0.0.1` and an empty port |
 
 - Outside a project, only `LODEV_BIN` and `LODEV_PWD` are set.
 - Any of these variables inherited from a parent lodev command is removed first, so a nested command sees only its own values.

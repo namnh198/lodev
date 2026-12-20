@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # lodev-generated: delete this line to manage this file yourself
 # Usage: sequelace
-# Description: Open the project's MySQL/MariaDB database in Sequel Ace, macOS only (needs ports.mysql or ports.mariadb)
+# Description: Open the project's MySQL/MariaDB database in Sequel Ace, macOS only
+# Needs: db
 # Verified against https://sequel-ace.com/get-started/connect-via-url.html: open 'mysql://user:password@host:port/db'
 # (Sequel Ace documents only the mysql:// scheme, which also serves MariaDB).
 [ "$(uname -s)" = Darwin ] || { echo "sequelace is macOS only"; exit 1; }

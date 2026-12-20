@@ -26,6 +26,7 @@ type Command struct {
 	Types      []string // nil: every project type
 	Marker     bool     // see HasMarker
 	Interp     bool     // line 1 is a non-bash shebang: run the file with that interpreter
+	NeedsDB    bool     // `# Needs: db`: LODEV_DB_HOST/PORT carry an address resolved for this machine
 	Complete   *Command // autocomplete script for this command, from the same scope; nil if none
 }
 
@@ -75,6 +76,8 @@ func Parse(name, kind, path string, data []byte) (Command, error) {
 			if val != "" {
 				c.Short = val
 			}
+		case "Needs":
+			c.NeedsDB = val == "db"
 		case "Type":
 			for _, t := range strings.Split(val, ",") {
 				t = strings.TrimSpace(t)

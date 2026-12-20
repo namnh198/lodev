@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # lodev-generated: delete this line to manage this file yourself
 # Usage: dbeaver
-# Description: Open the project's MySQL/MariaDB database in DBeaver (needs ports.mysql or ports.mariadb)
+# Description: Open the project's MySQL/MariaDB database in DBeaver
+# Needs: db
 # Verified against https://dbeaver.com/docs/dbeaver/Command-Line/: -con "driver=...|host=...|port=...|database=...|user=...|password=...|name=...|connect=true"
 # Limit: macOS passes --args only when the app is not already running: quit it first.
 [ -n "$LODEV_PROJECT" ] || { echo "not in a lodev project"; exit 1; }

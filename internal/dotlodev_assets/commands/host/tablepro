@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # lodev-generated: delete this line to manage this file yourself
 # Usage: tablepro
-# Description: Open the project's MySQL/MariaDB database in TablePro, macOS only (needs ports.mysql or ports.mariadb)
+# Description: Open the project's MySQL/MariaDB database in TablePro, macOS only
+# Needs: db
 # Verified against https://docs.tablepro.app/databases/connection-urls and the app's Info.plist (it registers
 # mysql:// and mariadb://): open -a TablePro "mysql://user:password@host:port/db?name=...". TablePro asks to confirm
 # every URL opened from outside. Its tablepro://import URLs never take a password, so they are not used.

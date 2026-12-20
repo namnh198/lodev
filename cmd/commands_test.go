@@ -386,3 +386,55 @@ func TestShippedUserOverride(t *testing.T) {
 		t.Errorf("docker %q", *got)
 	}
 }
+
+// A `# Needs: db` command gets the published port, else the first address that answers; any other
+// command gets 127.0.0.1 and the published port (or none) without a probe.
+func TestHostCommandDBAddress(t *testing.T) {
+	oldProbe, oldIP := tcpReachable, containerIP
+	t.Cleanup(func() { tcpReachable, containerIP = oldProbe, oldIP })
+	containerIP = func(name string) string { return map[string]string{"lodev-mysql": "172.18.0.3"}[name] }
+	p := &config.Project{Name: "shop", Type: "php", Root: t.TempDir(), Services: []string{"mysql"}}
+	for _, c := range []struct {
+		name, header, port string
+		up                 []string // addresses that answer
+		want               string   // LODEV_DB_HOST:LODEV_DB_PORT
+		probed             []string
+	}{
+		{"no header", "", "", []string{"lodev-mysql.orb.local:3306"}, "127.0.0.1:", nil},
+		{"no header, published", "", "3310", nil, "127.0.0.1:3310", nil},
+		{"published", "# Needs: db\n", "3310", []string{"lodev-mysql.orb.local:3306"}, "127.0.0.1:3310", nil},
+		{"orbstack", "# Needs: db\n", "", []string{"lodev-mysql.orb.local:3306", "172.18.0.3:3306"}, "lodev-mysql.orb.local:3306", []string{"lodev-mysql.orb.local:3306"}},
+		{"container ip", "# Needs: db\n", "", []string{"172.18.0.3:3306"}, "172.18.0.3:3306", []string{"lodev-mysql.orb.local:3306", "172.18.0.3:3306"}},
+		{"unreachable", "# Needs: db\n", "", nil, "127.0.0.1:", []string{"lodev-mysql.orb.local:3306", "172.18.0.3:3306"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("LODEV_HOME", t.TempDir())
+			writeGlobalFile(t, "ports:\n  mysql: \""+c.port+"\"\n")
+			stubHostRun(t)
+			var probed []string
+			tcpReachable = func(addr string) bool { probed = append(probed, addr); return slices.Contains(c.up, addr) }
+			cmd, _ := commands.Parse("db", commands.Host, "", []byte(c.header+"echo\n"))
+			x, cleanup, err := hostProcess(t.Context(), cmd, p, p.Root, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cleanup()
+			// exec.Cmd uses the last value of a duplicated key.
+			last := func(k string) string {
+				v := ""
+				for _, e := range x.Env {
+					if after, ok := strings.CutPrefix(e, k+"="); ok {
+						v = after
+					}
+				}
+				return v
+			}
+			if got := last("LODEV_DB_HOST") + ":" + last("LODEV_DB_PORT"); got != c.want {
+				t.Errorf("address %q, want %q", got, c.want)
+			}
+			if !slices.Equal(probed, c.probed) {
+				t.Errorf("probed %q, want %q", probed, c.probed)
+			}
+		})
+	}
+}

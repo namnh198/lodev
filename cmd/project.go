@@ -389,6 +389,7 @@ func writeLodevGitignore(p *config.Project) error {
 var (
 	containerRunning     = docker.Running
 	containerState       = docker.ContainerState
+	containerIP          = docker.ContainerIP
 	projectContainers    = docker.ProjectContainers
 	runningWebContainers = docker.RunningWebContainers
 	lodevContainers      = docker.LodevContainers

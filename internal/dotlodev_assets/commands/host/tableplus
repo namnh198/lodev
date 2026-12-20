@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # lodev-generated: delete this line to manage this file yourself
 # Usage: tableplus
-# Description: Open the project's MySQL/MariaDB database in TablePlus (needs ports.mysql or ports.mariadb)
+# Description: Open the project's MySQL/MariaDB database in TablePlus
+# Needs: db
 # Verified against https://tableplus.com/docs/gui-tools/manage-connections: driver://user:password@host:port/db?name=...
 # opened with open -a TablePlus (a bare open could pick another app that handles mysql://).
 [ -n "$LODEV_PROJECT" ] || { echo "not in a lodev project"; exit 1; }

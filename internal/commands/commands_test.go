@@ -26,6 +26,11 @@ func TestParseHeader(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(c.Types, []string{"laravel", "magento"}) {
 		t.Fatalf("got %+v, %v", c, err)
 	}
+	for src, want := range map[string]bool{"# Needs: db\n": true, "# Needs:  db \n": true, "# Needs: redis\n": false, "echo\n# Needs: db\n": false, "": false} {
+		if c, _ := Parse("x", Host, "", []byte(src)); c.NeedsDB != want {
+			t.Errorf("%q: NeedsDB %v, want %v", src, c.NeedsDB, want)
+		}
+	}
 }
 
 func TestParseDefaults(t *testing.T) {
