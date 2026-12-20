@@ -35,15 +35,21 @@ Notes:
   - That needs the repository secret `HOMEBREW_TAP_TOKEN`: a token with Contents read/write on the tap repo.
 - A stable tag also pushes its commit to the `docs` branch, which deploys the docs site (see [Docs site](./docs-site.md)).
   - That needs the repository secret `DOCS_DEPLOY_KEY`: the private half of a deploy key with write access. The `docs` ruleset lets deploy keys push, but not `GITHUB_TOKEN` (see [Branch protection](#branch-protection)).
-- The rest is manual: bump `version` in `flake.nix`.
+- Manual step: bump `version` in `flake.nix`.
 - The `PKGBUILD` is only published as a release file, not on the AUR.
 
 ## Branch protection
 
-Two repository rulesets guard `main` and `docs`. Each requires a pull request with one approval, and blocks force pushes and deletion.
+Two repository rulesets guard `main` and `docs`. Each:
 
-- `Protect main`: only repository admins bypass it.
-- `Protect docs`: repository admins and deploy keys bypass it. `release.yml` pushes `docs` with `DOCS_DEPLOY_KEY`, because a personal repository's ruleset cannot let GitHub Actions through.
+- requires a pull request with one approval
+- blocks force pushes and deletion
+
+Who bypasses them:
+
+- `Protect main`: repository admins only.
+- `Protect docs`: repository admins and deploy keys.
+  - `release.yml` pushes `docs` with `DOCS_DEPLOY_KEY`: a personal repository's ruleset cannot let GitHub Actions through.
 
 Set up the deploy key once:
 
@@ -56,7 +62,11 @@ rm lodev-docs-deploy lodev-docs-deploy.pub
 
 ## Base PHP image
 
-A stable tag also builds the PHP image for amd64 and arm64 (native runners). It pushes the image to `ghcr.io/namnh198/lodev-webserver:<tag>`. That lodev version pulls it instead of building it.
+A stable tag also builds the PHP image:
+
+- for amd64 and arm64, on native runners
+- pushed to `ghcr.io/namnh198/lodev-webserver:<tag>`
+- that lodev version pulls it instead of building it
 
 After the first push, make the package public once:
 
@@ -89,8 +99,6 @@ How `lodev self-upgrade` uses it:
 
 ### One-time setup and key rotation
 
-Both use the same steps:
-
 1. Run `go run ./tools/sign -genkey`. It prints `private:` and `public:`.
 2. Store the private key as the repository secret `LODEV_SIGNING_KEY`. Keep it nowhere else.
 3. Paste the public key into `releasePublicKey` and commit it:
@@ -99,7 +107,7 @@ Both use the same steps:
 
 ### Rotating the key
 
-- It means a new lodev release.
+- Use the steps above. It means a new lodev release.
 - A build trusts only the key it shipped with.
 - Users on an older build must upgrade with `install.sh` or their package manager.
 - Releases signed with the old key stop verifying in new builds.
