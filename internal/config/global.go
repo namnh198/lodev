@@ -155,9 +155,14 @@ func LoadGlobal() (*Global, error) {
 	return g, nil
 }
 
+// oldNodeDefault is the line first run wrote while 24 was the default: it means "the default", not a
+// choice, so the registry image (built with the current default) is pulled instead of built.
+var oldNodeDefault = regexp.MustCompile(`(?m)^node_version: "24"  # Node\.js in the web image, installed with n: lts \| latest \| current \| 24 \| 22\.11;$`)
+
 // ParseGlobal decodes a global config over the defaults and validates it.
 // A *ValidationError comes with the decoded config; a YAML error with nil.
 func ParseGlobal(data []byte) (*Global, error) {
+	data = oldNodeDefault.ReplaceAll(data, nil)
 	g := defaultGlobal()
 	// yaml.v3 merges into the pre-filled struct and map, so absent keys keep defaults.
 	if err := yaml.Unmarshal(data, g); err != nil {

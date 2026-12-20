@@ -366,6 +366,18 @@ func TestGlobalNodeVersion(t *testing.T) {
 	}
 }
 
+// A config.yaml first run wrote while 24 was the default follows the default; a chosen 24 stays.
+func TestGlobalOldNodeDefault(t *testing.T) {
+	old := "node_version: \"24\"  # Node.js in the web image, installed with n: lts | latest | current | 24 | 22.11;\n" +
+		"                    # a project's nodejs: overrides it. Changing it rebuilds the image on the next start\n"
+	for in, want := range map[string]string{old: DefaultNodeVersion, "node_version: \"24\"\n": "24"} {
+		g, err := ParseGlobal([]byte(in))
+		if err != nil || g.NodeVersion != want {
+			t.Errorf("%q: node_version %q, %v; want %q", in, g.NodeVersion, err, want)
+		}
+	}
+}
+
 func TestGlobalContainerTimeout(t *testing.T) {
 	g, err := ParseGlobal(nil)
 	if err != nil || g.ContainerTimeout != "120s" || g.ContainerWait() != 120*time.Second {

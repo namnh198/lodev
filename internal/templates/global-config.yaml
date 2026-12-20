@@ -29,8 +29,9 @@ versions:           # 8 | 8.0 | 8.0.36; only these keys
   elasticsearch: "7.17.28" # full versions only: Docker Hub has no 7 or 7.17 tag
   rabbitmq: "4"     # rabbitmq:<v>-management
   mongodb: "8"      # mongo:<v>
-node_version: "26"  # Node.js in the web image, installed with n: lts | latest | current | 26 | 22.11;
-                    # a project's nodejs: overrides it. Changing it rebuilds the image on the next start
+# node_version: "26"  # Node.js in the web image, installed with n: lts | latest | current | 26 | 22.11;
+                      # unset follows lodev's default (whose image a stable release pulls instead of building);
+                      # a project's nodejs: overrides it. Changing it rebuilds the image on the next start
 tld: test                     # domains end in .<tld>: shop.test; change with `lodev config-global --tld=...`
 container_timeout: 120s       # how long start / service start wait for containers to turn healthy
 update_check: true  # after a command, say when a newer lodev release (nightly: commit) exists (asks GitHub at most every 4h);

@@ -28,7 +28,7 @@ Where the image comes from:
 - A stable lodev pulls it from `ghcr.io/namnh198/lodev-webserver:<version>` on the first `lodev start`.
 - It builds locally instead (about a minute) when:
   - the build is nightly or dev
-  - `node_version` is not 26
+  - `node_version` is not 26 (the untouched `node_version: "24"` line an older lodev's first run wrote counts as unset)
   - you pass `--rebuild-base`
   - the pull fails
 - PHP 7.4, 8.0 and 8.1 add a small image on top of it, the first time a project uses them: `lodev/webserver:<lodev version>-legacy-<ver>`.
