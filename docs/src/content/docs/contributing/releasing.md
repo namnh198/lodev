@@ -34,8 +34,25 @@ Notes:
 - A stable tag also commits `lodev.rb` to `Formula/lodev.rb` in `namnh198/homebrew-tap` ("feat: release lodev vX.Y.Z").
   - That needs the repository secret `HOMEBREW_TAP_TOKEN`: a token with Contents read/write on the tap repo.
 - A stable tag also pushes its commit to the `docs` branch, which deploys the docs site (see [Docs site](./docs-site.md)).
+  - That needs the repository secret `DOCS_DEPLOY_KEY`: the private half of a deploy key with write access. The `docs` ruleset lets deploy keys push, but not `GITHUB_TOKEN` (see [Branch protection](#branch-protection)).
 - The rest is manual: bump `version` in `flake.nix`.
 - The `PKGBUILD` is only published as a release file, not on the AUR.
+
+## Branch protection
+
+Two repository rulesets guard `main` and `docs`. Each requires a pull request with one approval, and blocks force pushes and deletion.
+
+- `Protect main`: only repository admins bypass it.
+- `Protect docs`: repository admins and deploy keys bypass it. `release.yml` pushes `docs` with `DOCS_DEPLOY_KEY`, because a personal repository's ruleset cannot let GitHub Actions through.
+
+Set up the deploy key once:
+
+```bash
+ssh-keygen -t ed25519 -N '' -C 'lodev docs deploy' -f lodev-docs-deploy
+gh repo deploy-key add lodev-docs-deploy.pub --allow-write --title 'docs branch (release.yml)'
+gh secret set DOCS_DEPLOY_KEY < lodev-docs-deploy
+rm lodev-docs-deploy lodev-docs-deploy.pub
+```
 
 ## Base PHP image
 
