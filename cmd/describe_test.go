@@ -175,6 +175,26 @@ func TestDescribeRowsExact(t *testing.T) {
 	}
 }
 
+// A search engine lodev builds shows the image its container runs, not the image it is built from.
+func TestDescribeSearchRunImage(t *testing.T) {
+	t.Setenv("LODEV_HOME", t.TempDir())
+	g, _ := config.LoadGlobal()
+	running := func(string) string { return "running" }
+	for svc, want := range map[string]string{"opensearch": "lodev/opensearch:2", "elasticsearch": "lodev/elasticsearch:7.17.28"} {
+		p := describeProject("nginx", "mysql", svc)
+		var got string
+		for _, s := range describe(p, g, running, nil).Services {
+			if s.Name == svc {
+				got = s.Image
+			}
+		}
+		if got != want {
+			t.Errorf("%s image = %q, want %q", svc, got, want)
+		}
+		mustContain(t, rowNamed(t, describeRows(p, g, running, nil), svc)[3], want)
+	}
+}
+
 // describe shows the published port, else a direct address of a running database, else how to reach it.
 func TestDescribeDBHost(t *testing.T) {
 	oldProbe, oldIP := tcpReachable, containerIP

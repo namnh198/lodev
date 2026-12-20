@@ -92,7 +92,7 @@ func describe(p *config.Project, g *config.Global, state func(string) string, ex
 			}
 		}
 		d.Services = append(d.Services, describedService{Name: db, Status: status(st),
-			InDocker: db + ":3306", Host: host, Image: g.Image(db), User: "root", Password: "root", Database: p.DBName()})
+			InDocker: db + ":3306", Host: host, Image: g.RunImage(db), User: "root", Password: "root", Database: p.DBName()})
 	}
 	if p.Uses("mongodb") {
 		host := ""
@@ -101,14 +101,14 @@ func describe(p *config.Project, g *config.Global, state func(string) string, ex
 		}
 		mongo, _ := config.Lookup("mongodb")
 		d.Services = append(d.Services, describedService{Name: "mongodb", Status: status(state("lodev-mongodb")),
-			InDocker: "mongodb:" + mongo.Port, Host: host, Image: g.Image("mongodb"), User: "root", Password: "root"})
+			InDocker: "mongodb:" + mongo.Port, Host: host, Image: g.RunImage("mongodb"), User: "root", Password: "root"})
 	}
 	for _, svc := range []string{"redis", "opensearch", "elasticsearch", "rabbitmq"} {
 		if !p.Uses(svc) {
 			continue
 		}
 		shared, _ := config.Lookup(svc)
-		s := describedService{Name: svc, Status: status(state(config.ServiceContainer(svc))), InDocker: svc + ":" + shared.Port, Image: g.Image(svc)}
+		s := describedService{Name: svc, Status: status(state(config.ServiceContainer(svc))), InDocker: svc + ":" + shared.Port, Image: g.RunImage(svc)}
 		if svc == "rabbitmq" {
 			s.URL, s.User, s.Password = "https://rabbitmq."+g.TLD, "guest", "guest"
 		}
