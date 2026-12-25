@@ -68,7 +68,11 @@ func TestCompleteTimeout(t *testing.T) {
 	writeFile(t, filepath.Join(root, ".lodev/commands/host/hi"), "echo hi\n")
 	writeFile(t, filepath.Join(root, ".lodev/commands/host/autocomplete/hi"), "(sleep 5; touch '"+late+"') 2>/dev/null\necho late\n")
 	registerFor(t, root)
+	oldExe, stubsRead := executable, make(chan struct{})
+	t.Cleanup(func() { executable = oldExe })
+	executable = func() (string, error) { close(stubsRead); return "lodev", nil } // the last stub the script's goroutine reads
 	got := completeRoot(t, "hi", "")
+	<-stubsRead // the goroutine outlives the timeout: restore the stubs only after it read them
 	if _, err := os.Stat(late); err == nil {
 		t.Error("waited for the script to finish")
 	}
