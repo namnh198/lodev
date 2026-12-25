@@ -1,6 +1,7 @@
 ---
 paths:
   - "**/*.go"
+  - "internal/dotlodev_assets/**"
 ---
 
 # Go

@@ -10,10 +10,10 @@ Rules load when you touch the files they govern. Read the one that matches befor
 
 | Rule | Governs | Covers |
 |---|---|---|
-| `go.md` | `**/*.go` | errors, `internal/ui` output, bind-mounted folders, `~/.lodev` paths, build tags, test helpers, what a cloned repo can make lodev run (`trustItems`) |
+| `go.md` | `**/*.go`, `internal/dotlodev_assets/**` | errors, `internal/ui` output, bind-mounted folders, `~/.lodev` paths, build tags, test helpers, what a cloned repo can make lodev run (`trustItems`) |
 | `docs.md` | `docs/**`, `README.md` | docs as the spec of record, page conventions, docs build and deploy |
-| `web-container.md` | `containers/webserver/**`, `internal/templates/**`, `cmd/project.go` | image tag hash, host → container mounts, entrypoint order |
-| `releases.md` | `tools/sign/**`, `internal/update/**`, `cmd/selfupgrade.go`, workflows, `Makefile`, `packaging/**`, `install.sh` | signing key, `self-upgrade` verification, release checks |
+| `web-container.md` | `containers/webserver/**`, `internal/templates/**`, `cmd/project.go`, `cmd/mounts.go`, `cmd/hooks.go`, `cmd/volumes.go` | image tag hash, host → container mounts, entrypoint order |
+| `releases.md` | `tools/sign/**`, `internal/update/**`, `cmd/selfupgrade.go`, workflows, `Makefile`, `packaging/**`, `install.sh`, `flake.nix` | signing key, `self-upgrade` verification, release checks |
 
 ## Building & Testing
 

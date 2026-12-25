@@ -3,6 +3,9 @@ paths:
   - "containers/webserver/**"
   - "internal/templates/**"
   - "cmd/project.go"
+  - "cmd/mounts.go"
+  - "cmd/hooks.go"
+  - "cmd/volumes.go"
 ---
 
 # The web container
