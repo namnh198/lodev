@@ -55,7 +55,7 @@ Done means every backup compares equal and the user's real sites answer as befor
 
 `main.go` calls `cmd.Execute()`. The Go module is named `lodev`.
 
-- `cmd/`: one cobra command per file (`start`, `stop`, `db`, `snapshot`, `selfupgrade`...), each with its `_test.go`. `root.go` runs first-run setup, syncs custom commands, pings Docker and starts the update check before any command that needs them. Platform code is split by build ta (`lock_unix.go`, `lock_windows.go`).
+- `cmd/`: one cobra command per file (`start`, `stop`, `db`, `snapshot`, `selfupgrade`...), each with its `_test.go`. `root.go` runs first-run setup, syncs custom commands, pings Docker and starts the update check before any command that needs them. Platform code is split by build tag (`lock_unix.go`, `lock_windows.go`).
 - `internal/config`: the global config (`~/.lodev/config.yaml`), the project config (`.lodev/config.yaml` plus the local-only `config.local.yaml`) and `Home()` (`$LODEV_HOME`, else `~/.lodev`: registry, certs, hooks, commands, snapshots, traefik routes).
 - `internal/templates`: renders the embedded compose, nginx, apache, traefik and varnish templates; `testdata/` holds the golden files.
 - `containers/`: Docker build contexts embedded in the binary (`webserver`, `mkcert`). The web image tag is a hash of their contents.
