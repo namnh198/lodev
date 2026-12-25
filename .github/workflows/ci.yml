@@ -14,8 +14,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
+        id: go
         with:
           go-version-file: go.mod
+      # Go drops cache entries unused for 5 days, and setup-go never saves a restored cache again.
+      - name: Keep the restored build cache
+        if: steps.go.outputs.cache-hit == 'true'
+        run: find "$(go env GOCACHE)" -type f -exec touch {} +
       - run: go vet ./...
       - run: go test ./...
       - run: make packages # the release path (GNU tar, zip, mkdeb, pkggen), so a tag never finds it broken
