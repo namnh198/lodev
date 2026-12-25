@@ -207,21 +207,29 @@ func TestUpdateNoticeManager(t *testing.T) {
 
 func TestUpdateCheckSlow(t *testing.T) {
 	checkFixture(t, "", nil)
-	defer func(d time.Duration) { updateTimeout = d }(updateTimeout)
-	updateTimeout = 200 * time.Millisecond
-	latestVersion = func(ctx context.Context) (string, error) { <-ctx.Done(); return "", ctx.Err() }
+	release, timedOut := make(chan struct{}), make(chan struct{})
+	latestVersion = func(ctx context.Context) (string, error) {
+		select {
+		case <-release:
+		case <-ctx.Done():
+			close(timedOut)
+		}
+		return "", errors.New("slow")
+	}
 	_, e, restore := ui.Capture(false)
 	defer restore()
 	startUpdateCheck(&cobra.Command{Use: "list"})
 	ch := updateResult
-	start := time.Now()
-	finishUpdateCheck(50 * time.Millisecond)
-	if d := time.Since(start); d > 500*time.Millisecond {
-		t.Errorf("finish waited %v", d)
+	finishUpdateCheck(time.Millisecond)
+	select {
+	case <-timedOut:
+		t.Fatal("finish waited for the check to time out")
+	default:
 	}
 	if e.Len() != 0 {
 		t.Errorf("stderr %q", e.String())
 	}
+	close(release)
 	<-ch // let the abandoned check finish before LODEV_HOME and ui are restored
 }
 

@@ -12,6 +12,14 @@ import (
 // setTTY makes stdout and stderr count as terminals, as setup's buffers never are.
 func setTTY(on bool) { out.decide(); out.tty = on; err.decide(); err.tty = on }
 
+// fakeTicks, called after setup, gives the redraw clock to the test: each tick() is one redraw. It
+// returns when the redraw starts, so a second tick() means the first redraw is out.
+func fakeTicks() (tick func()) {
+	ch := make(chan time.Time)
+	newTicker = func(time.Duration) (<-chan time.Time, func()) { return ch, func() {} }
+	return func() { ch <- time.Time{} }
+}
+
 func TestSpinPlain(t *testing.T) {
 	o, _ := setup(t, false, false)
 	l := Spin("Shared services", "waiting a healthy", "waiting b healthy")
@@ -41,11 +49,10 @@ func spinLive(t *testing.T, color, fail bool) string {
 	t.Helper()
 	o, _ := setup(t, color, false)
 	setTTY(true)
-	old := spinEvery
-	spinEvery = time.Millisecond
-	t.Cleanup(func() { spinEvery = old })
+	tick := fakeTicks()
 	l := Spin("Shared services", "w a", "w b")
-	time.Sleep(20 * time.Millisecond)
+	tick()
+	tick() // taken once the first redraw is out
 	l.Done(0, "a", "ok")
 	if fail {
 		l.Fail(1, "b", "bad")
@@ -95,9 +102,7 @@ func TestSpinLiveColor(t *testing.T) {
 func TestSpinConcurrent(t *testing.T) {
 	setup(t, false, false)
 	setTTY(true)
-	old := spinEvery
-	spinEvery = time.Millisecond
-	t.Cleanup(func() { spinEvery = old })
+	tick := fakeTicks()
 	labels := make([]string, 20)
 	for i := range labels {
 		labels[i] = fmt.Sprint("w ", i)
@@ -105,7 +110,7 @@ func TestSpinConcurrent(t *testing.T) {
 	l := Spin("t", labels...)
 	var wg sync.WaitGroup
 	for i := range labels {
-		wg.Go(func() { time.Sleep(time.Millisecond); l.Done(i, "x", "ok") })
+		wg.Go(func() { tick(); l.Done(i, "x", "ok") })
 	}
 	wg.Wait()
 	l.Stop()
@@ -115,11 +120,13 @@ func TestSpinConcurrent(t *testing.T) {
 func TestSpinLiveFitsWidth(t *testing.T) {
 	o, _ := setup(t, false, false)
 	setTTY(true)
-	oldW, oldE := termWidth, spinEvery
-	termWidth, spinEvery = func(io.Writer) int { return 10 }, time.Millisecond
-	t.Cleanup(func() { termWidth, spinEvery = oldW, oldE })
+	tick := fakeTicks()
+	oldW := termWidth
+	termWidth = func(io.Writer) int { return 10 }
+	t.Cleanup(func() { termWidth = oldW })
 	l := Spin("Project a-very-long-project", "waiting lodev-a-very-long-project-web healthy")
-	time.Sleep(5 * time.Millisecond)
+	tick()
+	tick()
 	l.Done(0, "lodev-a-very-long-project-web", "healthy")
 	l.Stop()
 	for _, line := range strings.Split(o.String(), "\n") {

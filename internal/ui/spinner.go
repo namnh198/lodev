@@ -15,7 +15,11 @@ import (
 // Swapped in tests.
 var (
 	spinFrames = frames
-	spinEvery  = 80 * time.Millisecond
+	// newTicker is the clock that redraws a live block.
+	newTicker = func(d time.Duration) (ticks <-chan time.Time, stop func()) {
+		t := time.NewTicker(d)
+		return t.C, t.Stop
+	}
 	// termWidth is w's width when it is a terminal, else 0.
 	termWidth = func(w io.Writer) int {
 		f, ok := w.(*os.File)
@@ -29,6 +33,8 @@ var (
 		return cols
 	}
 )
+
+const spinEvery = 80 * time.Millisecond
 
 const (
 	waiting = iota
@@ -63,19 +69,18 @@ func Spin(title string, labels ...string) *Lines {
 	}
 	l.stop, l.exited = make(chan struct{}), make(chan struct{})
 	l.draw(false)
-	go l.tick()
+	go l.tick(newTicker(spinEvery))
 	return l
 }
 
-func (l *Lines) tick() {
+func (l *Lines) tick(ticks <-chan time.Time, stop func()) {
 	defer close(l.exited)
-	t := time.NewTicker(spinEvery)
-	defer t.Stop()
+	defer stop()
 	for {
 		select {
 		case <-l.stop:
 			return
-		case <-t.C:
+		case <-ticks:
 			l.mu.Lock()
 			l.frame++
 			l.draw(true)

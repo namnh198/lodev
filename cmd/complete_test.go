@@ -64,13 +64,13 @@ func TestCompleteTimeout(t *testing.T) {
 	old := completeTimeout
 	t.Cleanup(func() { completeTimeout = old })
 	completeTimeout = 200 * time.Millisecond
+	late := filepath.Join(t.TempDir(), "late") // written by a child that outlives the killed script
 	writeFile(t, filepath.Join(root, ".lodev/commands/host/hi"), "echo hi\n")
-	writeFile(t, filepath.Join(root, ".lodev/commands/host/autocomplete/hi"), "sleep 5\necho late\n")
+	writeFile(t, filepath.Join(root, ".lodev/commands/host/autocomplete/hi"), "(sleep 5; touch '"+late+"') 2>/dev/null\necho late\n")
 	registerFor(t, root)
-	start := time.Now()
 	got := completeRoot(t, "hi", "")
-	if d := time.Since(start); d > time.Second {
-		t.Errorf("took %v", d)
+	if _, err := os.Stat(late); err == nil {
+		t.Error("waited for the script to finish")
 	}
 	if got != ":0" {
 		t.Errorf("got %q", got)

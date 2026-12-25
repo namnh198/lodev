@@ -11,8 +11,8 @@ import (
 // streamWindow is how many of the latest output lines a running block shows.
 const streamWindow = 5
 
-// streamTick is how often a running block redraws its elapsed time; 0 turns the clock off.
-var streamTick = time.Second
+// streamTick is how often a running block redraws its elapsed time.
+const streamTick = time.Second
 
 // Streamed is a titled block that takes a command's output as an io.Writer. On a terminal (debug
 // off) it shows the last lines under a ◆ header, then collapses to ◇ or dumps everything after ■;
@@ -39,10 +39,8 @@ func Stream(title string) *Streamed {
 		return s
 	}
 	fmt.Fprint(err.w, "\r\x1b[2K"+s.header(title))
-	if streamTick > 0 {
-		s.stop, s.exited = make(chan struct{}), make(chan struct{})
-		go s.tick()
-	}
+	s.stop, s.exited = make(chan struct{}), make(chan struct{})
+	go s.tick(newTicker(streamTick))
 	return s
 }
 
@@ -53,15 +51,14 @@ func (s *Streamed) header(text string) string {
 }
 
 // tick redraws the header with the elapsed time until End stops it; the cursor ends back under the window.
-func (s *Streamed) tick() {
+func (s *Streamed) tick(ticks <-chan time.Time, stop func()) {
 	defer close(s.exited)
-	t := time.NewTicker(streamTick)
-	defer t.Stop()
+	defer stop()
 	for {
 		select {
 		case <-s.stop:
 			return
-		case <-t.C:
+		case <-ticks:
 			s.mu.Lock()
 			down := ""
 			if n := len(s.window); n > 0 {

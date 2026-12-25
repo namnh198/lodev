@@ -3,6 +3,7 @@ package ui
 import (
 	"bytes"
 	"testing"
+	"time"
 )
 
 func setup(t *testing.T, outColor, errColor bool) (out, err *bytes.Buffer) {
@@ -10,9 +11,9 @@ func setup(t *testing.T, outColor, errColor bool) (out, err *bytes.Buffer) {
 	out, err = &bytes.Buffer{}, &bytes.Buffer{}
 	setOutput(out, err, outColor, errColor)
 	SetDebug(false)
-	oldTick := streamTick
-	streamTick = 0 // no clock redraws unless a test asks for them
-	t.Cleanup(func() { setOutput(nil, nil, false, false); SetDebug(false); streamTick = oldTick })
+	oldTicker := newTicker
+	newTicker = func(time.Duration) (<-chan time.Time, func()) { return nil, func() {} } // no redraws unless a test calls fakeTicks
+	t.Cleanup(func() { setOutput(nil, nil, false, false); SetDebug(false); newTicker = oldTicker })
 	return
 }
 

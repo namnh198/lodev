@@ -4,8 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/spf13/pflag"
 
@@ -140,12 +141,29 @@ func TestCreateWaitsForTheLock(t *testing.T) {
 	if err := lockFile(lock); err != nil {
 		t.Fatal(err)
 	}
+	waiting := make(chan struct{})
+	reached := sync.OnceFunc(func() { close(waiting) })
+	var released atomic.Bool
+	t.Cleanup(func() { lockFileFn = lockFile })
+	lockFileFn = func(f *os.File) error {
+		reached()
+		err := lockFile(f)
+		if !released.Load() {
+			t.Error("create got the lock while it was held")
+		}
+		return err
+	}
 	done := make(chan error, 1)
 	go func() { done <- runRoot(t, "create", "--no-ask") }()
-	time.Sleep(200 * time.Millisecond)
+	select {
+	case <-waiting:
+	case err := <-done:
+		t.Fatalf("create did not wait for the lock: %v", err)
+	}
 	if got := registeredPath(t, "blog"); got != "" {
 		t.Errorf("registered while locked: %q", got)
 	}
+	released.Store(true)
 	lock.Close()
 	if err := <-done; err != nil {
 		t.Fatal(err)

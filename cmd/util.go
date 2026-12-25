@@ -94,6 +94,9 @@ var stdinTTY = func() bool {
 	return term.IsTerminal(int(os.Stdin.Fd()))
 }
 
+// lockFileFn waits for the exclusive lock; swapped in tests.
+var lockFileFn = lockFile
+
 // withLock runs fn while holding ~/.lodev/lock, so two lodev commands do not
 // overwrite each other's registry and /etc/hosts changes.
 func withLock(fn func() error) error {
@@ -105,7 +108,7 @@ func withLock(fn func() error) error {
 		return err
 	}
 	defer f.Close()
-	if err := lockFile(f); err != nil {
+	if err := lockFileFn(f); err != nil {
 		return err
 	}
 	return fn()
