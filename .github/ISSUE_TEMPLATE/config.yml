@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/namnh198/lodev/security/advisories/new
+    about: Report it privately, not in a public issue.
+  - name: Documentation
+    url: https://lodev.namhoainguyen.com/
+    about: Installation, configuration and troubleshooting.

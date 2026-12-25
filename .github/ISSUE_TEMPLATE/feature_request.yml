@@ -1,0 +1,23 @@
+name: Feature request
+description: Suggest something lodev should do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: What you are trying to do, and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: What would you like lodev to do?
+      description: For example the command, flag or config key you would expect.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What do you do instead today?
+      description: A workaround, a hook, a custom command, or another tool.

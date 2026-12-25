@@ -1,0 +1,51 @@
+name: Bug report
+description: lodev does something wrong, or fails
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please try [troubleshooting](https://lodev.namhoainguyen.com/getting-started/troubleshooting/) first.
+        This issue is public: remove passwords, tokens and private project names or domains from what you paste.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you saw, and what you expected instead. Include the full error message.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. lodev create --type=laravel
+        2. lodev start
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: version
+    attributes:
+      label: Output of `lodev version`
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `lodev doctor`
+      description: It lists your projects and domains; rename any that are private.
+      render: text
+  - type: textarea
+    id: config
+    attributes:
+      label: The project's `.lodev/config.yaml`
+      description: Only if the problem is in one project.
+      render: yaml
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The failing command run again with `--debug`, or `lodev logs -s web` from the project folder.
+      render: text
