@@ -19,14 +19,12 @@ import (
 
 // tldMove is one project's planned switch to the new TLD.
 type tldMove struct {
-	name    string
-	p       *config.Project
-	doc     *config.Doc // nil: the config has no domains key (its default follows the TLD)
-	domains []string
+	name string
+	p    *config.Project
 	// oldWeb is the web domains before the move: the rest of the registry entry is VIRTUAL_HOSTs
 	oldWeb []string
-	// overrides are the .lodev/config.*.yaml files that set domains, already edited
-	overrides []*config.Doc
+	// docs are the config files that set domains, already edited, not yet written
+	docs []*config.Doc
 }
 
 // retargetTLD moves every registered project from oldTLD to newTLD: their configs and the
@@ -63,22 +61,10 @@ func retargetTLD(oldTLD, newTLD string, out io.Writer) error {
 	}
 
 	for _, m := range moves {
-		if m.doc != nil {
-			m.doc.Set([]string{"domains"}, m.domains)
+		if err := m.write(); err != nil {
+			return err
 		}
-		for _, d := range append(m.overrides, m.doc) {
-			if d == nil {
-				continue
-			}
-			data, err := d.Bytes()
-			if err == nil {
-				err = d.Write(data)
-			}
-			if err != nil {
-				return err
-			}
-		}
-		reg[m.name] = registry.Entry{Path: m.p.Root, Domains: slices.Concat(m.p.WebDomains(), m.extraHosts(reg[m.name].Domains, oldTLD, newTLD))}
+		reg[m.name] = m.entry(reg[m.name].Domains, oldTLD, newTLD)
 	}
 	for _, name := range skipped { // no config to read: move what the registry remembers
 		e := reg[name]
@@ -130,7 +116,7 @@ func retargetTLD(oldTLD, newTLD string, out io.Writer) error {
 	}
 	for _, m := range moves {
 		if containsString(running, config.WebContainer(m.name)) {
-			if err := restartFn(m.p, startOpts{}); err != nil { // keep going: the others still need their new domains
+			if err := m.restart(); err != nil { // keep going: the others still need their new domains
 				errs = append(errs, fmt.Errorf("restart %s: %w", m.name, err))
 			}
 		}
@@ -161,6 +147,27 @@ func movedSharedHosts(oldTLD, newTLD string) []string {
 	}
 	return hs
 }
+
+// write saves the project's edited config files.
+func (m tldMove) write() error {
+	for _, d := range m.docs {
+		data, err := d.Bytes()
+		if err == nil {
+			err = d.Write(data)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// entry is the project's registry entry on newTLD; old is the domains it had there.
+func (m tldMove) entry(old []string, oldTLD, newTLD string) registry.Entry {
+	return registry.Entry{Path: m.p.Root, Domains: slices.Concat(m.p.WebDomains(), m.extraHosts(old, oldTLD, newTLD))}
+}
+
+func (m tldMove) restart() error { return restartFn(m.p, startOpts{}) }
 
 // extraHosts is the services' VIRTUAL_HOSTs among the registry entry's domains, moved to newTLD.
 func (m tldMove) extraHosts(entry []string, oldTLD, newTLD string) []string {
@@ -229,7 +236,7 @@ func planTLDMove(name, root, oldTLD, newTLD string) (tldMove, error) {
 			return tldMove{}, err
 		}
 		d.Set([]string{"domains"}, ds)
-		m.overrides = append(m.overrides, d)
+		m.docs = append(m.docs, d)
 		effective = ds
 	}
 	var vErr *config.ValidationError
@@ -238,10 +245,12 @@ func planTLDMove(name, root, oldTLD, newTLD string) (tldMove, error) {
 		return tldMove{}, fmt.Errorf("project %s: %w", name, err)
 	}
 	if hasDomains {
-		m.domains = own
-		if m.doc, err = config.OpenDoc(config.ProjectPath(root)); err != nil {
+		d, err := config.OpenDoc(config.ProjectPath(root))
+		if err != nil {
 			return tldMove{}, err
 		}
+		d.Set([]string{"domains"}, own)
+		m.docs = append(m.docs, d)
 	}
 	m.oldWeb = p.WebDomains()
 	if len(effective) > 0 {

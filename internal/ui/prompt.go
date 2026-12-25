@@ -83,7 +83,7 @@ func Text(in io.Reader, out io.Writer, title, def string, opts []string, check f
 		return askLine(in, out, title, def, opts, check)
 	}
 	defer restore()
-	return newPrompt(in, out).text(title, def, func(v string) error { return validate(v, opts, check) })
+	return newPrompt(in, out).text(title, def, func(v string) error { return validate(v, opts, check) }, nil)
 }
 
 // Confirm asks Yes/No with def preselected. Without a terminal it reads "[y/N]" (or "[Y/n]" when def
@@ -135,9 +135,7 @@ func ConfirmTyped(in io.Reader, out io.Writer, title, word string) (bool, error)
 		return a == word, nil
 	}
 	defer restore()
-	p := newPrompt(in, out)
-	p.mark = func(v string) bool { return v == word }
-	v, err := p.text(title, "", nil)
+	v, err := newPrompt(in, out).text(title, "", nil, func(v string) bool { return v == word })
 	return err == nil && v == word, err
 }
 
@@ -199,7 +197,6 @@ type prompt struct {
 	out   *stream
 	pend  []byte
 	lines int // terminal rows of the last frame, to move back over it
-	mark  func(string) bool
 }
 
 func newPrompt(in io.Reader, out io.Writer) *prompt {
@@ -261,8 +258,9 @@ func (p *prompt) done(ok bool, title, answer string) {
 	fmt.Fprint(p.out.w, "\r\n")
 }
 
-// text edits an answer until Enter gives one check accepts; def is the placeholder Enter keeps.
-func (p *prompt) text(title, def string, check func(string) error) (string, error) {
+// text edits an answer until Enter gives one check accepts; def is the placeholder Enter keeps. An
+// accepted answer that approves (when given) turns down ends in ■ instead of ◇.
+func (p *prompt) text(title, def string, check func(string) error, approves func(string) bool) (string, error) {
 	var buf []rune
 	var bad error
 	for {
@@ -288,7 +286,7 @@ func (p *prompt) text(title, def string, check func(string) error) (string, erro
 					continue
 				}
 			}
-			p.done(p.mark == nil || p.mark(v), title, v)
+			p.done(approves == nil || approves(v), title, v)
 			return v, nil
 		case "cancel":
 			p.done(false, title, "")
