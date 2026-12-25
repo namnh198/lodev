@@ -905,9 +905,7 @@ func TestStopRemovesContainersAndRoutes(t *testing.T) {
 	newShop(t)
 	calls := stubDocker(t, "")
 	writeFile(t, projectRouteFile("shop"), "x")
-	rootCmd.SetArgs([]string{"stop", "--no-hooks"})
-	defer rootCmd.SetArgs(nil)
-	if err := rootCmd.Execute(); err != nil {
+	if err := runRoot(t, "stop", "--no-hooks"); err != nil {
 		t.Fatal(err)
 	}
 	if len(*calls) != 1 || !strings.HasSuffix((*calls)[0], " down --remove-orphans") {

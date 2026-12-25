@@ -23,7 +23,7 @@ Then look at the logs and the Docker commands:
 |---|---|---|
 | `Docker is not running: start Docker Desktop (or the docker service) and try again` | The Docker daemon is not reachable. | Start Docker, then run the command again. |
 | `port <n> is in use:` followed by the process holding it | Another program has lodev's HTTP, HTTPS or dashboard port, or a database port you published. lodev checks them when the shared stack is not running. | Stop that program, or change lodev's port with `lodev config-global --http-port`, `--https-port` or `--dashboard-port`, then `lodev service start`. |
-| `stop these projects first: <names>` | `lodev service stop` refuses while projects run. | `lodev stop` each project, or `lodev poweroff` to stop everything. |
+| `stop these projects first: <names>` | `lodev service stop` refuses while projects run. | `lodev stop --all`, or `lodev poweroff` to stop everything. |
 | `mongo-express needs mongodb: run lodev service disable mongo-express first` | `disable mongodb` while Mongo Express is on. | Disable `mongo-express` first. |
 | `lodev-mysql is not running (lodev service enable mysql)` | `db-export` or `db-import` needs the database service, which is off or stopped. | `lodev service enable mysql`, or `lodev service start`. |
 | `could not download docker-compose …` (or `docker-buildx`) | The first command could not fetch lodev's pinned Docker tool. lodev retries when it needs it. | Check the network, or use the system plugin with `lodev config-global --use-docker-compose-system=true` (or `--use-docker-buildx-system=true`). |

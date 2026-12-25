@@ -114,25 +114,19 @@ func stubDocker(t *testing.T, running string) *[]string {
 // project root ("" = no folder any more); runs records the docker commands that do the work.
 func stubPoweroff(t *testing.T, running map[string]string) *[]string {
 	t.Helper()
-	oldRun, oldOut, oldProj, oldRunning := dockerRun, dockerOutput, projectContainers, runningWebContainers
+	oldRun, oldRoot, oldProj, oldRunning := dockerRun, containerProjectRoot, projectContainers, runningWebContainers
 	t.Cleanup(func() {
-		dockerRun, dockerOutput, projectContainers, runningWebContainers = oldRun, oldOut, oldProj, oldRunning
+		dockerRun, containerProjectRoot, projectContainers, runningWebContainers = oldRun, oldRoot, oldProj, oldRunning
 	})
 	var runs []string
 	dockerRun = func(a ...string) error { runs = append(runs, strings.Join(a, " ")); return nil }
 	runningWebContainers = func() ([]string, error) { return slices.Sorted(maps.Keys(running)), nil }
 	projectContainers = func(string) ([]string, error) { return []string{"id1", "id2"}, nil }
-	dockerOutput = func(a ...string) (string, error) {
-		switch {
-		case a[0] == "inspect":
-			root := running[a[len(a)-1]]
-			if root == "" {
-				return "/gone/.lodev", nil
-			}
-			return filepath.Join(root, ".lodev"), nil
+	containerProjectRoot = func(c string) (string, error) {
+		if running[c] == "" {
+			return "/gone", nil
 		}
-		t.Fatalf("unexpected docker %q", a)
-		return "", nil
+		return running[c], nil
 	}
 	return &runs
 }

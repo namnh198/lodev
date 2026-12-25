@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -31,6 +32,13 @@ func ContainerState(name string) string {
 // RunningWebContainers is the names of the running project web containers.
 func RunningWebContainers() ([]string, error) {
 	return fields(output("ps", "--filter", "name=^lodev-.*-web$", "--format", "{{.Names}}"))
+}
+
+// ContainerProjectRoot is the project folder container was started from; it may be gone.
+func ContainerProjectRoot(container string) (string, error) {
+	// compose labels each container with the folder of its compose file: <root>/.lodev.
+	dir, err := output("inspect", "-f", `{{index .Config.Labels "com.docker.compose.project.working_dir"}}`, container)
+	return filepath.Dir(dir), err
 }
 
 // LodevContainers is the names of every lodev container, running or not.

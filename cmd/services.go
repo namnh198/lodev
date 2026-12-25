@@ -496,6 +496,15 @@ func checkDisable(svcs []string, g *config.Global) error {
 
 const volumesWarning = "This deletes all shared service data: MySQL, MariaDB, Redis, OpenSearch, Elasticsearch, RabbitMQ and MongoDB."
 
+// removeContainersByLabel removes the containers of the project named name without its compose file.
+func removeContainersByLabel(name string) error {
+	ids, err := projectContainers("lodev-" + name)
+	if err != nil {
+		return err
+	}
+	return dockerRun(append([]string{"rm", "-f"}, ids...)...)
+}
+
 // poweroff takes every running project down with its own compose file, then the shared services.
 func poweroff() error {
 	ui.Info("Powering off lodev: stopping all projects and shared services")
@@ -509,12 +518,11 @@ func poweroff() error {
 		if err := removeProjectRoutes(name); err != nil {
 			return err
 		}
-		// compose labels each container with the folder of its compose file: <root>/.lodev.
-		dir, err := dockerOutput("inspect", "-f", `{{index .Config.Labels "com.docker.compose.project.working_dir"}}`, c)
+		root, err := containerProjectRoot(c)
 		if err != nil {
 			return err
 		}
-		if p, err := config.LoadProject(filepath.Dir(dir)); err == nil {
+		if p, err := config.LoadProject(root); err == nil {
 			// down, not stop: service stop below removes the lodev network these containers use.
 			if err := projectCompose(p, "down"); err != nil {
 				return err
@@ -522,11 +530,7 @@ func poweroff() error {
 			continue
 		}
 		// The project folder is gone, and its compose file with it: remove by compose's label.
-		ids, err := projectContainers("lodev-" + name)
-		if err != nil {
-			return err
-		}
-		if err := dockerRun(append([]string{"rm", "-f"}, ids...)...); err != nil {
+		if err := removeContainersByLabel(name); err != nil {
 			return err
 		}
 	}

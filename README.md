@@ -106,7 +106,7 @@ How `https://myshop.test` reaches your project:
 
 | Command                                                   | What it does                                                                                   |
 | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `lodev start` / `stop` / `restart`                        | Start, stop or restart the current project (`start --all` / `restart --all` for every project) |
+| `lodev start` / `stop` / `restart`                        | Start, stop or restart the current project (add `--all` for every project)                     |
 | `lodev list`                                              | All projects with status and domains                                                           |
 | `lodev describe`                                          | URLs, services, ports and credentials of the project                                           |
 | `lodev ssh` / `lodev exec <cmd>`                          | Shell or command in the project's web container                                                |

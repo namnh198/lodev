@@ -393,6 +393,7 @@ var (
 	dbForward            = docker.ForwardPort
 	removeForwarders     = docker.RemoveForwarders
 	projectContainers    = docker.ProjectContainers
+	containerProjectRoot = docker.ContainerProjectRoot
 	runningWebContainers = docker.RunningWebContainers
 	lodevContainers      = docker.LodevContainers
 	containerImages      = docker.ContainerImages
@@ -823,6 +824,62 @@ func stopProject(p *config.Project) error {
 	return removeProjectRoutes(p.Name)
 }
 
+// stopWithHooks stops p after its pre-stop hooks; a failing hook keeps the project running.
+func stopWithHooks(p *config.Project, noHooks bool) error {
+	if !noHooks && containerRunning(p.WebContainer()) {
+		if err := runHooks(p, "pre-stop"); err != nil {
+			return fmt.Errorf("%w (lodev stop %s --no-hooks stops anyway)", err, p.Name)
+		}
+	}
+	return stopProject(p)
+}
+
+// stopAllRunning stops every project whose web container runs, registered or not; one failure does not stop the rest.
+func stopAllRunning(noHooks bool) error {
+	running, err := runningWebContainers()
+	if err != nil {
+		return err
+	}
+	if len(running) == 0 {
+		ui.Info("No projects are running")
+		return nil
+	}
+	var failed []string
+	for _, c := range running {
+		name := config.ProjectOfWebContainer(c)
+		ui.Info("Stopping project %s", name)
+		if err := stopRunning(c, name, noHooks); err != nil {
+			ui.Error("%s: %v", name, err)
+			failed = append(failed, name)
+		}
+	}
+	if len(failed) > 0 {
+		return fmt.Errorf("failed: %s", strings.Join(failed, ", "))
+	}
+	return nil
+}
+
+// stopRunning stops the project named name, whose web container c runs.
+func stopRunning(c, name string, noHooks bool) error {
+	root, err := containerProjectRoot(c)
+	if err != nil {
+		return err
+	}
+	p, err := config.LoadProject(root)
+	// compose down on a renamed project would look for containers of the new name and leave these running.
+	if errors.Is(err, fs.ErrNotExist) || err == nil && p.Name != name {
+		ui.Warn("%s: its .lodev/config.yaml is gone or names another project; removing its containers without pre-stop hooks", name)
+		if err := removeContainersByLabel(name); err != nil {
+			return err
+		}
+		return removeProjectRoutes(name)
+	}
+	if err != nil {
+		return err
+	}
+	return stopWithHooks(p, noHooks)
+}
+
 // forAll runs fn on every registry project; one failure does not stop the rest.
 func forAll(fn func(*config.Project) error) error {
 	reg, err := registry.Load()
@@ -972,25 +1029,26 @@ func init() {
 	startCmd.MarkFlagsMutuallyExclusive("all", "rebuild-base")
 	startCmd.MarkFlagsMutuallyExclusive("all", "seed-snapshot")
 
-	var stopNoHooks bool
+	var stopAll, stopNoHooks bool
 	stopCmd := &cobra.Command{
 		Use:   "stop [name]",
-		Short: "Stop and remove the project containers (current folder or [name]); volumes are kept",
+		Short: "Stop and remove the project containers (current folder or [name]), or every running project's with --all; volumes are kept",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
+			if stopAll {
+				if len(args) > 0 {
+					return errNameWithAll
+				}
+				return withLock(func() error { return stopAllRunning(stopNoHooks) })
+			}
 			p, err := projectArg(args)
 			if err != nil {
 				return err
 			}
-			if !stopNoHooks && containerRunning(p.WebContainer()) {
-				// Nothing is stopped yet: a failing pre-stop hook keeps the project running.
-				if err := runHooks(p, "pre-stop"); err != nil {
-					return fmt.Errorf("%w (lodev stop --no-hooks stops anyway)", err)
-				}
-			}
-			return stopProject(p)
+			return stopWithHooks(p, stopNoHooks)
 		},
 	}
+	stopCmd.Flags().BoolVar(&stopAll, "all", false, "stop every running project; the shared services stay up")
 	stopCmd.Flags().BoolVar(&stopNoHooks, "no-hooks", false, "do not run the pre-stop hooks")
 
 	var restartAll bool

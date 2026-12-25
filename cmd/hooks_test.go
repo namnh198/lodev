@@ -276,7 +276,7 @@ func TestStopRunsPreStop(t *testing.T) {
 		t.Errorf("stop: %q %v", calls, err)
 	}
 	calls, err = runCmdWithHooks(t, hooks, map[string]error{"php bin/console down": exitStatus(1)}, "stop")
-	if err == nil || !strings.HasSuffix(err.Error(), "(lodev stop --no-hooks stops anyway)") || slices.Contains(calls, "docker --remove-orphans") {
+	if err == nil || !strings.HasSuffix(err.Error(), "(lodev stop shop --no-hooks stops anyway)") || slices.Contains(calls, "docker --remove-orphans") {
 		t.Errorf("failing pre-stop: %q %v", calls, err)
 	}
 	calls, err = runCmdWithHooks(t, hooks, nil, "stop", "--no-hooks")

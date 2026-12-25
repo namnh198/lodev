@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -52,6 +53,14 @@ func TestContainerState(t *testing.T) {
 	output = func(...string) (string, error) { return "", errors.New("Cannot connect to the Docker daemon") }
 	if s := ContainerState("lodev-shop-web"); s != "" {
 		t.Errorf("docker down: state %q", s)
+	}
+}
+
+func TestContainerProjectRoot(t *testing.T) {
+	got := stubOutput(t, filepath.Join("sites", "shop", ".lodev"))
+	root, err := ContainerProjectRoot("lodev-shop-web")
+	if err != nil || root != filepath.Join("sites", "shop") || *got != `inspect -f {{index .Config.Labels "com.docker.compose.project.working_dir"}} lodev-shop-web` {
+		t.Errorf("root %q %v, argv %q", root, err, *got)
 	}
 }
 
