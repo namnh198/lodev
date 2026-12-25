@@ -184,7 +184,7 @@ func TestPathFailureBacksOff(t *testing.T) {
 		t.Fatalf("second Path: %v, %d new requests", err, r.requests-n)
 	}
 	// After the back-off it tries again, and a success clears the stamp.
-	old := time.Now().Add(-2 * time.Hour)
+	old := time.Date(2026, 1, 2, 15, 4, 5, 0, time.UTC)
 	os.Chtimes(failedStamp(Compose), old, old)
 	r.missing = false
 	if _, err := Path(Compose); err != nil {

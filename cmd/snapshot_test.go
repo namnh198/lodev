@@ -101,6 +101,9 @@ func TestSnapshotNoDatabase(t *testing.T) {
 	}
 }
 
+// snapshotTime is when the test snapshots were made; only their order matters.
+var snapshotTime = time.Date(2026, 1, 2, 15, 4, 5, 0, time.UTC)
+
 // writeSnapshot writes a snapshot as an older lodev did: gzip files (<service>.sql.gz).
 func writeSnapshot(t *testing.T, name string, created time.Time, services ...string) {
 	t.Helper()
@@ -127,9 +130,8 @@ func writeSnapshotAs(t *testing.T, format, name string, created time.Time, servi
 
 func TestSnapshotList(t *testing.T) {
 	snapshotShop(t, "mysql", "")
-	now := time.Now()
-	writeSnapshot(t, "old", now.Add(-time.Hour), "mysql")
-	writeSnapshot(t, "new", now, "mysql", "mongodb")
+	writeSnapshot(t, "old", snapshotTime.Add(-time.Hour), "mysql")
+	writeSnapshot(t, "new", snapshotTime, "mysql", "mongodb")
 	out, _, err := runConfig(t, newSnapshotCmd, "list")
 	if err != nil || !strings.Contains(out, "NAME") || !strings.Contains(out, "DATABASES") || strings.Index(out, "new") > strings.Index(out, "old") ||
 		!strings.Contains(out, "mysql -, mongodb -") {
@@ -140,9 +142,8 @@ func TestSnapshotList(t *testing.T) {
 func TestSnapshotRestore(t *testing.T) {
 	root, restored := snapshotShop(t, "mysql", "")
 	writeShop(t, root, shopConf+"hooks:\n  post-snapshot-restore: [\"echo restored\"]\n")
-	now := time.Now()
-	writeSnapshot(t, "old", now.Add(-time.Hour), "mysql")
-	writeSnapshot(t, "new", now, "mysql")
+	writeSnapshot(t, "old", snapshotTime.Add(-time.Hour), "mysql")
+	writeSnapshot(t, "new", snapshotTime, "mysql")
 	ran := stubHookExec(t, true, nil)
 	if _, _, err := runConfig(t, newSnapshotCmd, "restore"); err == nil || err.Error() != "aborted" || len(*restored) != 0 {
 		t.Errorf("without --yes and no answer: %v %q", err, *restored)
@@ -158,8 +159,8 @@ func TestSnapshotRestore(t *testing.T) {
 // New snapshots are zstd; the gzip ones an older lodev wrote still restore.
 func TestSnapshotRestoreBothFormats(t *testing.T) {
 	_, restored := snapshotShop(t, "mysql", "")
-	writeSnapshot(t, "old", time.Now().Add(-time.Hour), "mysql")
-	writeSnapshotAs(t, "zst", "new", time.Now(), "mysql")
+	writeSnapshot(t, "old", snapshotTime.Add(-time.Hour), "mysql")
+	writeSnapshotAs(t, "zst", "new", snapshotTime, "mysql")
 	for _, name := range []string{"old", "new"} {
 		*restored = nil
 		if _, _, err := runConfig(t, newSnapshotCmd, "restore", name, "--yes"); err != nil || !slices.Equal(*restored, []string{"dump of mysql"}) {
@@ -175,7 +176,7 @@ func TestSnapshotRestoreBothFormats(t *testing.T) {
 func TestSnapshotRestorePartialFailure(t *testing.T) {
 	root, _ := snapshotShop(t, "mysql, mongodb", "mongorestore")
 	writeShop(t, root, strings.Replace(shopConf, "services: [mysql]", "services: [mysql, mongodb]", 1)+"hooks:\n  post-snapshot-restore: [\"echo restored\"]\n")
-	writeSnapshot(t, "both", time.Now(), "mysql", "mongodb")
+	writeSnapshot(t, "both", snapshotTime, "mysql", "mongodb")
 	ran := stubHookExec(t, true, nil)
 	_, _, err := runConfig(t, newSnapshotCmd, "restore", "both", "--yes")
 	if err == nil || !strings.Contains(err.Error(), "mongodb") || len(*ran) != 0 {
@@ -185,7 +186,7 @@ func TestSnapshotRestorePartialFailure(t *testing.T) {
 
 func TestSnapshotRestoreDamagedZstdDropsNothing(t *testing.T) {
 	_, restored := snapshotShop(t, "mysql", "")
-	writeSnapshotAs(t, "zst", "bad", time.Now(), "mysql")
+	writeSnapshotAs(t, "zst", "bad", snapshotTime, "mysql")
 	f := filepath.Join(snapshotDir("shop", "bad"), "mysql.sql.zst")
 	b, _ := os.ReadFile(f)
 	os.WriteFile(f, b[:len(b)-8], 0o644)
@@ -210,7 +211,7 @@ func TestSnapshotRestoreDamagedZstdDropsNothing(t *testing.T) {
 func TestSnapshotRestoreDamagedDropsNothing(t *testing.T) {
 	root, restored := snapshotShop(t, "mysql, mongodb", "")
 	writeShop(t, root, strings.Replace(shopConf, "services: [mysql]", "services: [mysql, mongodb]", 1))
-	writeSnapshot(t, "bad", time.Now(), "mysql", "mongodb")
+	writeSnapshot(t, "bad", snapshotTime, "mysql", "mongodb")
 	f := filepath.Join(snapshotDir("shop", "bad"), "mongodb.archive.gz")
 	b, _ := os.ReadFile(f)
 	os.WriteFile(f, b[:len(b)-8], 0o644)
@@ -229,7 +230,7 @@ func TestSnapshotRestoreDamagedDropsNothing(t *testing.T) {
 
 func TestSnapshotDelete(t *testing.T) {
 	snapshotShop(t, "mysql", "")
-	writeSnapshot(t, "x", time.Now(), "mysql")
+	writeSnapshot(t, "x", snapshotTime, "mysql")
 	if _, _, err := runConfig(t, newSnapshotCmd, "delete", "x"); err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +265,7 @@ func TestSnapshotDotNamesRejected(t *testing.T) {
 func TestSnapshotRestoreDropsFirst(t *testing.T) {
 	root, _ := snapshotShop(t, "mysql, mongodb", "")
 	writeShop(t, root, strings.Replace(shopConf, "services: [mysql]", "services: [mysql, mongodb]", 1))
-	writeSnapshot(t, "both", time.Now(), "mysql", "mongodb")
+	writeSnapshot(t, "both", snapshotTime, "mysql", "mongodb")
 	var out []string
 	dockerOutput = func(a ...string) (string, error) { out = append(out, strings.Join(a, " ")); return "", nil }
 	dbExec = func(_ dbTarget, sql string) error { out = append(out, sql); return nil }
@@ -352,7 +353,7 @@ func seedStart(t *testing.T, empty map[string]bool) (p *config.Project, restored
 	p, _ = startStubs(t, "services:\n  web:\n    networks: {lodev: {}, default: {}}\n")
 	p.Services = []string{"mysql", "mongodb"}
 	p.Hooks = map[string][]config.HookStep{"post-snapshot-restore": {{Run: "seeded"}}, "post-start": {{Run: "started"}}}
-	writeSnapshot(t, "seed", time.Now(), "mysql", "mongodb")
+	writeSnapshot(t, "seed", snapshotTime, "mysql", "mongodb")
 	hooks = stubHookExec(t, true, nil)
 	stubDBStream(t, "")
 	var got, ran []string
@@ -486,7 +487,7 @@ func TestStartResetDBFlags(t *testing.T) {
 func TestStartSeedSnapshotByName(t *testing.T) {
 	p, restored, _, hooks := seedStart(t, map[string]bool{"mysql": true, "mongodb": true})
 	os.RemoveAll(snapshotDir("shop", "seed"))
-	writeSnapshot(t, "golden", time.Now(), "mysql")
+	writeSnapshot(t, "golden", snapshotTime, "mysql")
 	out, _, restore := ui.Capture(false)
 	defer restore()
 	if err := start(p, startOpts{seed: "golden"}); err != nil || !slices.Equal(*restored, []string{"dump of mysql"}) {
@@ -521,7 +522,7 @@ func TestStartSeedSnapshotMissing(t *testing.T) {
 func TestStartResetDBSeedSnapshot(t *testing.T) {
 	p, restored, _, _ := seedStart(t, map[string]bool{"mysql": true, "mongodb": true})
 	os.RemoveAll(snapshotDir("shop", "seed"))
-	writeSnapshot(t, "golden", time.Now(), "mongodb")
+	writeSnapshot(t, "golden", snapshotTime, "mongodb")
 	if err := start(p, startOpts{resetDB: true, seed: "golden", noHooks: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -571,7 +572,7 @@ func TestRestartSeedSnapshotMissingStopsNothing(t *testing.T) {
 // another project or machine.
 func snapshotElsewhere(t *testing.T, services ...string) string {
 	t.Helper()
-	writeSnapshot(t, "src", time.Now(), services...)
+	writeSnapshot(t, "src", snapshotTime, services...)
 	dir := filepath.Join(t.TempDir(), "golden")
 	if err := os.Rename(snapshotDir("shop", "src"), dir); err != nil {
 		t.Fatal(err)
@@ -701,10 +702,9 @@ func TestSnapshotCreateVersionUnknown(t *testing.T) {
 // list shows each database's type and version; a snapshot from an older lodev has no version.
 func TestSnapshotListVersions(t *testing.T) {
 	snapshotShop(t, "mysql", "")
-	now := time.Now()
-	writeSnapshot(t, "old", now.Add(-time.Hour), "mysql")
-	writeSnapshot(t, "new", now, "mariadb", "mongodb")
-	b, _ := json.Marshal(snapshotMeta{Created: now, Services: []string{"mariadb", "mongodb"}, Versions: map[string]string{"mariadb": "11.4.2", "mongodb": "8.0.4"}})
+	writeSnapshot(t, "old", snapshotTime.Add(-time.Hour), "mysql")
+	writeSnapshot(t, "new", snapshotTime, "mariadb", "mongodb")
+	b, _ := json.Marshal(snapshotMeta{Created: snapshotTime, Services: []string{"mariadb", "mongodb"}, Versions: map[string]string{"mariadb": "11.4.2", "mongodb": "8.0.4"}})
 	os.WriteFile(filepath.Join(snapshotDir("shop", "new"), "meta.json"), b, 0o644)
 	out, _, err := runConfig(t, newSnapshotCmd, "list")
 	if err != nil {

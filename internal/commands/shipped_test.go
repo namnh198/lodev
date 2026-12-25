@@ -27,7 +27,7 @@ func TestSyncLeavesUnreadableAndSymlinkedFiles(t *testing.T) {
 	os.WriteFile(target, []byte(templates.GeneratedMarker+"\nold\n"), 0o644)
 	os.Remove(link)
 	os.Symlink(target, link)
-	old := time.Now().Add(-time.Hour).Truncate(time.Second)
+	old := time.Date(2026, 1, 2, 15, 4, 5, 0, time.UTC)
 	os.Chtimes(same, old, old)
 
 	Sync(home)
