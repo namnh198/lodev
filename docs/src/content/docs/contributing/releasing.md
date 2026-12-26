@@ -12,6 +12,15 @@ Maintainer guide: how a release is cut, signed and published.
 - pushes to `main`
 - pull requests
 
+CI and [nightly](#nightly) skip a push, and CI a pull request, that changes only:
+
+- `docs/`
+- markdown files
+- `.claude/`
+- `.github/ISSUE_TEMPLATE/`
+
+One other changed file in the same push runs them. Release tags always run `release.yml`.
+
 ## Cutting a stable release
 
 Push a tag:
@@ -77,7 +86,7 @@ Until then, lodev's pull fails and it builds locally.
 
 ## Nightly
 
-`.github/workflows/nightly.yml` replaces the `nightly` pre-release on every push to `main`:
+`.github/workflows/nightly.yml` replaces the `nightly` pre-release on every push to `main` that changes more than docs (see [CI](#ci)):
 
 - It runs `make dist VERSION=nightly`: the binary reports `nightly` and the commit it was built from.
 - It is never marked latest, so stable users are not affected.

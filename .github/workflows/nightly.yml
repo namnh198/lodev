@@ -1,9 +1,10 @@
 name: Nightly
 
-# Every push to main replaces the rolling `nightly` pre-release with a fresh build.
+# Every push to main, unless it only changes docs, replaces the rolling `nightly` pre-release with a fresh build.
 on:
   push:
     branches: [main]
+    paths-ignore: ["docs/**", "**.md", ".claude/**", ".github/ISSUE_TEMPLATE/**"] # same list as ci.yml
 
 permissions:
   contents: write

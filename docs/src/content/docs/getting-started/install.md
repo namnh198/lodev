@@ -51,7 +51,7 @@ With a custom `PREFIX`, add the `PATH` and completion lines the script prints: s
 
 ## Pre-release (nightly)
 
-Every push to `main` rebuilds the `nightly` pre-release.
+Every push to `main` that changes more than docs rebuilds the `nightly` pre-release.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/namnh198/lodev/main/install.sh | VERSION=nightly sh
