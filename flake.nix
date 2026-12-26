@@ -18,7 +18,7 @@
           src = ./.;
           subPackages = [ "." ];
           # When go.mod changes, a nix build fails with `got: sha256-…`: paste that here (docs/src/content/docs/getting-started/install.md, "Nix").
-          vendorHash = "sha256-sXGiTPucfd4GR486sm1ilagUbqgb5MYrKrgyGwfS8qU=";
+          vendorHash = "sha256-TmGZ6WDl8d67vEYqwPRCeegeV6ni6+nch7xtJwcTkwI=";
           env.CGO_ENABLED = 0;
           ldflags = [ "-s" "-w" "-X lodev/cmd.Version=v${version}" ];
           nativeBuildInputs = [ pkgs.installShellFiles ];
