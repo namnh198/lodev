@@ -58,7 +58,7 @@ func TestWebImageTools(t *testing.T) {
 			t.Errorf("npm install -g does not pin %s to an exact version: %q", pkg, install[1])
 		}
 	}
-	php, err := FS.ReadFile("webserver/install-php.sh")
+	php, err := FS.ReadFile("webserver/generic-files/install-php.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestWebImageTools(t *testing.T) {
 // Every supported PHP has a minimum package version in install-php.sh (its latest security
 // release), so a build never ships an unpatched PHP from a stale mirror or cache.
 func TestPHPPatchedFloor(t *testing.T) {
-	b, err := FS.ReadFile("webserver/install-php.sh")
+	b, err := FS.ReadFile("webserver/generic-files/install-php.sh")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -40,10 +40,10 @@ func writeTestFile(t *testing.T, path, body string, mode os.FileMode) {
 	}
 }
 
-// runNodeInstall runs webserver/node-install.sh pnpm install --frozen-lockfile in dir.
+// runNodeInstall runs webserver/generic-files/node-install.sh pnpm install --frozen-lockfile in dir.
 func runNodeInstall(t *testing.T, dir, bin, calls string, env ...string) (string, error) {
 	t.Helper()
-	script, err := filepath.Abs("webserver/node-install.sh")
+	script, err := filepath.Abs("webserver/generic-files/node-install.sh")
 	if err != nil {
 		t.Fatal(err)
 	}

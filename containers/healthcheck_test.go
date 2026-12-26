@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// runHealthcheck runs webserver/healthcheck.sh with supervisorctl and curl stubbed to succeed.
+// runHealthcheck runs webserver/generic-files/healthcheck.sh with supervisorctl and curl stubbed to succeed.
 func runHealthcheck(t *testing.T, env ...string) (string, error) {
 	t.Helper()
 	if _, err := exec.LookPath("bash"); err != nil {
@@ -28,7 +28,7 @@ func runHealthcheck(t *testing.T, env ...string) (string, error) {
 	if err := os.WriteFile(filepath.Join(work, ".lodev", "config.yaml"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("sh", "webserver/healthcheck.sh")
+	cmd := exec.Command("sh", "webserver/generic-files/healthcheck.sh")
 	cmd.Env = append([]string{"PATH=" + bin + ":" + os.Getenv("PATH"), "LODEV_WORKDIR=" + work, "LODEV_WEBSERVER=nginx"}, env...)
 	out, err := cmd.Output()
 	return strings.TrimSpace(strings.ReplaceAll(string(out), work, "/app")), err

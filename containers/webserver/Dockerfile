@@ -27,7 +27,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked --mount=type=cache,t
     && a2enmod mpm_event proxy_fcgi proxy_http rewrite headers setenvif \
     && rm -rf /tmp/* /var/log/apt/* /var/log/dpkg.log
 
-COPY install-php.sh /usr/local/bin/lodev-install-php
+COPY generic-files/install-php.sh /usr/local/bin/lodev-install-php
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked --mount=type=cache,target=/var/lib/apt/lists,sharing=locked lodev-install-php $PHP_VERSIONS
 
 # Every tool is pinned and checked (assets/pins_test.go keeps it so): bump the version and its sha256 together.
@@ -64,25 +64,25 @@ RUN --mount=type=cache,target=/usr/local/n,sharing=locked \
     && rm -rf /usr/local/include/node /usr/local/share/doc/node /usr/local/share/man/man1/node.1 /usr/local/share/systemtap
 
 # Late on purpose: the PHP install only symlinks to zz-lodev.ini, so editing it reruns just these layers.
-COPY zz-lodev.ini /etc/lodev/zz-lodev.ini
+COPY generic-files/php/zz-lodev.ini /etc/lodev/zz-lodev.ini
 # zz-lodev.ini prepends php.d/prepend.php: a placeholder so PHP runs in builds; the project mount hides it.
 RUN mkdir -p /etc/lodev/php.d && touch /etc/lodev/php.d/prepend.php
 
-COPY mysql-client.cnf /etc/mysql/mariadb.conf.d/zz-lodev-client.cnf
-COPY mysql-client.sh /usr/local/bin/lodev-mysql-client
+COPY generic-files/mysql/mysql-client.cnf /etc/mysql/mariadb.conf.d/zz-lodev-client.cnf
+COPY generic-files/mysql/mysql-client.sh /usr/local/bin/lodev-mysql-client
 RUN chmod +x /usr/local/bin/lodev-mysql-client \
     && ln -s lodev-mysql-client /usr/local/bin/mariadb \
     && ln -s lodev-mysql-client /usr/local/bin/mariadb-check \
     && ln -s lodev-mysql-client /usr/local/bin/mariadb-dump
-COPY nginx-status.conf /etc/nginx/conf.d/lodev-status.conf
-COPY apache-status.conf /etc/apache2/conf-enabled/lodev-status.conf
-COPY apache-servername.conf /etc/apache2/conf-enabled/lodev-servername.conf
-COPY healthcheck.sh /usr/local/bin/lodev-healthcheck
-COPY node-install.sh /usr/local/bin/lodev-node-install
-COPY xdebug.ini /etc/lodev/xdebug.ini
+COPY generic-files/webserver/nginx-status.conf /etc/nginx/conf.d/lodev-status.conf
+COPY generic-files/webserver/apache-status.conf /etc/apache2/conf-enabled/lodev-status.conf
+COPY generic-files/webserver/apache-servername.conf /etc/apache2/conf-enabled/lodev-servername.conf
+COPY generic-files/healthcheck.sh /usr/local/bin/lodev-healthcheck
+COPY generic-files/node-install.sh /usr/local/bin/lodev-node-install
+COPY generic-files/php/xdebug.ini /etc/lodev/xdebug.ini
 COPY supervisor/ /etc/lodev/supervisor/
 COPY skel/ /etc/skel/
-COPY entrypoint.sh /usr/local/bin/lodev-entrypoint
+COPY generic-files/entrypoint.sh /usr/local/bin/lodev-entrypoint
 RUN chmod +x /usr/local/bin/lodev-entrypoint /usr/local/bin/lodev-healthcheck /usr/local/bin/lodev-node-install
 
 WORKDIR /app

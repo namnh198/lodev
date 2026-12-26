@@ -19,7 +19,7 @@ func TestEntrypointGroup(t *testing.T) {
 	if err != nil || image == "" {
 		t.Skip("needs Docker and a lodev/webserver image")
 	}
-	b, err := FS.ReadFile("webserver/entrypoint.sh")
+	b, err := FS.ReadFile("webserver/generic-files/entrypoint.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestEntrypointGroup(t *testing.T) {
 // TestEntrypointChownsVolumeDirs: a new volume is root-owned, so after the user is created the
 // entrypoint hands each LODEV_VOLUME_DIRS top folder to the host user (not recursively).
 func TestEntrypointChownsVolumeDirs(t *testing.T) {
-	b, err := FS.ReadFile("webserver/entrypoint.sh")
+	b, err := FS.ReadFile("webserver/generic-files/entrypoint.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestEntrypointChownsVolumeDirs(t *testing.T) {
 
 // TestEntrypointCopiesDaemons: supervisor's daemon programs are copied in only when LODEV_DAEMONS=1.
 func TestEntrypointCopiesDaemons(t *testing.T) {
-	b, err := FS.ReadFile("webserver/entrypoint.sh")
+	b, err := FS.ReadFile("webserver/generic-files/entrypoint.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestEntrypointOpcacheOff(t *testing.T) {
 	if err != nil || image == "" {
 		t.Skip("needs Docker and a lodev/webserver image")
 	}
-	b, err := FS.ReadFile("webserver/entrypoint.sh")
+	b, err := FS.ReadFile("webserver/generic-files/entrypoint.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func entrypointBlock(t *testing.T, start, end string) (image, block string) {
 	if err != nil || image == "" {
 		t.Skip("needs Docker and a lodev/webserver image")
 	}
-	b, err := FS.ReadFile("webserver/entrypoint.sh")
+	b, err := FS.ReadFile("webserver/generic-files/entrypoint.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,7 +355,7 @@ func TestApacheServerName(t *testing.T) {
 	if err != nil || image == "" {
 		t.Skip("needs Docker and a lodev/webserver image")
 	}
-	conf, err := filepath.Abs("webserver/apache-servername.conf")
+	conf, err := filepath.Abs("webserver/generic-files/webserver/apache-servername.conf")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -376,12 +376,12 @@ func TestMySQLClientAcceptsSelfSigned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := regexp.MustCompile(`(?m)^COPY mysql-client\.cnf (\S+)$`).FindStringSubmatch(string(b))
+	m := regexp.MustCompile(`(?m)^COPY generic-files/mysql/mysql-client\.cnf (\S+)$`).FindStringSubmatch(string(b))
 	if m == nil {
 		t.Fatal("webserver/Dockerfile does not copy mysql-client.cnf")
 	}
 	image, _ := entrypointBlock(t, "", "\n")
-	cnf, err := filepath.Abs("webserver/mysql-client.cnf")
+	cnf, err := filepath.Abs("webserver/generic-files/mysql/mysql-client.cnf")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -397,7 +397,7 @@ func TestMySQLClientAcceptsSelfSigned(t *testing.T) {
 // must, and must leave every other call alone. Skipped without Docker or the image.
 func TestMySQLClientWrapper(t *testing.T) {
 	image, _ := entrypointBlock(t, "", "\n")
-	sh, err := filepath.Abs("webserver/mysql-client.sh")
+	sh, err := filepath.Abs("webserver/generic-files/mysql/mysql-client.sh")
 	if err != nil {
 		t.Fatal(err)
 	}

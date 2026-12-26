@@ -21,7 +21,7 @@ func TestExtract(t *testing.T) {
 		}
 	}
 	for _, f := range []string{"entrypoint.sh", "install-php.sh", "healthcheck.sh", "node-install.sh"} {
-		fi, err := os.Stat(filepath.Join(d, f))
+		fi, err := os.Stat(filepath.Join(d, "generic-files", f))
 		if err != nil || fi.Mode()&0o111 == 0 {
 			t.Fatalf("%s not executable: %v %v", f, fi, err)
 		}
@@ -30,7 +30,7 @@ func TestExtract(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The healthcheck runs in the project folder; a project's own supervisord.conf there must not be read.
-	hc, _ := os.ReadFile(filepath.Join(d, "healthcheck.sh"))
+	hc, _ := os.ReadFile(filepath.Join(d, "generic-files", "healthcheck.sh"))
 	if !strings.Contains(string(hc), "supervisorctl -c /etc/supervisor/supervisord.conf ") {
 		t.Error("healthcheck.sh: supervisorctl must name its config")
 	}
