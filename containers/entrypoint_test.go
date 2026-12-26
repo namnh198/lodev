@@ -392,3 +392,30 @@ func TestMySQLClientAcceptsSelfSigned(t *testing.T) {
 		}
 	}
 }
+
+// wp-cli runs these clients with --no-defaults, so the option file cannot reach them: the wrapper
+// must, and must leave every other call alone. Skipped without Docker or the image.
+func TestMySQLClientWrapper(t *testing.T) {
+	image, _ := entrypointBlock(t, "", "\n")
+	sh, err := filepath.Abs("webserver/mysql-client.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := FS.ReadFile("webserver/Dockerfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range []string{"mariadb", "mariadb-check", "mariadb-dump"} {
+		if !regexp.MustCompile(`ln -s lodev-mysql-client /usr/local/bin/` + tool + `\s`).Match(b) {
+			t.Errorf("webserver/Dockerfile does not put the wrapper before %s", tool)
+		}
+		for arg, want := range map[string]string{"--no-defaults": "FALSE", "--help": "TRUE"} {
+			out, err := exec.Command("docker", "run", "--rm", "--entrypoint", "sh", "-v", sh+":/w/lodev-mysql-client:ro", image, "-c",
+				`ln -s /w/lodev-mysql-client "/usr/local/bin/$0" && exec "$0" "$1" --help`, tool, arg).CombinedOutput()
+			got := regexp.MustCompile(`(?m)^ssl-verify-server-cert\s+(\S+)`).FindStringSubmatch(string(out))
+			if err != nil || got == nil || got[1] != want {
+				t.Errorf("%s %s: ssl-verify-server-cert %v, want %s (%v)", tool, arg, got, want, err)
+			}
+		}
+	}
+}

@@ -69,6 +69,11 @@ COPY zz-lodev.ini /etc/lodev/zz-lodev.ini
 RUN mkdir -p /etc/lodev/php.d && touch /etc/lodev/php.d/prepend.php
 
 COPY mysql-client.cnf /etc/mysql/mariadb.conf.d/zz-lodev-client.cnf
+COPY mysql-client.sh /usr/local/bin/lodev-mysql-client
+RUN chmod +x /usr/local/bin/lodev-mysql-client \
+    && ln -s lodev-mysql-client /usr/local/bin/mariadb \
+    && ln -s lodev-mysql-client /usr/local/bin/mariadb-check \
+    && ln -s lodev-mysql-client /usr/local/bin/mariadb-dump
 COPY nginx-status.conf /etc/nginx/conf.d/lodev-status.conf
 COPY apache-status.conf /etc/apache2/conf-enabled/lodev-status.conf
 COPY apache-servername.conf /etc/apache2/conf-enabled/lodev-servername.conf
