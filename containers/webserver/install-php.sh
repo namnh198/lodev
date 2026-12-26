@@ -11,7 +11,7 @@ fi
 # php-pear (pecl) with the PHP packages, once the sury source is set up (apt picks the newest of Debian's and sury's).
 pkgs=(php-pear)
 for v in "$@"; do
-  for ext in fpm cli bcmath curl gd intl mbstring mysql soap sqlite3 xml zip imagick redis xdebug dev; do
+  for ext in fpm cli bcmath curl gd intl mbstring mysql soap sqlite3 xml zip apcu imagick mongodb redis xdebug dev; do
     pkgs+=("php$v-$ext")
   done
   # OPcache is built into PHP from 8.5; sury ships no php8.5-opcache.
