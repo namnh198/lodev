@@ -235,8 +235,8 @@ func parse(t *testing.T, b []byte) map[string]service {
 
 func TestSharedComposeStructure(t *testing.T) {
 	def := parse(t, must(t)(SharedCompose(defaultGlobal(t), home)))
-	if len(def) != 11 {
-		t.Fatalf("want 11 services, got %d", len(def))
+	if len(def) != 12 {
+		t.Fatalf("want 12 services, got %d", len(def))
 	}
 	if m := def["mariadb"]; m.Image != "mariadb:11.4" || !slices.Contains(m.Volumes, "lodev-mariadb:/var/lib/mysql") || m.Ports != nil {
 		t.Errorf("mariadb %+v", m)
@@ -554,12 +554,12 @@ func TestSharedComposeMountPaths(t *testing.T) {
 	g := defaultGlobal(t)
 	g.DataDir = "/data dir"
 	g.MountPaths = map[string]string{"mysql": "/ssd/mysql", "mariadb": "mariadb", "redis": "redis", "opensearch": "opensearch",
-		"elasticsearch": "elasticsearch", "rabbitmq": "rabbitmq", "mongodb": "mongodb"}
+		"elasticsearch": "elasticsearch", "valkey": "valkey", "rabbitmq": "rabbitmq", "mongodb": "mongodb"}
 	b := must(t)(SharedCompose(g, home))
 	svcs := parse(t, b)
 	for svc, want := range map[string]string{
 		"mysql": "/ssd/mysql:/var/lib/mysql", "mariadb": "/data dir/mariadb:/var/lib/mysql",
-		"redis": "/data dir/redis:/data", "opensearch": "/data dir/opensearch:/usr/share/opensearch/data",
+		"redis": "/data dir/redis:/data", "valkey": "/data dir/valkey:/data", "opensearch": "/data dir/opensearch:/usr/share/opensearch/data",
 		"elasticsearch": "/data dir/elasticsearch:/usr/share/elasticsearch/data", "rabbitmq": "/data dir/rabbitmq:/var/lib/rabbitmq", "mongodb": "/data dir/mongodb:/data/db",
 	} {
 		v := svcs[svc].Volumes
@@ -770,7 +770,7 @@ func TestSharedComposeHealthchecks(t *testing.T) {
 	}
 	want := map[string]string{
 		"traefik": "traefik healthcheck --ping", "mysql": "SHOW DATABASES;", "mariadb": "healthcheck.sh",
-		"redis": "redis-cli ping", "opensearch": "_cluster/health", "mailpit": "/mailpit readyz",
+		"redis": "redis-cli ping", "valkey": "valkey-cli ping", "opensearch": "_cluster/health", "mailpit": "/mailpit readyz",
 		"phpmyadmin": "http://127.0.0.1:80", "rabbitmq": "rabbitmq-diagnostics", "mongodb": "ping",
 		"mongo-express": "http://127.0.0.1:8081",
 	}
@@ -937,6 +937,16 @@ func TestSharedComposeElasticsearch(t *testing.T) {
 		!slices.Contains(es.Environment, "ES_JAVA_OPTS=-Xms512m -Xmx512m") || es.MemLimit != "1g" ||
 		!slices.Equal(es.Volumes, []string{"lodev-elasticsearch:/usr/share/elasticsearch/data"}) {
 		t.Errorf("elasticsearch %+v", es)
+	}
+}
+
+// REDIS_HOST names the cache service the project uses, as DB_HOST does for its database.
+func TestProjectComposeValkey(t *testing.T) {
+	in := projectInput("nginx")
+	in.Project.Services = []string{"mysql", "valkey"}
+	web := parse(t, must(t)(ProjectCompose(in)))["web"]
+	if !slices.Contains(web.Environment, "REDIS_HOST=valkey") {
+		t.Errorf("env %v", web.Environment)
 	}
 }
 

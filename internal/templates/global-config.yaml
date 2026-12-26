@@ -15,6 +15,7 @@ services:           # traefik is always on
   phpmyadmin: true
   mariadb: false     # opt-in: `lodev service enable mariadb`, or `services: [mariadb]` in a project
   elasticsearch: false # opt-in, for apps OpenSearch 2 rejects (Magento 2.4.4): `services: [elasticsearch]` in a project
+  valkey: false      # opt-in, instead of redis (Magento 2.4.8+): `services: [valkey]` in a project
   rabbitmq: false    # opt-in: `lodev service enable rabbitmq`, or `services: [rabbitmq]` in a project
   mongodb: false     # opt-in: `lodev service enable mongodb`, or `services: [mongodb]` in a project
   mongo-express: false # opt-in web UI at https://mongo.<tld>; also starts mongodb
@@ -27,6 +28,7 @@ versions:           # 8 | 8.0 | 8.0.36; only these keys
   redis: "7"        # redis:<v>-alpine
   opensearch: "2"
   elasticsearch: "7.17.28" # full versions only: Docker Hub has no 7 or 7.17 tag
+  valkey: "8"       # valkey/valkey:<v>-alpine; "9" for Magento 2.4.9
   rabbitmq: "4"     # rabbitmq:<v>-management
   mongodb: "8"      # mongo:<v>
 # node_version: "26"  # Node.js in the web image, installed with n: lts | latest | current | 26 | 22.11;

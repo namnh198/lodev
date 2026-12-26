@@ -112,7 +112,7 @@ lodev service start
 
 ## Other services in the project container
 
-- `REDIS_HOST=redis`
+- `REDIS_HOST=redis` (`valkey` when the project uses that service)
 - `OPENSEARCH_HOST=opensearch` (`elasticsearch` when the project uses that service)
 - `MAIL_HOST=mailpit`, `MAIL_PORT=1025`. PHP `mail()` goes to Mailpit.
 

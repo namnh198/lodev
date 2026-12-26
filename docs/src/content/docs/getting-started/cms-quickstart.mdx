@@ -59,7 +59,7 @@ lodev magento setup:upgrade
 lodev open
 ```
 
-`app/etc/env.php` must use the hosts `mysql`, `redis` and `opensearch`. See what `db-import` changes in [Commands](../usage/commands.md#magento-settings-after-db-import).
+`app/etc/env.php` must use the hosts `mysql`, `redis` (or [`valkey`](../configuration/shared-services.md#valkey-instead-of-redis)) and `opensearch`. See what `db-import` changes in [Commands](../usage/commands.md#magento-settings-after-db-import).
 
 </TabItem>
 </Tabs>

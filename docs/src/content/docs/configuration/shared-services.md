@@ -1,6 +1,6 @@
 ---
 title: "Customizing the shared services"
-description: "Tune the shared MySQL, Redis, OpenSearch, Elasticsearch and other services."
+description: "Tune the shared MySQL, Redis, Valkey, OpenSearch, Elasticsearch and other services."
 sidebar:
   label: Shared services
   order: 8
@@ -36,6 +36,28 @@ Change the shared services' settings, add services, and give them HTTPS routes.
 - Settings: `versions.elasticsearch` (a full version, Docker Hub has no `7` tag), `memory.elasticsearch`, `mount_paths.elasticsearch`.
 - Keep it on 7.x: Elasticsearch 8 rejects typed mappings too.
 - `lodev service enable`, and `lodev start` when it starts the service for a project, warn when `versions.elasticsearch` is 8 or newer, or `versions.opensearch` is 2 or newer.
+
+## Valkey instead of Redis
+
+- From 2.4.8 on, Magento's system requirements list Valkey, not Redis: Valkey 8 for 2.4.8, Valkey 9 for 2.4.9. Redis keeps working and stays lodev's default.
+- Valkey speaks the Redis protocol on the same port, `6379`.
+- Put `valkey` in the project's `services` in place of `redis` (not both), then `lodev restart`: `lodev config --remove-services=redis --add-services=valkey`.
+- `REDIS_HOST` in the project container is then `valkey`. Laravel reads it, unless the project's `.env` sets its own.
+- Both run side by side: projects on Redis are unaffected.
+- `lodev create` picks `valkey` instead of `redis` when the global config has `redis` off and `valkey` on.
+- Settings: `versions.valkey` (default `8`, one version for every project), `mount_paths.valkey`.
+- Valkey starts empty. It cannot read the data of `redis:7`, so do not point `mount_paths.valkey` at a Redis folder. Sessions and queued jobs left in Redis do not move.
+
+lodev does not edit Magento's `app/etc/env.php`. Point it at Valkey yourself, with Magento's `redis` options and the host `valkey`:
+
+```bash
+lodev magento setup:config:set \
+  --cache-backend=redis --cache-backend-redis-server=valkey --cache-backend-redis-db=0 \
+  --page-cache=redis --page-cache-redis-server=valkey --page-cache-redis-db=1 \
+  --session-save=redis --session-save-redis-host=valkey --session-save-redis-db=2
+```
+
+Magento 2.4.9 also has `valkey` options (2.4.8 has none). Do not use `--session-save=valkey`: 2.4.9 ignores its `--session-save-valkey-host` and writes `127.0.0.1`.
 
 ## Extra compose files
 

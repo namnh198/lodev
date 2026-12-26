@@ -33,6 +33,7 @@ services:           # traefik is always on
   phpmyadmin: true
   mariadb: false     # opt-in: `lodev service enable mariadb`, or `services: [mariadb]` in a project
   elasticsearch: false # opt-in, for apps OpenSearch 2 rejects (Magento 2.4.4): see Customizing the shared services
+  valkey: false      # opt-in, instead of redis (Magento 2.4.8+): `services: [valkey]` in a project
   rabbitmq: false    # opt-in: `lodev service enable rabbitmq`, or `services: [rabbitmq]` in a project
   mongodb: false     # opt-in: `lodev service enable mongodb`, or `services: [mongodb]` in a project
   mongo-express: false # opt-in web UI at https://mongo.test; also starts mongodb
@@ -48,6 +49,7 @@ versions:           # 8 | 8.0 | 8.0.36; only these keys
   redis: "7"        # redis:<v>-alpine
   opensearch: "2"     # built as lodev/opensearch:<v> with analysis-icu and analysis-phonetic (Smile ElasticSuite)
   elasticsearch: "7.17.28" # built as lodev/elasticsearch:<v>, same plugins; full versions only (no 7 tag)
+  valkey: "8"       # valkey/valkey:<v>-alpine; "9" for Magento 2.4.9
   rabbitmq: "4"     # rabbitmq:<v>-management
   mongodb: "8"      # mongo:<v>
 node_version: "26"  # Node.js in the web image, installed with n: lts | latest | current | 26 | 22.11;
@@ -63,7 +65,7 @@ use_docker_compose_system: false  # true = the system `docker compose` instead o
 use_docker_buildx_system: false   # true = the system `docker build` (buildx) instead of lodev's pinned one
 performance_mode: ""              # bind | none; "" = bind on macOS, none elsewhere (see Performance mode)
 data_dir: ~/.lodev/data           # project homes and mounted service data ("" = ~/.lodev/data)
-mount_paths:                      # optional, per service: mysql mariadb redis opensearch elasticsearch rabbitmq mongodb
+mount_paths:                      # optional, per service: mysql mariadb redis valkey opensearch elasticsearch rabbitmq mongodb
   mysql: /Volumes/SSD/mysql       # absolute, ~/..., or relative to data_dir (redis: redis = <data_dir>/redis)
 ```
 

@@ -494,7 +494,7 @@ func checkDisable(svcs []string, g *config.Global) error {
 	return nil
 }
 
-const volumesWarning = "This deletes all shared service data: MySQL, MariaDB, Redis, OpenSearch, Elasticsearch, RabbitMQ and MongoDB."
+const volumesWarning = "This deletes all shared service data: MySQL, MariaDB, Redis, Valkey, OpenSearch, Elasticsearch, RabbitMQ and MongoDB."
 
 // removeContainersByLabel removes the containers of the project named name without its compose file.
 func removeContainersByLabel(name string) error {
@@ -669,7 +669,7 @@ func init() {
 			return servicesCompose(sub...)
 		},
 	}
-	down.Flags().BoolVar(&volumes, "volumes", false, "also delete all shared service data (MySQL, MariaDB, Redis, OpenSearch, Elasticsearch, RabbitMQ, MongoDB)")
+	down.Flags().BoolVar(&volumes, "volumes", false, "also delete all shared service data (MySQL, MariaDB, Redis, Valkey, OpenSearch, Elasticsearch, RabbitMQ, MongoDB)")
 	down.Flags().BoolVar(&yes, "yes", false, "skip confirmation")
 
 	status := &cobra.Command{

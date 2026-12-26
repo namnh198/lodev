@@ -13,6 +13,14 @@ func TestSearchHost(t *testing.T) {
 	}
 }
 
+func TestRedisHost(t *testing.T) {
+	for svc, want := range map[string]string{"mysql": "redis", "redis": "redis", "valkey": "valkey"} {
+		if got := (&Project{Services: []string{svc}}).RedisHost(); got != want {
+			t.Errorf("services [%s]: %q, want %q", svc, got, want)
+		}
+	}
+}
+
 func TestDBPort(t *testing.T) {
 	g := &Global{}
 	g.Ports.MySQL, g.Ports.MariaDB = "3306", "3307"
@@ -59,6 +67,8 @@ func TestTypeServices(t *testing.T) {
 	}{
 		{"magento", on("mysql", "opensearch"), []string{"mysql", "redis", "opensearch"}},
 		{"magento", on("mariadb", "elasticsearch"), []string{"mariadb", "redis", "elasticsearch"}},
+		{"magento", on("mysql", "valkey", "opensearch"), []string{"mysql", "valkey", "opensearch"}},
+		{"laravel", on("mysql", "redis", "valkey"), []string{"mysql", "redis"}},
 		{"magento", on("mysql", "mariadb", "opensearch", "elasticsearch"), []string{"mysql", "redis", "opensearch"}}, // the first stays while on
 		{"magento", on(), []string{"mysql", "redis", "opensearch"}},                                                  // the second only when on
 		{"wordpress", on("mariadb"), []string{"mariadb"}},

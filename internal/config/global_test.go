@@ -29,7 +29,7 @@ func TestGlobalDefaultsWhenMissing(t *testing.T) {
 	if g.Ports.HTTP != 80 || g.Ports.HTTPS != 443 || g.Ports.Dashboard != 10999 || g.Ports.MySQL != "" {
 		t.Fatalf("%+v", g.Ports)
 	}
-	off := []string{"rabbitmq", "mariadb", "elasticsearch", "mongodb", "mongo-express"}
+	off := []string{"rabbitmq", "mariadb", "elasticsearch", "valkey", "mongodb", "mongo-express"}
 	for _, s := range Names(nil) {
 		if g.Services[s] == slices.Contains(off, s) {
 			t.Errorf("%s default = %v", s, g.Services[s])
@@ -129,7 +129,7 @@ func TestGlobalValidate(t *testing.T) {
 func TestGlobalVersions(t *testing.T) {
 	writeGlobal(t, "")
 	g, _ := LoadGlobal()
-	for svc, want := range map[string]string{"mysql": "mysql:8.0", "redis": "redis:7-alpine", "rabbitmq": "rabbitmq:4-management", "opensearch": "opensearchproject/opensearch:2"} {
+	for svc, want := range map[string]string{"mysql": "mysql:8.0", "redis": "redis:7-alpine", "valkey": "valkey/valkey:8-alpine", "rabbitmq": "rabbitmq:4-management", "opensearch": "opensearchproject/opensearch:2"} {
 		if got := g.Image(svc); got != want {
 			t.Errorf("%s: %s", svc, got)
 		}
@@ -322,8 +322,8 @@ func TestParseGlobalLegacyMountVolume(t *testing.T) {
 
 func TestValidateDataPaths(t *testing.T) {
 	for want, mutate := range map[string]func(g *Global){
-		`data_dir "data" must be an absolute path or start with ~/`:                                                             func(g *Global) { g.DataDir = "data" },
-		`mount_paths: unknown service "mailpit" (allowed: mysql, redis, opensearch, rabbitmq, mariadb, elasticsearch, mongodb)`: func(g *Global) { g.MountPaths = map[string]string{"mailpit": "/x"} },
+		`data_dir "data" must be an absolute path or start with ~/`:                                                                     func(g *Global) { g.DataDir = "data" },
+		`mount_paths: unknown service "mailpit" (allowed: mysql, redis, opensearch, rabbitmq, mariadb, elasticsearch, valkey, mongodb)`: func(g *Global) { g.MountPaths = map[string]string{"mailpit": "/x"} },
 	} {
 		g := defaultGlobal()
 		mutate(g)

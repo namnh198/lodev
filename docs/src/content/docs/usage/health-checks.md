@@ -55,6 +55,6 @@ Exceptions:
 Each shared service has its own check, for example:
 
 - `SHOW DATABASES` for MySQL
-- `redis-cli ping` for Redis
+- `redis-cli ping` for Redis, `valkey-cli ping` for Valkey
 - `_cluster/health` for OpenSearch
 - `readyz` for Mailpit

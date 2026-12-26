@@ -103,7 +103,7 @@ func describe(p *config.Project, g *config.Global, state func(string) string, ex
 		d.Services = append(d.Services, describedService{Name: "mongodb", Status: status(state("lodev-mongodb")),
 			InDocker: "mongodb:" + mongo.Port, Host: host, Image: g.RunImage("mongodb"), User: "root", Password: "root"})
 	}
-	for _, svc := range []string{"redis", "opensearch", "elasticsearch", "rabbitmq"} {
+	for _, svc := range []string{"redis", "valkey", "opensearch", "elasticsearch", "rabbitmq"} {
 		if !p.Uses(svc) {
 			continue
 		}

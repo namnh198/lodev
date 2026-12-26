@@ -21,7 +21,7 @@ type Service struct {
 // Services is the shared service catalog, in listing and flag order.
 var Services = []Service{
 	{Name: "mysql", DefaultVersion: "8.0", image: "mysql:%s", Port: "3306", DataTarget: "/var/lib/mysql", DefaultOn: true, Pair: "mariadb"},
-	{Name: "redis", DefaultVersion: "7", image: "redis:%s-alpine", Port: "6379", DataTarget: "/data", DefaultOn: true},
+	{Name: "redis", DefaultVersion: "7", image: "redis:%s-alpine", Port: "6379", DataTarget: "/data", DefaultOn: true, Pair: "valkey"},
 	{Name: "opensearch", DefaultVersion: "2", image: "opensearchproject/opensearch:%s", runImage: "lodev/opensearch:%s", Port: "9200",
 		DataTarget: "/usr/share/opensearch/data", DefaultOn: true, Pair: "elasticsearch"},
 	{Name: "mailpit", DefaultOn: true},
@@ -31,6 +31,7 @@ var Services = []Service{
 	// elasticsearch: Docker Hub has no 7 or 7.17 tag, only full versions.
 	{Name: "elasticsearch", DefaultVersion: "7.17.28", image: "elasticsearch:%s", runImage: "lodev/elasticsearch:%s", Port: "9200",
 		DataTarget: "/usr/share/elasticsearch/data", Pair: "opensearch"},
+	{Name: "valkey", DefaultVersion: "8", image: "valkey/valkey:%s-alpine", Port: "6379", DataTarget: "/data", Pair: "redis"},
 	{Name: "mongodb", DefaultVersion: "8", image: "mongo:%s", Port: "27017", DataTarget: "/data/db"},
 	{Name: "mongo-express"},
 }
@@ -83,6 +84,14 @@ func (p *Project) SearchHost() string {
 		return "elasticsearch"
 	}
 	return "opensearch"
+}
+
+// RedisHost is the shared Redis-protocol server p reaches: valkey when p uses it, else redis.
+func (p *Project) RedisHost() string {
+	if p.Uses("valkey") {
+		return "valkey"
+	}
+	return "redis"
 }
 
 // DBPort is the host port database db publishes ("" for none).

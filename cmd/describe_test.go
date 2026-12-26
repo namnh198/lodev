@@ -206,6 +206,14 @@ func TestDescribeSearchRunImage(t *testing.T) {
 	}
 }
 
+func TestDescribeValkey(t *testing.T) {
+	t.Setenv("LODEV_HOME", t.TempDir())
+	g, _ := config.LoadGlobal()
+	p := describeProject("nginx", "mysql", "valkey")
+	row := rowNamed(t, describeRows(p, g, func(string) string { return "running" }, nil), "valkey")
+	mustContain(t, strings.Join(row, " "), "valkey:6379", "valkey/valkey:8-alpine")
+}
+
 // describe shows the published port, else a direct address of a running database, else how to reach it.
 func TestDescribeDBHost(t *testing.T) {
 	oldProbe, oldIP := tcpReachable, containerIP
