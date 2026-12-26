@@ -118,11 +118,12 @@ func trustHint(goos, ca string) string {
 			"    Debian/Ubuntu: sudo cp " + ca + " /usr/local/share/ca-certificates/lodev.crt && sudo update-ca-certificates\n" +
 			"    Fedora/RHEL:   sudo cp " + ca + " /etc/pki/ca-trust/source/anchors/lodev.pem && sudo update-ca-trust\n" +
 			"    Arch:          sudo trust anchor --store " + ca + "\n" +
-			"  Chrome/Chromium (needs certutil: libnss3-tools / nss-tools):\n" +
-			`    certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n lodev -i ` + ca + "\n" +
+			"  Browsers (needs certutil: libnss3-tools / nss-tools): open each one once first, it creates its store.\n" +
+			"  Chrome/Chromium:\n" +
+			`    for d in ~/.pki/nssdb "${XDG_DATA_HOME:-$HOME/.local/share}/pki/nssdb"; do [ -f "$d/cert9.db" ] && certutil -d "sql:$d" -A -t "C,," -n lodev -i ` + ca + "; done\n" +
 			"  Firefox, each profile with a cert9.db:\n" +
-			`    for d in ~/.mozilla/firefox/*/ ~/snap/firefox/common/.mozilla/firefox/*/; do [ -f "$d/cert9.db" ] && certutil -d "sql:$d" -A -t "C,," -n lodev -i ` + ca + "; done\n" +
-			"  Or install mkcert (and certutil) and run `mkcert -install`: lodev then uses its CA.\n"
+			// find, not a glob: zsh aborts the whole loop when one folder is missing.
+			`    find ~/.mozilla/firefox ~/snap/firefox/common/.mozilla/firefox "${XDG_CONFIG_HOME:-$HOME/.config}/mozilla/firefox" -name cert9.db 2>/dev/null | while read -r f; do certutil -d "sql:${f%/*}" -A -t "C,," -n lodev -i ` + ca + "; done\n"
 		return h
 	case "windows":
 		h += "  Windows (as administrator):\n    certutil -addstore -f ROOT " + ca + "\n"

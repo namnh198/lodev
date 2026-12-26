@@ -257,13 +257,16 @@ func TestTrustHint(t *testing.T) {
 		"sudo cp " + ca + " /usr/local/share/ca-certificates/lodev.crt && sudo update-ca-certificates",
 		"sudo cp " + ca + " /etc/pki/ca-trust/source/anchors/lodev.pem && sudo update-ca-trust",
 		"sudo trust anchor --store " + ca,
-		`certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n lodev -i ` + ca,
-		"cert9.db",
-		"mkcert -install",
+		`for d in ~/.pki/nssdb "${XDG_DATA_HOME:-$HOME/.local/share}/pki/nssdb"; do`,
+		`find ~/.mozilla/firefox ~/snap/firefox/common/.mozilla/firefox "${XDG_CONFIG_HOME:-$HOME/.config}/mozilla/firefox" -name cert9.db`,
+		`[ -f "$d/cert9.db" ] && certutil -d "sql:$d" -A -t "C,," -n lodev -i ` + ca,
 	} {
 		if !strings.Contains(linux, want) {
 			t.Errorf("linux hint lacks %q:\n%s", want, linux)
 		}
+	}
+	if strings.Contains(linux, "mkcert -install") { // mkcert v1.4.4 misses the newer browser folders
+		t.Errorf("linux hint suggests mkcert -install:\n%s", linux)
 	}
 	if strings.Contains(linux, "security add-trusted-cert") {
 		t.Errorf("linux hint shows the macOS command:\n%s", linux)
