@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -365,5 +366,29 @@ func TestApacheServerName(t *testing.T) {
 	}
 	if strings.Contains(string(got), "AH00558") || !strings.Contains(string(got), "Syntax OK") {
 		t.Errorf("apache2ctl -t:\n%s", got)
+	}
+}
+
+// The image's MariaDB client must not verify the certificate: MySQL 8's is self-signed, and every
+// `mysql -hmysql` in the container would fail with ERROR 2026. Skipped without Docker or the image.
+func TestMySQLClientAcceptsSelfSigned(t *testing.T) {
+	b, err := FS.ReadFile("webserver/Dockerfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^COPY mysql-client\.cnf (\S+)$`).FindStringSubmatch(string(b))
+	if m == nil {
+		t.Fatal("webserver/Dockerfile does not copy mysql-client.cnf")
+	}
+	image, _ := entrypointBlock(t, "", "\n")
+	cnf, err := filepath.Abs("webserver/mysql-client.cnf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range []string{"mysql", "mysqldump", "mysqladmin", "mysqlcheck"} {
+		out, err := exec.Command("docker", "run", "--rm", "--entrypoint", tool, "-v", cnf+":"+m[1]+":ro", image, "--print-defaults").CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "--ssl-verify-server-cert=off") {
+			t.Errorf("%s: %v\n%s", tool, err, out)
+		}
 	}
 }

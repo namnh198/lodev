@@ -68,6 +68,7 @@ COPY zz-lodev.ini /etc/lodev/zz-lodev.ini
 # zz-lodev.ini prepends php.d/prepend.php: a placeholder so PHP runs in builds; the project mount hides it.
 RUN mkdir -p /etc/lodev/php.d && touch /etc/lodev/php.d/prepend.php
 
+COPY mysql-client.cnf /etc/mysql/mariadb.conf.d/zz-lodev-client.cnf
 COPY nginx-status.conf /etc/nginx/conf.d/lodev-status.conf
 COPY apache-status.conf /etc/apache2/conf-enabled/lodev-status.conf
 COPY apache-servername.conf /etc/apache2/conf-enabled/lodev-servername.conf

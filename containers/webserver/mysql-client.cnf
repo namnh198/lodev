@@ -1,0 +1,4 @@
+# MariaDB's client (11.4+) refuses the self-signed certificate MySQL 8 makes. Still encrypted, just not verified.
+# client-mariadb: a MySQL client does not know this option and would stop on it.
+[client-mariadb]
+ssl-verify-server-cert = off
