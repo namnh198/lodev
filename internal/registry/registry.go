@@ -64,15 +64,24 @@ func stale(e Entry) bool {
 	return err != nil
 }
 
+// Owner is the other folder registered under p's name, unless it is no lodev project any more.
+func (r Registry) Owner(p *config.Project) (path string, taken bool) {
+	e, ok := r[p.Name]
+	if !ok || SamePath(e.Path, p.Root) || stale(e) {
+		return "", false
+	}
+	return e.Path, true
+}
+
 // Conflict refuses p's name, a web domain or an extra host (its services' VIRTUAL_HOST) that another project uses.
 func (r Registry) Conflict(p *config.Project, extra ...string) error {
+	if path, taken := r.Owner(p); taken {
+		return fmt.Errorf("project name %q is already used by %s", p.Name, path)
+	}
 	for _, name := range r.Names() {
 		e := r[name]
 		if SamePath(e.Path, p.Root) || stale(e) {
 			continue
-		}
-		if name == p.Name {
-			return fmt.Errorf("project name %q is already used by %s", name, e.Path)
 		}
 		for _, d := range slices.Concat(p.WebDomains(), extra) {
 			if slices.Contains(e.Domains, d) {

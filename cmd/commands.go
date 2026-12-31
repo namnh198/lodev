@@ -55,10 +55,13 @@ func registerCustom(root *cobra.Command, wd string, quiet bool) []*cobra.Command
 			p = nil
 		}
 	}
+	// The commands still resolve in an unregistered copy, but none runs: p names the original's containers.
+	var copyErr error
 	projectRoot, projectType, isRegistered := "", "", false
 	if p != nil {
 		reg, _ := registry.Load()
 		projectRoot, projectType, isRegistered = p.Root, p.Type, registered(reg, p.Root)
+		copyErr = errIfCopy(p)
 	}
 	cmds, warnings := commands.Resolve(shippedCommands(), config.Home(), projectRoot, projectType, isRegistered, builtinNames(root))
 	for _, w := range warnings {
@@ -73,6 +76,9 @@ func registerCustom(root *cobra.Command, wd string, quiet bool) []*cobra.Command
 			Short:              c.Short,
 			DisableFlagParsing: true,
 			RunE: func(_ *cobra.Command, args []string) error {
+				if copyErr != nil {
+					return copyErr
+				}
 				if c.Kind == commands.Web {
 					return runWebCommand(c, p, projErr, args)
 				}
@@ -81,6 +87,9 @@ func registerCustom(root *cobra.Command, wd string, quiet bool) []*cobra.Command
 		}
 		if c.Complete != nil {
 			cc.ValidArgsFunction = func(_ *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+				if copyErr != nil {
+					return nil, cobra.ShellCompDirectiveDefault
+				}
 				return completeCustom(c, p, wd, args, toComplete)
 			}
 		}

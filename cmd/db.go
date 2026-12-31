@@ -28,7 +28,10 @@ var dbNameRe = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]*$`)
 // dbTargetFor picks the service (-s, else the project's database) and the database (--db-name or
 // the argument, else the project's).
 func dbTargetFor(args []string, service, name string) (dbTarget, error) {
-	p, _ := currentProject() // nil outside a project
+	p, err := currentProject() // nil outside a project
+	if errors.As(err, new(copyError)) {
+		return dbTarget{}, err
+	}
 	if service == "" {
 		switch {
 		case p != nil && p.DB() != "":

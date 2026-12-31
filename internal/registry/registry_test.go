@@ -40,6 +40,23 @@ func TestConflictStalePathTakenOver(t *testing.T) {
 	}
 }
 
+func TestOwner(t *testing.T) {
+	a := projectDir(t)
+	r := Registry{"shop": {Path: a}, "moved": {Path: t.TempDir()}}
+	if path, taken := r.Owner(project("shop", projectDir(t))); !taken || path != a {
+		t.Errorf("another live folder: %q %v", path, taken)
+	}
+	for what, p := range map[string]*config.Project{
+		"itself":      project("shop", a),
+		"a moved one": project("moved", projectDir(t)),
+		"unknown":     project("new", projectDir(t)),
+	} {
+		if path, taken := r.Owner(p); taken {
+			t.Errorf("%s: owned by %q", what, path)
+		}
+	}
+}
+
 func TestConflictDomain(t *testing.T) {
 	a := projectDir(t)
 	r := Registry{"a": {Path: a, Domains: []string{"x.test"}}}

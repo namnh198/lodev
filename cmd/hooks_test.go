@@ -499,7 +499,7 @@ func TestRemoveCopyRunsNoPreRemove(t *testing.T) {
 	original := t.TempDir()
 	writeFile(t, config.ProjectPath(original), shopConf)
 	calls, err := removeWithHooks(t, "hooks:\n  pre-remove: [\"php bin/console down\"]\n", true, nil, func() { register(t, "shop", original) })
-	if err == nil || !strings.HasPrefix(err.Error(), "refusing to delete") || len(calls) != 0 {
+	if err == nil || !strings.HasPrefix(err.Error(), "this folder is a copy of project shop ("+original+")") || len(calls) != 0 {
 		t.Errorf("copy: %q %v", calls, err)
 	}
 }

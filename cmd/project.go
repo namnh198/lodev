@@ -35,6 +35,8 @@ func typeServices(typ string) []string {
 	return config.TypeServices(typ, g)
 }
 
+// currentProject is the current folder's project; an unregistered copy of another project is an
+// error, since every command would act on the original's containers and database.
 func currentProject() (*config.Project, error) {
 	wd, err := os.Getwd()
 	if err != nil {
@@ -44,7 +46,14 @@ func currentProject() (*config.Project, error) {
 	if err != nil {
 		return nil, err
 	}
-	return config.LoadProject(root)
+	p, err := config.LoadProject(root)
+	if err != nil {
+		return p, err
+	}
+	if err := errIfCopy(p); err != nil {
+		return nil, err
+	}
+	return p, nil
 }
 
 // projectArg is the project named in args (looked up in the registry), or the current folder's.
@@ -1225,6 +1234,9 @@ func registerExisting(root string, yes bool) error {
 	}
 	p, err := config.LoadProject(root)
 	if err != nil {
+		return err
+	}
+	if err := errIfCopy(p); err != nil {
 		return err
 	}
 	ui.Warn(".lodev/config.yaml already exists: registering the project with it as it is")

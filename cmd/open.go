@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -61,7 +62,7 @@ func newURLCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			here, _ := currentProject() // nil outside a project
+			here, copyErr := currentProject() // nil outside a project
 			var target, path string
 			for _, a := range args {
 				p := &target
@@ -72,6 +73,9 @@ func newURLCmd() *cobra.Command {
 					return fmt.Errorf("give one target and one /path at most, in any order")
 				}
 				*p = a
+			}
+			if target == "" && errors.As(copyErr, new(copyError)) {
+				return copyErr
 			}
 			url, err := openTarget(target, reg, g, here)
 			if err != nil {
