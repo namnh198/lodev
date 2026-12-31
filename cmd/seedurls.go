@@ -40,12 +40,14 @@ func deferSeedURLs(g *config.Global, p *config.Project) error {
 	return os.WriteFile(f, nil, 0o644)
 }
 
+// seedURLsPending reports whether p's database still has another project's URLs.
+func seedURLsPending(g *config.Global, p *config.Project) bool {
+	_, err := os.Stat(seedURLsFile(g, p))
+	return err == nil
+}
+
 // dropSeedURLs forgets the note: p's database gets other data.
-func dropSeedURLs(p *config.Project) error {
-	g, err := config.LoadGlobal()
-	if err != nil {
-		return err
-	}
+func dropSeedURLs(g *config.Global, p *config.Project) error {
 	if err := os.Remove(seedURLsFile(g, p)); !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -54,8 +56,7 @@ func dropSeedURLs(p *config.Project) error {
 
 // moveSeedURLs moves the URLs deferSeedURLs noted to p's domain. A failure only warns: the site runs.
 func moveSeedURLs(g *config.Global, p *config.Project) error {
-	f := seedURLsFile(g, p)
-	if _, err := os.Stat(f); err != nil {
+	if !seedURLsPending(g, p) {
 		return nil
 	}
 	err := afterImport(p, dbTarget{p.DB(), p.DBName()})
@@ -70,5 +71,5 @@ func moveSeedURLs(g *config.Global, p *config.Project) error {
 		ui.Warn("seed: %v; lodev restart tries again", err)
 		return nil
 	}
-	return os.Remove(f)
+	return dropSeedURLs(g, p)
 }

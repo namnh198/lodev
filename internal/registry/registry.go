@@ -17,6 +17,9 @@ import (
 type Entry struct {
 	Path    string   `json:"path"`
 	Domains []string `json:"domains"`
+	// CopyOf is the project lodev create --from copied: this one's own name is only in its
+	// git-ignored config.local.yaml, so the registry remembers what it is when that file is lost.
+	CopyOf string `json:"copy_of,omitempty"`
 }
 
 type Registry map[string]Entry
@@ -64,6 +67,16 @@ func stale(e Entry) bool {
 	return err != nil
 }
 
+// At is the entry of the project in the folder root, and its name.
+func (r Registry) At(root string) (name string, e Entry, ok bool) {
+	for name, e := range r {
+		if SamePath(e.Path, root) {
+			return name, e, true
+		}
+	}
+	return "", Entry{}, false
+}
+
 // Owner is the other folder registered under p's name, unless it is no lodev project any more.
 func (r Registry) Owner(p *config.Project) (path string, taken bool) {
 	e, ok := r[p.Name]
@@ -96,13 +109,14 @@ func (r Registry) Conflict(p *config.Project, extra ...string) error {
 // same folder (a renamed `name:`).
 func (r Registry) Put(p *config.Project, extra ...string) []string {
 	var dropped []string
+	_, was, _ := r.At(p.Root)
 	for name, e := range r {
 		if SamePath(e.Path, p.Root) && name != p.Name {
 			delete(r, name)
 			dropped = append(dropped, name)
 		}
 	}
-	r[p.Name] = Entry{Path: p.Root, Domains: slices.Concat(p.WebDomains(), extra)}
+	r[p.Name] = Entry{Path: p.Root, Domains: slices.Concat(p.WebDomains(), extra), CopyOf: was.CopyOf}
 	return dropped
 }
 

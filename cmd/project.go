@@ -98,8 +98,9 @@ func registered(reg registry.Registry, root string) bool {
 	return false
 }
 
-// registerProject adds p to the registry, refusing a name or domain another project uses.
-func registerProject(p *config.Project) error {
+// registerProject adds p to the registry, as a copy of the project copyOf unless that is empty,
+// refusing a name or domain another project uses.
+func registerProject(p *config.Project, copyOf string) error {
 	reg, err := registry.Load()
 	if err != nil {
 		return err
@@ -108,6 +109,11 @@ func registerProject(p *config.Project) error {
 		return err
 	}
 	reg.Put(p)
+	if copyOf != "" {
+		e := reg[p.Name]
+		e.CopyOf = copyOf
+		reg[p.Name] = e
+	}
 	return reg.Save()
 }
 
@@ -512,11 +518,6 @@ func start(p *config.Project, rebuild startOpts) error {
 	var seeded []string
 	if seeding {
 		seeded = seedEmptyDBs(p, seed)
-	}
-	if slices.Contains(seeded, p.DB()) && foreignSeed(p, seed) {
-		if err := deferSeedURLs(g, p); err != nil {
-			return err
-		}
 	}
 	if p.Webserver != "none" {
 		if err := writeWebserverConf(p); err != nil {
@@ -987,7 +988,7 @@ func init() {
 				if err := confirmRepoCommands(p, createYes); err != nil {
 					return err
 				}
-				return registerProject(p)
+				return registerProject(p, "")
 			})
 			if err != nil {
 				return err
@@ -1259,7 +1260,7 @@ func registerExisting(root string, yes bool) error {
 	if err := confirmRepoCommands(p, yes); err != nil {
 		return err
 	}
-	if err := registerProject(p); err != nil {
+	if err := registerProject(p, ""); err != nil {
 		return err
 	}
 	ui.Success("Registered %s (%s, PHP %s, %s)\nRun: lodev start", p.Name, p.Type, p.PHP, p.Webserver)

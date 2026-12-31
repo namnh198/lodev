@@ -100,7 +100,7 @@ func syncProjectRoutes() error {
 // writeRoutesFromCompose writes the route file of the project at root and returns the name it is
 // under, the config's (empty when the config does not load).
 func writeRoutesFromCompose(root string) (string, error) {
-	p, err := config.LoadProject(root)
+	p, err := loadOwn(root)
 	if err != nil {
 		return "", err
 	}

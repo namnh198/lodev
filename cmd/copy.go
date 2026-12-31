@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -21,7 +22,11 @@ import (
 type copyError struct{ root, name, path string }
 
 func (e copyError) Error() string {
-	return fmt.Sprintf("%s is a copy of project %s (%s): run lodev create --from=%s in it to give it its own name", e.root, e.name, e.path, e.name)
+	original := e.name
+	if e.path != "" {
+		original += " (" + e.path + ")"
+	}
+	return fmt.Sprintf("%s is a copy of project %s: run lodev create --from=%s in it to give it its own name", e.root, original, e.name)
 }
 
 // loadOwn is config.LoadProject for every command that acts on containers or databases: a folder
@@ -38,11 +43,21 @@ func loadOwn(root string) (*config.Project, error) {
 	return p, nil
 }
 
-// errIfCopy returns a copyError when p's name is registered to another folder that still exists.
+// errIfCopy returns a copyError when p's name is another folder's that still exists, or when p is
+// registered as a copy and lost the name it had.
 func errIfCopy(p *config.Project) error {
 	reg, err := registry.Load()
 	if err != nil {
 		return err
+	}
+	if own, e, _ := reg.At(p.Root); e.CopyOf != "" && p.Name != own {
+		over, err := config.OverriddenKeys(p.Root)
+		if err != nil {
+			return err
+		}
+		if over["name"] == "" { // set there, it is a new name its user gave it
+			return copyError{p.Root, e.CopyOf, reg[e.CopyOf].Path}
+		}
 	}
 	if path, taken := reg.Owner(p); taken {
 		return copyError{p.Root, p.Name, path}
@@ -57,21 +72,22 @@ func createFrom(root, from, name string, yes bool) error {
 	if err != nil {
 		return err
 	}
-	e, ok := reg[from]
-	if !ok {
+	e, live := reg[from]
+	own, was, known := reg.At(root)
+	if !live && was.CopyOf != from { // a copy outlives its original, and can still be repaired
 		return fmt.Errorf("unknown project %q (see: lodev list)", from)
 	}
-	if registry.SamePath(e.Path, root) {
+	if live && registry.SamePath(e.Path, root) {
 		return fmt.Errorf("this folder is project %s itself: run lodev create --from=%s in the copy", from, from)
 	}
 	if err := errIfInside(root, from); err != nil {
 		return err
 	}
-	for own, r := range reg {
-		if !registry.SamePath(r.Path, root) {
-			continue
-		}
-		// Registered: only a copy that lost its name, or all of .lodev, has something to repair.
+	// Through a link, the copy's name would be written into the original.
+	if fi, err := os.Lstat(filepath.Join(root, ".lodev")); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
+		return fmt.Errorf(".lodev is a symlink, and a copy needs a folder of its own: delete the link, then run lodev create --from=%s again", from)
+	}
+	if known { // only a copy that lost its name, or all of .lodev, has something to repair
 		if p, err := config.LoadProject(root); err == nil && p.Name == own {
 			return errors.New("already initialized (.lodev/config.yaml exists)")
 		}
@@ -97,8 +113,16 @@ func createFrom(root, from, name string, yes bool) error {
 	if path, taken := reg.Owner(&config.Project{Name: name, Root: root}); taken {
 		return fmt.Errorf("project name %q is already used by %s; pick another with --name", name, path)
 	}
-	if err := copyMissing(e.Path, root, from, name); err != nil {
-		return err
+	ed := copyEdit{from: from, name: name, own: host, others: append(reg.Names(), name)}
+	if live {
+		src, err := config.LoadProject(e.Path)
+		if err != nil {
+			return err
+		}
+		ed.domain = src.Domains[0]
+		if err := copyMissing(e.Path, root, ed); err != nil {
+			return err
+		}
 	}
 	p, err := config.LoadProject(root)
 	if err != nil {
@@ -124,10 +148,12 @@ func createFrom(root, from, name string, yes bool) error {
 	for _, d := range dropped {
 		ui.Warn("domain %s belongs to %s and was left out; if this copy needs one like it, add it to domains in .lodev/config.local.yaml", d, from)
 	}
-	if err := copyAppConfig(e.Path, p, from); err != nil {
-		return err
+	if live {
+		if err := copyAppConfig(e.Path, p, ed); err != nil {
+			return err
+		}
 	}
-	if err := warnContainers(p, from); err != nil {
+	if err := warnContainers(p, ed); err != nil {
 		return err
 	}
 	if err := checkOwnDB(p); err != nil { // start refuses it; the fix can wait until then
@@ -136,7 +162,7 @@ func createFrom(root, from, name string, yes bool) error {
 	if err := confirmRepoCommands(p, yes); err != nil {
 		return err
 	}
-	if err := registerProject(p); err != nil {
+	if err := registerProject(p, from); err != nil {
 		return err
 	}
 	ui.Success("Registered %s (%s, PHP %s, %s), a copy of %s with its own database %s\nRun: lodev start", p.Name, p.Type, p.PHP, p.Webserver, from, p.DBName())
@@ -159,24 +185,38 @@ func errIfInside(root, from string) error {
 // generatedCompose are the compose files start writes: they name the project's containers.
 var generatedCompose = []string{"lodev.compose-base.yml", "lodev.compose-full.yml"}
 
-// copyMissing copies each file of project from's .lodev folder that root lacks, with the containers
-// it names renamed to the copy's. A branch with its own .lodev/ keeps its deletions: of the source's
-// files it only gets those git does not have.
-func copyMissing(srcRoot, root, from, name string) error {
-	src, dst := filepath.Join(srcRoot, ".lodev"), filepath.Join(root, ".lodev")
-	var tracked []string
-	if _, err := os.Stat(config.ProjectPath(root)); err == nil {
-		tracked = gitTracked(srcRoot)
-	}
-	if err := os.MkdirAll(dst, 0o755); err != nil {
+// copyMissing copies each file of the project folder src's .lodev that root lacks, pointed at the
+// copy by ed. What git tracks there is copied as it is, since a commit of it reaches the original,
+// and only to a branch without its own .lodev/: one that has it deleted what it lacks.
+func copyMissing(src, root string, ed copyEdit) error {
+	from, to := filepath.Join(src, ".lodev"), filepath.Join(root, ".lodev")
+	tracked := gitTracked(src)
+	_, err := os.Stat(config.ProjectPath(root))
+	branchHas := err == nil
+	if err := os.MkdirAll(to, 0o755); err != nil {
 		return err
 	}
-	return walkTree(src, func(path, rel string, d fs.DirEntry) error {
-		if slices.Contains(generatedCompose, rel) || slices.Contains(tracked, ".lodev/"+rel) {
+	write := func(rel string) error {
+		path := filepath.Join(from, filepath.FromSlash(rel))
+		fi, err := os.Stat(path)
+		if err != nil {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(tracked, ".lodev/"+rel) {
+			b = ed.apply(b)
+		}
+		return os.WriteFile(filepath.Join(to, filepath.FromSlash(rel)), b, fi.Mode().Perm())
+	}
+	err = walkTree(from, func(path, rel string, d fs.DirEntry) error {
+		if slices.Contains(generatedCompose, rel) || branchHas && slices.Contains(tracked, ".lodev/"+rel) || !branchHas && rel == "config.yaml" {
 			return nil
 		}
-		to := filepath.Join(dst, filepath.FromSlash(rel))
-		have, err := os.Lstat(to)
+		dst := filepath.Join(to, filepath.FromSlash(rel))
+		have, err := os.Lstat(dst)
 		switch {
 		case err == nil && d.IsDir() && !have.IsDir(): // a symlink: never write through it
 			return fs.SkipDir
@@ -185,26 +225,29 @@ func copyMissing(srcRoot, root, from, name string) error {
 		case !errors.Is(err, fs.ErrNotExist):
 			return err
 		}
-		if d.Type()&fs.ModeSymlink != 0 {
+		if d.Type()&fs.ModeSymlink != 0 && rel != ".env" { // lodev dotenv set would write through that one
+			if ok, _ := filepath.Match("config.*.yaml", rel); ok { // lodev does not read a linked override
+				return nil
+			}
 			t, err := os.Readlink(path)
 			if err != nil {
 				return err
 			}
-			return os.Symlink(t, to)
-		}
-		fi, err := d.Info()
-		if err != nil {
-			return err
+			return os.Symlink(t, dst)
 		}
 		if d.IsDir() {
-			return os.Mkdir(to, fi.Mode().Perm()|0o700)
+			fi, err := d.Info()
+			if err != nil {
+				return err
+			}
+			return os.Mkdir(dst, fi.Mode().Perm()|0o700)
 		}
-		b, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(to, ownContainers(b, from, name), fi.Mode().Perm())
+		return write(rel)
 	})
+	if err != nil || branchHas {
+		return err
+	}
+	return write("config.yaml") // last: it marks a complete .lodev/ for a run after a failed one
 }
 
 // gitTracked lists the .lodev files git tracks in root, as .lodev/<path>; none without git.
@@ -216,27 +259,86 @@ func gitTracked(root string) []string {
 	return strings.Split(string(out), "\x00")
 }
 
-// containersOf matches the containers of project name; the last group keeps lodev-shop-web-web,
-// project shop-web's, from matching shop.
-func containersOf(name string) *regexp.Regexp {
-	return regexp.MustCompile(`lodev-` + regexp.QuoteMeta(name) + `-(web|varnish)([^a-z0-9-]|$)`)
+// copyEdit points a file of project from at its copy name: its containers (lodev-<from>-web, those
+// of its extra services) and its first domain, subdomains included.
+type copyEdit struct {
+	from, name  string
+	domain, own string   // the first domain of from ("" when from is gone) and of the copy
+	others      []string // projects whose containers can start the same: lodev-shop-admin-web is not shop's
 }
 
-// ownContainers is data with the containers of project from renamed to those of its copy name.
-func ownContainers(data []byte, from, name string) []byte {
-	return containersOf(from).ReplaceAll(data, []byte("lodev-"+name+"-${1}${2}"))
+func (ed copyEdit) apply(data []byte) []byte {
+	prefix := "lodev-" + ed.from
+	data = ed.containers().ReplaceAllFunc(data, func(m []byte) []byte {
+		if ed.foreign(string(m)) {
+			return m
+		}
+		return []byte("lodev-" + ed.name + strings.TrimPrefix(string(m), prefix))
+	})
+	return replaceHost(data, ed.domain, ed.own)
 }
 
-// warnContainers names the files the copy already had that send traffic to the original's containers.
-func warnContainers(p *config.Project, from string) error {
-	re := containersOf(from)
+func (ed copyEdit) containers() *regexp.Regexp {
+	return regexp.MustCompile(`lodev-` + regexp.QuoteMeta(ed.from) + `-[a-z0-9_-]+`)
+}
+
+// foreign reports whether container is that of another project whose name starts with from's.
+func (ed copyEdit) foreign(container string) bool {
+	return slices.ContainsFunc(ed.others, func(n string) bool {
+		return strings.HasPrefix(n, ed.from+"-") && strings.HasPrefix(container, "lodev-"+n+"-")
+	})
+}
+
+// replaceHost replaces the host old, also as the end of a subdomain, but not inside a longer name
+// (myshop.test, shop.test.au).
+func replaceHost(data []byte, old, new string) []byte {
+	if old == "" {
+		return data
+	}
+	label := func(c byte) bool {
+		return c == '-' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+	}
+	var out []byte
+	for {
+		i := bytes.Index(data, []byte(old))
+		if i < 0 {
+			return append(out, data...)
+		}
+		rest := data[i+len(old):]
+		longer := i > 0 && label(data[i-1]) || len(rest) > 0 && label(rest[0]) || len(rest) > 1 && rest[0] == '.' && label(rest[1])
+		out = append(out, data[:i]...)
+		if longer {
+			out = append(out, old...)
+		} else {
+			out = append(out, new...)
+		}
+		data = rest
+	}
+}
+
+var containerNameRe = regexp.MustCompile(`container_name:\s*["']?([A-Za-z0-9_.-]+)`)
+
+// warnContainers names what still points at the original's containers in the files the copy had,
+// or that git tracks, and a fixed container_name, which only one of the two can use.
+func warnContainers(p *config.Project, ed copyEdit) error {
 	check := func(rel string) error {
 		data, err := os.ReadFile(filepath.Join(p.Root, rel))
 		if err != nil {
 			return err
 		}
-		if m := re.FindSubmatch(data); m != nil {
-			ui.Warn("%s names a container of %s: change lodev-%[2]s-%[3]s to lodev-%[4]s-%[3]s", rel, from, m[1], p.Name)
+		for _, m := range ed.containers().FindAll(data, -1) {
+			if !ed.foreign(string(m)) {
+				ui.Warn("%s names a container of %s: change %s to lodev-%s%s", rel, ed.from, m, p.Name, strings.TrimPrefix(string(m), "lodev-"+ed.from))
+				break
+			}
+		}
+		if ok, _ := regexp.MatchString(`\.compose\.ya?ml$`, rel); !ok {
+			return nil
+		}
+		for _, m := range containerNameRe.FindAllSubmatch(data, -1) {
+			if !strings.Contains(string(m[1]), p.Name) {
+				ui.Warn("%s: container_name %s can exist only once: give this copy another", rel, m[1])
+			}
 		}
 		return nil
 	}
@@ -271,6 +373,9 @@ func copyDomains(domains []string, name, tld string) (kept, dropped []string) {
 
 // setLocalName writes the copy's name and domains to its git-ignored config.local.yaml.
 func setLocalName(root, name string, domains []string) error {
+	if fi, err := os.Lstat(localConfigPath(root)); err == nil && !fi.Mode().IsRegular() {
+		return errors.New(".lodev/config.local.yaml is not a file of its own: replace the link with one, then run lodev create --from again")
+	}
 	d, err := config.OpenDoc(localConfigPath(root))
 	if err != nil {
 		return err

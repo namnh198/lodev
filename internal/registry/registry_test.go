@@ -40,6 +40,23 @@ func TestConflictStalePathTakenOver(t *testing.T) {
 	}
 }
 
+// A copy stays a copy when it is registered again, also under another name.
+func TestPutKeepsCopyOf(t *testing.T) {
+	d := projectDir(t)
+	r := Registry{"wt": {Path: d, CopyOf: "shop"}}
+	r.Put(project("wt", d, "wt.test"))
+	if r["wt"].CopyOf != "shop" || !slices.Equal(r["wt"].Domains, []string{"wt.test"}) {
+		t.Errorf("%+v", r)
+	}
+	r.Put(project("wt2", d, "wt2.test"))
+	if name, e, ok := r.At(d); !ok || name != "wt2" || e.CopyOf != "shop" {
+		t.Errorf("%s %+v %v", name, e, ok)
+	}
+	if _, _, ok := r.At(projectDir(t)); ok {
+		t.Error("an unknown folder is registered")
+	}
+}
+
 func TestOwner(t *testing.T) {
 	a := projectDir(t)
 	r := Registry{"shop": {Path: a}, "moved": {Path: t.TempDir()}}

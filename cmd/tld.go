@@ -48,6 +48,10 @@ func retargetTLD(oldTLD, newTLD string, out io.Writer) error {
 	var moves []tldMove
 	var skipped []string
 	for _, name := range reg.Names() {
+		// Its restart would stop the original.
+		if _, err := loadOwn(reg[name].Path); errors.As(err, new(copyError)) {
+			return fmt.Errorf("project %s: %w", name, err)
+		}
 		m, err := planTLDMove(name, reg[name].Path, oldTLD, newTLD)
 		if errors.Is(err, fs.ErrNotExist) {
 			ui.Warn("skipped %s: %s is gone (its /etc/hosts entry moves anyway)", name, config.ProjectPath(reg[name].Path))
@@ -64,7 +68,9 @@ func retargetTLD(oldTLD, newTLD string, out io.Writer) error {
 		if err := m.write(); err != nil {
 			return err
 		}
-		reg[m.name] = m.entry(reg[m.name].Domains, oldTLD, newTLD)
+		e := m.entry(reg[m.name].Domains, oldTLD, newTLD)
+		e.CopyOf = reg[m.name].CopyOf
+		reg[m.name] = e
 	}
 	for _, name := range skipped { // no config to read: move what the registry remembers
 		e := reg[name]

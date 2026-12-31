@@ -28,7 +28,7 @@ lodev restart --seed-snapshot=~/.lodev/snapshots/shop/wt   # ...loaded into the 
 
 ## What `create --from` writes
 
-- `.lodev/`: each file of the original's that this folder lacks. Files already there, such as the branch's own, are kept, and a branch with its own `.lodev/` does not get back files it deleted. In a copied file, `lodev-shop-web` and `lodev-shop-varnish` become the copy's containers; in a kept one, lodev warns.
+- `.lodev/`: each file of the original's that this folder lacks. Files already there, such as the branch's own, are kept, and a branch with its own `.lodev/` does not get back files it deleted. Copied files point at the copy: the original's containers (`lodev-shop-web`, `lodev-shop-solr-1`) and first domain, with its subdomains, are replaced. Files git tracks are copied as they are, since a commit would reach the original; lodev warns about containers they name.
 - `.lodev/config.local.yaml`: the copy's `name` and `domains`. Git ignores it, so the branch stays clean.
   - The first domain becomes `<name>.<tld>`; `en.shop.test` becomes `en.shop-feature.test`.
   - A domain that is not under the first one stays the original's, with a warning.
@@ -37,14 +37,17 @@ lodev restart --seed-snapshot=~/.lodev/snapshots/shop/wt   # ...loaded into the 
 
 | Type | File | Changed values |
 |---|---|---|
-| Magento | `app/etc/env.php` | database name (another database in a second connection is kept), cache `id_prefix` |
+| Magento | `app/etc/env.php` | database name (another database in a second connection is kept), cache `id_prefix` (a warning when Redis is used without one) |
 | WordPress | `wp-config.php` in the docroot, or one level up | `DB_NAME` |
-| Laravel | `.env` | `APP_URL`, `REDIS_PREFIX` (the container's `DB_DATABASE` already wins) |
+| Laravel | `.env` | `APP_URL`, `REDIS_PREFIX`, the database in `DB_URL` (the container's `DB_DATABASE` already wins) |
+
+The original's first domain is replaced in these files too, such as in `SESSION_DOMAIN` or `WP_HOME`.
 
 `lodev start` and `restart` stop in a copy that would use another database, before any hook can change the original's data:
 
 - `env.php` or `wp-config.php` names another one. In a committed `wp-config.php`, use `getenv('DB_DATABASE')`: it is right in every copy.
 - `DB_DATABASE` in `environment:`, `.lodev/.env` or `~/.lodev/.env` is another one: `lodev dotenv set --db-database=shop_feature` sets the copy's own.
+- Laravel's `DB_URL` or `DATABASE_URL` names another one on lodev's MySQL or MariaDB.
 - Laravel's `bootstrap/cache/config.php` was cached with another project's (`cp -R` after `artisan optimize`): delete it.
 
 `vendor/`, `node_modules/` and media are not copied: install them in the copy.
@@ -59,10 +62,10 @@ cd .. && git worktree remove shop-feature
 ## Limits
 
 - Git does not work in the copy's web container: a worktree's `.git` names a folder on your machine. Run git on the host.
-- An [extra service](../extending/extra-services.md) with a `VIRTUAL_HOST` keeps the original's host, so `lodev start` stops and names the conflict. Change the host in the copy.
-- nginx rules that name a domain (`map $http_host`) do not know the copy's domains.
+- An [extra service](../extending/extra-services.md) keeps a fixed `container_name`, and a `VIRTUAL_HOST` that is not under the original's first domain. Only one project can use them: change them in the copy (lodev names them).
+- Committed files that name a domain, such as an nginx `map $http_host`, do not know the copy's domains.
 - RabbitMQ queues are shared, unless the app uses a virtual host of its own.
-- `WP_HOME`, `WP_SITEURL` and Redis prefix constants in `wp-config.php` are copied as they are.
+- Redis prefix constants in `wp-config.php` are copied as they are.
 - Bedrock keeps its database name in its own `.env`: change it by hand.
 - A worktree inside the original's folder that has no `.lodev/` counts as the original until you run `lodev create --from`.
 
@@ -73,4 +76,4 @@ Containers and databases are named after the project's `name`, so a copy with th
 - In such a folder, commands that use the project of the current folder stop: `... is a copy of project shop (...)`. Run `lodev create --from` there.
 - That covers `exec`, `ssh`, `logs`, `stop`, `remove`, `db-export`, `db-import`, `snapshot`, `describe`, `xdebug`, `dotenv`, `phpstorm`, `url` and every [custom command](../extending/custom-commands.md) (`lodev composer`, `lodev magento`, `lodev tableplus`...).
 - Another project you name on the command line still works: `lodev stop other`.
-- A copy that lost its `config.local.yaml` or `.lodev/` (`git clean -fdx` deletes them) has the original's name again, and the same commands stop, also with its name (`lodev stop shop-feature`). `lodev create --from` repairs it: same name, same database.
+- A copy that lost its `config.local.yaml` or `.lodev/` (`git clean -fdx` deletes them) has the original's name again, and the same commands stop, also with its name (`lodev stop shop-feature`). `lodev create --from` repairs it: same name, same database, also when the original is no longer in `lodev list`.

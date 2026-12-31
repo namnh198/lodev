@@ -269,7 +269,11 @@ func newDBImportCmd() *cobra.Command {
 				return nil
 			}
 			if !t.mongo() { // this data's URLs count now, not those of a seed before it
-				if err := dropSeedURLs(p); err != nil {
+				g, err := config.LoadGlobal()
+				if err != nil {
+					return err
+				}
+				if err := dropSeedURLs(g, p); err != nil {
 					return err
 				}
 			}

@@ -109,13 +109,70 @@ func TestWordpressAfterImport(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := []string{`wp search-replace (\\?/\\?/)www\.example\.com(?![A-Za-z0-9-]|\.[A-Za-z0-9]|:[0-9]) ${1}blog.test --regex` +
-			" --all-tables-with-prefix --skip-columns=guid --skip-plugins --skip-themes --report-changed-only"}
+		swap := `wp search-replace (\\?/\\?/)www\.example\.com(?![A-Za-z0-9-]|\.[A-Za-z0-9]|:[0-9]) ${1}blog.test --regex `
+		flags := " --skip-columns=guid --skip-plugins --skip-themes --report-changed-only"
+		want := []string{swap + "--all-tables-with-prefix --skip-tables=wp_options" + flags, swap + "wp_options" + flags}
 		if !slices.Equal(*web, want) {
 			t.Errorf("DB_HOST %s: web %q", host, *web)
 		}
 		mustContain(t, o.String(), "WordPress: URLs → https://blog.test")
 		mustContain(t, e.String(), "WordPress: search-replace")
+	}
+}
+
+// home and siteurl say what to replace: a run that stops before the end must leave them for the next.
+func TestWordpressOptionsLast(t *testing.T) {
+	stubWordpress(t, true, wordpressConf(), "http://www.example.com", 0)
+	var tables []string
+	dockerRunTo = func(_ io.Writer, a ...string) error {
+		tables = append(tables, map[bool]string{true: "options", false: "rest"}[slices.Contains(a, "wp_options")])
+		return nil
+	}
+	_, _, restore := ui.Capture(false)
+	defer restore()
+	if err := wordpressAfterImport(wordpressProject(), dbTarget{"mysql", "blog"}); err != nil || !slices.Equal(tables, []string{"rest", "rest", "rest", "options", "options", "options"}) {
+		t.Errorf("%q %v", tables, err)
+	}
+}
+
+// wp looks for WordPress in the project folder and above, never in a docroot below it.
+func TestWordpressPath(t *testing.T) {
+	for name, c := range map[string]struct {
+		files []string
+		want  bool
+	}{
+		"core in the docroot": {[]string{"web/wp-load.php"}, true},
+		"wp-cli.yml knows it": {[]string{"web/wp-load.php", "wp-cli.yml"}, false},
+		"bedrock":             {[]string{"web/wp/wp-load.php", "wp-cli.yml"}, false},
+		"no core there":       {nil, false},
+	} {
+		stubWordpress(t, true, wordpressConf(), "https://www.example.com", 0)
+		p := wordpressProject()
+		p.Root, p.Docroot = t.TempDir(), "web"
+		for _, f := range c.files {
+			writeFile(t, filepath.Join(p.Root, f), "x")
+		}
+		var with, runs int
+		count := func(a []string) {
+			if slices.Contains(a, "wp") || slices.Contains(a, "/usr/local/bin/wp") {
+				runs++
+				if slices.Contains(a, "--path=web") {
+					with++
+				}
+			}
+		}
+		out, to := dockerOutput, dockerRunTo
+		dockerOutput = func(a ...string) (string, error) { // the key is last for the stub
+			count(a)
+			return out(slices.DeleteFunc(slices.Clone(a), func(s string) bool { return s == "--path=web" })...)
+		}
+		dockerRunTo = func(w io.Writer, a ...string) error { count(a); return to(w, a...) }
+		_, _, restore := ui.Capture(false)
+		err := wordpressAfterImport(p, dbTarget{"mysql", "blog"})
+		restore()
+		if err != nil || runs != 5 || with != map[bool]int{true: runs, false: 0}[c.want] {
+			t.Errorf("%s: %d of %d runs with --path, %v", name, with, runs, err)
+		}
 	}
 }
 

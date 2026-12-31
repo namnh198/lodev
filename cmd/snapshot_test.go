@@ -900,6 +900,53 @@ func TestStartMovesSeedURLsLater(t *testing.T) {
 	}
 }
 
+// The note about another project's URLs belongs to the SQL data: it comes and goes with it.
+func TestSeedURLsFollowTheData(t *testing.T) {
+	p, _, _, _ := seedStart(t, map[string]bool{"mysql": true, "mongodb": true})
+	p.Type, p.PerformanceMode, p.Hooks = "magento", "none", nil
+	g, _ := config.LoadGlobal()
+	pending := func() bool { return seedURLsPending(g, p) }
+	_, _, restore := ui.Capture(false)
+	defer restore()
+	dir := snapshotFrom(t, "other", snapshotElsewhere(t, "mysql", "mongodb"))
+	load := dockerStream
+	dockerStream = func(a []string, r io.Reader, w, e io.Writer) error {
+		if slices.Contains(a, "lodev-mongodb") {
+			return errors.New("no space left")
+		}
+		return load(a, r, w, e)
+	}
+	seed, err := snapshotAt(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if seedEmptyDBs(p, seed); !pending() {
+		t.Error("mysql is loaded, mongodb failed: its URLs are still the other project's")
+	}
+	dockerStream = func(a []string, r io.Reader, w, e io.Writer) error {
+		if r == nil {
+			io.WriteString(w, "a dump")
+		}
+		return load(a, r, w, e)
+	}
+	if err := createSnapshot(p, "before", false); err != nil {
+		t.Fatal(err)
+	}
+	writeSnapshot(t, "mine", snapshotTime, "mysql", "mongodb")
+	mine := snapshotEntry{name: "mine", dir: snapshotDir("shop", "mine")}
+	if err := restoreSnapshot(p, mine, []string{"mongodb"}); err != nil || !pending() {
+		t.Errorf("mongodb alone says nothing about the SQL data: %v", err)
+	}
+	if err := restoreSnapshot(p, mine, []string{"mysql"}); err != nil || pending() {
+		t.Errorf("the project's own data: %v", err)
+	}
+	snaps, _ := snapshotsOf("shop")
+	i := slices.IndexFunc(snaps, func(s snapshotEntry) bool { return s.name == "before" })
+	if err := restoreSnapshot(p, snaps[i], []string{"mysql"}); err != nil || !pending() {
+		t.Errorf("a snapshot from before the move: %v", err)
+	}
+}
+
 func TestSnapshotRecordsProject(t *testing.T) {
 	snapshotShop(t, "mysql", "")
 	if _, _, err := runConfig(t, newSnapshotCmd, "create", "a"); err != nil {

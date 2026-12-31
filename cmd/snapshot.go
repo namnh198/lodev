@@ -33,6 +33,8 @@ type snapshotMeta struct {
 	Lodev    string    `json:"lodev"`
 	// Project made it, so its data has that project's URLs; "" from an older lodev.
 	Project string `json:"project,omitempty"`
+	// OtherURLs says the data still had another project's URLs then, although Project made it.
+	OtherURLs bool `json:"other_urls,omitempty"`
 	// Versions is each service's server version at the dump; a snapshot from an older lodev has none.
 	Versions map[string]string `json:"versions,omitempty"`
 }
@@ -194,6 +196,10 @@ func createSnapshot(p *config.Project, name string, force bool) error {
 	if len(targets) == 0 {
 		return fmt.Errorf("project %s has no database to snapshot", p.Name)
 	}
+	g, err := config.LoadGlobal()
+	if err != nil {
+		return err
+	}
 	for _, t := range targets {
 		if !containerRunning(config.ServiceContainer(t.service)) {
 			return fmt.Errorf("%s is not running (lodev service enable %s)", config.ServiceContainer(t.service), t.service)
@@ -215,7 +221,7 @@ func createSnapshot(p *config.Project, name string, force bool) error {
 	if err := os.MkdirAll(tmp, 0o700); err != nil {
 		return err
 	}
-	meta := snapshotMeta{Created: time.Now(), Lodev: lodevVersion(), Project: p.Name, Versions: map[string]string{}}
+	meta := snapshotMeta{Created: time.Now(), Lodev: lodevVersion(), Project: p.Name, OtherURLs: seedURLsPending(g, p), Versions: map[string]string{}}
 	for _, t := range targets {
 		if err := dumpFile(t, filepath.Join(tmp, snapshotFile(t.service))); err != nil {
 			os.RemoveAll(tmp) // a half snapshot would look like a good one
@@ -275,10 +281,20 @@ func restoreSnapshot(p *config.Project, s snapshotEntry, services []string) erro
 			return fmt.Errorf("snapshot %s: %s is damaged (%w); nothing was changed", s.name, filepath.Base(paths[svc]), err)
 		}
 	}
-	if err := dropSeedURLs(p); err != nil {
+	g, err := config.LoadGlobal()
+	if err != nil {
 		return err
 	}
 	for _, svc := range services {
+		if svc == p.DB() { // before the load, which can end half way
+			note := dropSeedURLs
+			if s.meta.OtherURLs || foreignSeed(p, &s) {
+				note = deferSeedURLs
+			}
+			if err := note(g, p); err != nil {
+				return err
+			}
+		}
 		t := dbTarget{svc, p.DBName()}
 		f, err := os.Open(paths[svc])
 		if err != nil {
@@ -302,7 +318,11 @@ func resetDBs(p *config.Project, seed *snapshotEntry) error {
 	if err := createSnapshot(p, "pre-reset-"+time.Now().Format("20060102-150405"), false); err != nil {
 		return err
 	}
-	if err := dropSeedURLs(p); err != nil {
+	g, err := config.LoadGlobal()
+	if err != nil {
+		return err
+	}
+	if err := dropSeedURLs(g, p); err != nil {
 		return err
 	}
 	for _, t := range snapshotTargets(p) {
@@ -531,6 +551,9 @@ func newSnapshotCmd() *cobra.Command {
 				return err
 			}
 			ui.Success("Restored %s into %s", s.name, strings.Join(over, ", "))
+			if g, err := config.LoadGlobal(); err == nil && seedURLsPending(g, p) {
+				ui.Info("the data has another project's URLs: lodev restart moves them to %s", p.Domains[0])
+			}
 			if noHooks, _ := c.Flags().GetBool("no-hooks"); noHooks {
 				return nil
 			}

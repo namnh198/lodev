@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -13,8 +14,8 @@ import (
 	"lodev/internal/ui"
 )
 
-// wpFlags: no plugin or theme of the dump runs, plugin tables count, and guid stays (feeds use it as an ID).
-var wpFlags = []string{"--all-tables-with-prefix", "--skip-columns=guid", "--skip-plugins", "--skip-themes", "--report-changed-only"}
+// wpFlags: no plugin or theme of the dump runs, and guid stays (feeds use it as an ID).
+var wpFlags = []string{"--skip-columns=guid", "--skip-plugins", "--skip-themes", "--report-changed-only"}
 
 // wordpressSwaps lists the wp search-replace arguments that move the stored URLs olds to
 // https://domain: each old host, plain and JSON-escaped (page builders store that), then http to https.
@@ -45,6 +46,16 @@ func wordpressSwaps(domain string, olds ...string) ([][]string, error) {
 	return swaps, nil
 }
 
+// wpPath tells wp where WordPress is when that is a docroot below the project folder: it looks only
+// there and above. A wp-cli.yml says it itself.
+func wpPath(p *config.Project) []string {
+	has := func(rel string) bool { _, err := os.Stat(filepath.Join(p.Root, rel)); return err == nil }
+	if p.Docroot == "" || !has(filepath.Join(p.Docroot, "wp-load.php")) || has("wp-cli.yml") || has("wp-cli.local.yml") {
+		return nil
+	}
+	return []string{"--path=" + p.Docroot}
+}
+
 // wordpressAfterImport runs after db-import into a WordPress project's own database: it moves the
 // dump's URLs to the project's domain. The import is done by then, so what keeps wp from running is
 // a urlsKept, which only warns.
@@ -55,11 +66,12 @@ func wordpressAfterImport(p *config.Project, t dbTarget) error {
 		return skip(web+" is not running", "run lodev start", true)
 	}
 	user, _ := p.ContainerUser()
+	path := wpPath(p)
 	conf := map[string]string{}
 	for _, k := range []string{"DB_NAME", "DB_HOST", "table_prefix"} {
 		v, err := dockerOutput(docker.ExecArgs(p.ComposeProject(), composeFile(p), "web", user, p.WorkDir(), false,
 			// lodev's php shows errors on stdout: a notice must not read as the value.
-			[]string{"php", "-d", "display_errors=stderr", "/usr/local/bin/wp", "config", "get", k})...)
+			slices.Concat([]string{"php", "-d", "display_errors=stderr", "/usr/local/bin/wp", "config", "get"}, path, []string{k}))...)
 		if err != nil {
 			return skip(fmt.Sprintf("could not read wp-config.php (%v)", err), fix, true)
 		}
@@ -99,9 +111,14 @@ func wordpressAfterImport(p *config.Project, t dbTarget) error {
 		return nil
 	}
 	s := ui.Stream("WordPress: search-replace")
-	for _, swap := range swaps {
-		if err = execInWeb(p, slices.Concat([]string{"wp", "search-replace"}, swap, wpFlags), s); err != nil {
-			break
+	// The options last: home and siteurl in there tell a run after a failed one what to replace.
+	options := prefix + "options"
+tables:
+	for _, tables := range [][]string{{"--all-tables-with-prefix", "--skip-tables=" + options}, {options}} {
+		for _, swap := range swaps {
+			if err = execInWeb(p, slices.Concat([]string{"wp", "search-replace"}, swap, tables, wpFlags, path), s); err != nil {
+				break tables
+			}
 		}
 	}
 	s.End(err)

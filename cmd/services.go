@@ -522,14 +522,15 @@ func poweroff() error {
 		if err != nil {
 			return err
 		}
-		if p, err := config.LoadProject(root); err == nil {
+		if p, err := config.LoadProject(root); err == nil && p.Name == name {
 			// down, not stop: service stop below removes the lodev network these containers use.
 			if err := projectCompose(p, "down"); err != nil {
 				return err
 			}
 			continue
 		}
-		// The project folder is gone, and its compose file with it: remove by compose's label.
+		// The project folder is gone, and its compose file with it, or names another project now:
+		// remove by compose's label.
 		if err := removeContainersByLabel(name); err != nil {
 			return err
 		}
