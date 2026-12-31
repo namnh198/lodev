@@ -106,7 +106,7 @@ Any `.lodev/config.<something>.yaml` (e.g. `config.local.yaml`) is laid over `co
 - It is read in name order, every time lodev reads the project.
 - Mappings merge key by key. `environment: {B: "3"}` changes only `B`.
 - Any other value replaces the one below it. Lists too.
-- `name` cannot be overridden.
+- `name` can be overridden in `config.local.yaml` only: [`lodev create --from`](../usage/worktrees.md) writes a copy's own name there.
 - The files are git-ignored (`.lodev/.gitignore`), so they hold per-machine settings.
 - `lodev config-global --tld` also moves the `domains` in override files.
 

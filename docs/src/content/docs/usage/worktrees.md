@@ -8,10 +8,60 @@ sidebar:
 
 A git worktree, second clone or plain copy of a project needs its own name before lodev runs it.
 
+## Set up a copy
+
+```bash
+git worktree add ../shop-feature feature
+cd ../shop-feature
+lodev create --from=shop                 # https://shop-feature.test, database shop_feature
+lodev start --no-hooks                   # no vendor/ yet, so hooks would fail
+lodev composer install
+lodev snapshot create wt -p shop         # the original's data...
+lodev restart --seed-snapshot=~/.lodev/snapshots/shop/wt   # ...loaded into the copy's database
+```
+
+- `--from` takes the name of a project in `lodev list`. The folder can be a worktree, a clone or a plain copy.
+- The copy is named after its folder; `--name` picks another name.
+- Its container, certificate, volumes and database are its own. Both projects run at once.
+- If you stop at a question or an error, run the same command again: it only adds what is missing.
+
+## What `create --from` writes
+
+- `.lodev/`: each file of the original's that this folder lacks. Files already there, such as the branch's own, are kept.
+- `.lodev/config.local.yaml`: the copy's `name` and `domains`. Git ignores it, so the branch stays clean.
+  - The first domain becomes `<name>.<tld>`; `en.shop.test` becomes `en.shop-feature.test`.
+  - A domain that is not under the first one stays the original's, with a warning.
+- The app's config file, when this folder has none. The original's file is only read:
+
+| Type | File | Changed values |
+|---|---|---|
+| Magento | `app/etc/env.php` | database name, cache `id_prefix` |
+| WordPress | `wp-config.php` in the docroot | `DB_NAME` |
+| Laravel | `.env` | `APP_URL`, `REDIS_PREFIX` (the container's `DB_DATABASE` already wins) |
+
+`vendor/`, `node_modules/` and media are not copied: install them in the copy.
+
+## Remove a copy
+
+```bash
+lodev remove --db
+cd .. && git worktree remove shop-feature
+```
+
+## Limits
+
+- Git does not work in the copy's web container: a worktree's `.git` names a folder on your machine. Run git on the host.
+- An [extra service](../extending/extra-services.md) with a `VIRTUAL_HOST` keeps the original's host, so `lodev start` stops and names the conflict. Change the host in the copy.
+- nginx rules that name a domain (`map $http_host`) do not know the copy's domains.
+- RabbitMQ queues are shared, unless the app uses a virtual host of its own.
+- `WP_HOME`, `WP_SITEURL` and Redis prefix constants in `wp-config.php` are copied as they are.
+- Bedrock keeps its database name in its own `.env`: change it by hand.
+- A worktree inside the original's folder that has no `.lodev/` counts as the original until you run `lodev create --from`.
+
 ## A copy without its own name
 
 Containers and databases are named after the project's `name`, so a copy with the same name would act on the original's.
 
-- In such a folder, commands that use the project of the current folder stop: `this folder is a copy of project shop (...)`.
+- In such a folder, commands that use the project of the current folder stop: `this folder is a copy of project shop (...)`. Run `lodev create --from` there.
 - That covers `exec`, `ssh`, `logs`, `stop`, `remove`, `db-export`, `db-import`, `snapshot`, `describe`, `xdebug`, `dotenv`, `phpstorm`, `url` and every [custom command](../extending/custom-commands.md) (`lodev composer`, `lodev magento`, `lodev tableplus`...).
 - A project you name on the command line still works: `lodev stop other`.

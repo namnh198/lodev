@@ -48,8 +48,9 @@ func readOverride(file string) (*yaml.Node, error) {
 		return nil, fmt.Errorf("%s: must be a mapping of config keys", label)
 	}
 	for i := 0; i < len(m.Content); i += 2 {
-		if m.Content[i].Value == "name" {
-			return nil, fmt.Errorf("%s: name cannot be overridden", label)
+		// Only a copy of a project has a name of its own, and lodev create --from writes it there.
+		if m.Content[i].Value == "name" && filepath.Base(file) != "config.local.yaml" {
+			return nil, fmt.Errorf("%s: name can only be overridden in config.local.yaml", label)
 		}
 	}
 	return m, nil

@@ -3,12 +3,15 @@ package cmd
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
 
 	"lodev/internal/config"
 	"lodev/internal/registry"
+	"lodev/internal/ui"
 )
 
 // copyOfShop cds into a folder with shop's config.yaml while shop is registered at original; no
@@ -80,5 +83,231 @@ func TestCopyOtherProjectByName(t *testing.T) {
 	}
 	if err := runRoot(t, "stop", "other", "--no-hooks"); err != nil || len(*calls) != 1 {
 		t.Errorf("%v, calls %q", err, *calls)
+	}
+}
+
+func TestCopyDomains(t *testing.T) {
+	kept, dropped := copyDomains([]string{"shop.test", "en.shop.test", "b2b.test", "myshop.test"}, "shop-feature", "test")
+	if !slices.Equal(kept, []string{"shop-feature.test", "en.shop-feature.test"}) || !slices.Equal(dropped, []string{"b2b.test", "myshop.test"}) {
+		t.Errorf("kept %q dropped %q", kept, dropped)
+	}
+}
+
+func TestOwnAppConfig(t *testing.T) {
+	for typ, c := range map[string]struct{ in, want string }{
+		"magento": {
+			"'id_prefix' => 'f53_',\n'id_prefix' => 'f53_',\n'dbname' => 'shop',\n'host' => 'mysql',\n",
+			"'id_prefix' => 'shop_feature_',\n'id_prefix' => 'shop_feature_',\n'dbname' => 'shop_feature',\n'host' => 'mysql',\n"},
+		"wordpress": {
+			"define( 'DB_NAME', 'shop' );\ndefine(\"DB_NAME\",\"shop\");\ndefine( 'DB_USER', 'root' );\n",
+			"define( 'DB_NAME', 'shop_feature' );\ndefine( 'DB_NAME', 'shop_feature' );\ndefine( 'DB_USER', 'root' );\n"},
+		"laravel": {
+			"APP_URL=http://localhost\nDB_DATABASE=shop\n",
+			"APP_URL=https://shop-feature.test\nDB_DATABASE=shop\nREDIS_PREFIX=shop-feature-\n"},
+	} {
+		p := &config.Project{Name: "shop-feature", Type: typ, Domains: []string{"shop-feature.test"}}
+		if got := string(ownAppConfig(p, []byte(c.in))); got != c.want {
+			t.Errorf("%s:\n%s", typ, got)
+		}
+	}
+}
+
+const magentoShop = "name: shop\ntype: magento\nphp: \"8.3\"\ndocroot: pub\ndomains: [shop.test, b2b.test]\nservices: [mysql]\n"
+
+// copyFixture registers shop in src with files, and cds into dst, an empty folder named shop-feature.
+func copyFixture(t *testing.T, files map[string]string) (src, dst string) {
+	t.Helper()
+	newShop(t)
+	src, dst = t.TempDir(), filepath.Join(t.TempDir(), "shop-feature")
+	writeFile(t, config.ProjectPath(src), magentoShop)
+	for rel, body := range files {
+		writeFile(t, filepath.Join(src, rel), body)
+	}
+	register(t, "shop", src)
+	if err := os.Mkdir(dst, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dst)
+	return src, dst
+}
+
+// createFromShop runs lodev create --from=shop and returns its warnings.
+func createFromShop(t *testing.T, args ...string) (stderr string, err error) {
+	t.Helper()
+	_, e, restore := ui.Capture(false)
+	defer restore()
+	err = runRoot(t, append([]string{"create", "--from=shop"}, args...)...)
+	return e.String(), err
+}
+
+func readAt(t *testing.T, parts ...string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(parts...))
+	if err != nil {
+		t.Error(err)
+	}
+	return string(b)
+}
+
+// .lodev/ is git-ignored in some repos: a new worktree has none of it.
+func TestCreateFromWithoutLodevFolder(t *testing.T) {
+	src, dst := copyFixture(t, map[string]string{
+		".lodev/hooks/post-start.d/10-x.sh": "#!/bin/sh\n", ".lodev/.env": "A=1\n", ".lodev/nginx/a.conf": "# a\n",
+		".lodev/lodev.compose-full.yml": "services: {}\n", ".lodev/lodev.compose-base.yml": "services: {}\n",
+	})
+	os.Chmod(filepath.Join(src, ".lodev/hooks/post-start.d/10-x.sh"), 0o755)
+	os.Chmod(filepath.Join(src, ".lodev/.env"), 0o600)
+	stderr, err := createFromShop(t, "--yes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if readAt(t, dst, ".lodev/config.yaml") != magentoShop || readAt(t, dst, ".lodev/nginx/a.conf") != "# a\n" {
+		t.Error("the source's files were not copied as they are")
+	}
+	for rel, mode := range map[string]os.FileMode{".lodev/hooks/post-start.d/10-x.sh": 0o755, ".lodev/.env": 0o600} {
+		if fi, err := os.Stat(filepath.Join(dst, rel)); err != nil || fi.Mode().Perm() != mode {
+			t.Errorf("%s: %v %v", rel, fi, err)
+		}
+	}
+	for _, f := range []string{"lodev.compose-full.yml", "lodev.compose-base.yml"} {
+		if _, err := os.Stat(filepath.Join(dst, ".lodev", f)); err == nil {
+			t.Errorf("%s names the original's containers and was copied", f)
+		}
+	}
+	p, err := config.LoadProject(dst)
+	if err != nil || p.Name != "shop-feature" || p.PHP != "8.3" || !slices.Equal(p.Domains, []string{"shop-feature.test"}) {
+		t.Errorf("%+v %v", p, err)
+	}
+	if reg, _ := registry.Load(); reg["shop"].Path != src || !registry.SamePath(reg["shop-feature"].Path, dst) {
+		t.Errorf("registry %v", reg)
+	}
+	mustContain(t, stderr, "b2b.test belongs to shop")
+	mustContain(t, readAt(t, dst, ".lodev/.gitignore"), "/config.*.yaml")
+}
+
+// A branch with its own committed .lodev/ files keeps them.
+func TestCreateFromKeepsBranchFiles(t *testing.T) {
+	_, dst := copyFixture(t, map[string]string{".lodev/nginx/a.conf": "# shop\n"})
+	branch := strings.Replace(magentoShop, "8.3", "8.4", 1)
+	writeFile(t, config.ProjectPath(dst), branch)
+	writeFile(t, filepath.Join(dst, ".lodev/nginx/a.conf"), "# branch\n")
+	if _, err := createFromShop(t, "--name=wt"); err != nil {
+		t.Fatal(err)
+	}
+	if readAt(t, dst, ".lodev/config.yaml") != branch || readAt(t, dst, ".lodev/nginx/a.conf") != "# branch\n" {
+		t.Error("a file of the branch was changed")
+	}
+	if p, err := config.LoadProject(dst); err != nil || p.Name != "wt" || p.PHP != "8.4" || !slices.Equal(p.Domains, []string{"wt.test"}) {
+		t.Errorf("%+v %v", p, err)
+	}
+}
+
+// A symlinked folder in the branch (a teammate's dotfiles) is not written through.
+func TestCreateFromSkipsSymlinkedFolder(t *testing.T) {
+	_, dst := copyFixture(t, map[string]string{".lodev/homeadditional/.vimrc": "x\n"})
+	target := t.TempDir()
+	os.MkdirAll(filepath.Join(dst, ".lodev"), 0o755)
+	if err := os.Symlink(target, filepath.Join(dst, ".lodev", "homeadditional")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := createFromShop(t, "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := os.ReadDir(target); len(left) != 0 {
+		t.Errorf("written through the symlink: %v", left)
+	}
+}
+
+// The source can be a copy itself: its own name and domains do not come along.
+func TestCreateFromCopy(t *testing.T) {
+	src, dst := copyFixture(t, map[string]string{".lodev/config.local.yaml": "name: shop-a\ndomains: [shop-a.test, en.shop-a.test]\nenable_xdebug: true\n"})
+	register(t, "shop-a", src)
+	if err := runRoot(t, "create", "--from=shop-a"); err != nil {
+		t.Fatal(err)
+	}
+	p, err := config.LoadProject(dst)
+	if err != nil || p.Name != "shop-feature" || !p.EnableXdebug || !slices.Equal(p.Domains, []string{"shop-feature.test", "en.shop-feature.test"}) {
+		t.Errorf("%+v %v", p, err)
+	}
+}
+
+// A plain copy of env.php would connect to the original's database and cache.
+func TestCreateFromAppConfig(t *testing.T) {
+	env := "<?php return ['id_prefix' => 'f53_', 'dbname' => 'shop'];\n"
+	src, dst := copyFixture(t, map[string]string{"app/etc/env.php": env})
+	os.Chmod(filepath.Join(src, "app/etc/env.php"), 0o600)
+	if _, err := createFromShop(t); err != nil {
+		t.Fatal(err)
+	}
+	if got := readAt(t, dst, "app/etc/env.php"); got != "<?php return ['id_prefix' => 'shop_feature_', 'dbname' => 'shop_feature'];\n" {
+		t.Errorf("env.php %q", got)
+	}
+	if fi, _ := os.Stat(filepath.Join(dst, "app/etc/env.php")); fi == nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("env.php holds secrets: %v", fi)
+	}
+	if readAt(t, src, "app/etc/env.php") != env {
+		t.Error("the original's env.php was changed")
+	}
+
+	_, dst = copyFixture(t, map[string]string{"app/etc/env.php": env})
+	writeFile(t, filepath.Join(dst, "app/etc/env.php"), "mine")
+	if _, err := createFromShop(t); err != nil || readAt(t, dst, "app/etc/env.php") != "mine" {
+		t.Errorf("an existing env.php was changed: %v", err)
+	}
+}
+
+func TestCreateFromAsksAgain(t *testing.T) {
+	_, dst := copyFixture(t, map[string]string{".lodev/hooks/post-start.d/10-x.sh": "#!/bin/sh\n"})
+	asTTY(t, false, "")
+	if _, err := createFromShop(t); err == nil || !strings.Contains(err.Error(), "or pass --yes") {
+		t.Fatalf("err = %v", err)
+	}
+	if reg, _ := registry.Load(); len(reg) != 1 {
+		t.Fatalf("registered anyway: %v", reg)
+	}
+	if _, err := createFromShop(t, "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if reg, _ := registry.Load(); !registry.SamePath(reg["shop-feature"].Path, dst) {
+		t.Errorf("registry %v", reg)
+	}
+}
+
+func TestCreateFromWarnsDBDatabase(t *testing.T) {
+	copyFixture(t, map[string]string{".lodev/.env": "DB_DATABASE=shop\n"})
+	stderr, err := createFromShop(t, "--yes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, stderr, "DB_DATABASE=shop in environment: or .lodev/.env wins over this copy's own database shop_feature")
+}
+
+func TestCreateFromErrors(t *testing.T) {
+	src, dst := copyFixture(t, nil)
+	other := t.TempDir()
+	writeFile(t, config.ProjectPath(other), "name: other\ntype: php\nphp: \"8.3\"\nservices: []\n")
+	register(t, "other", other)
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--from=nope"}, `unknown project "nope" (see: lodev list)`},
+		{[]string{"--from=shop", "--name=other"}, `project name "other" is already used by ` + other + "; pick another with --name"},
+		{[]string{"--from=shop", "--name=A_b"}, `name "A_b" is invalid (allowed: a-z, 0-9, -)`},
+	} {
+		if err := runRoot(t, append([]string{"create"}, c.args...)...); err == nil || err.Error() != c.want {
+			t.Errorf("%v: %v", c.args, err)
+		}
+		if left, _ := os.ReadDir(dst); len(left) != 0 {
+			t.Errorf("%v wrote %v", c.args, left)
+		}
+	}
+	t.Chdir(src)
+	if err := runRoot(t, "create", "--from=shop"); err == nil || err.Error() != "this folder is project shop itself: run lodev create --from=shop in the copy" {
+		t.Errorf("in the source: %v", err)
+	}
+	t.Chdir(other)
+	if err := runRoot(t, "create", "--from=shop"); err == nil || err.Error() != "already initialized (.lodev/config.yaml exists)" {
+		t.Errorf("in a registered folder: %v", err)
 	}
 }

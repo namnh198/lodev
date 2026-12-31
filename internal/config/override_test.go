@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -70,10 +71,21 @@ func TestMergeOverrides(t *testing.T) {
 
 func TestMergeOverridesRejectsName(t *testing.T) {
 	root := t.TempDir()
-	writeLodev(t, root, "config.local.yaml", "name: other\n")
+	writeLodev(t, root, "config.staging.yaml", "name: other\n")
 	_, _, err := MergeOverrides(root, []byte(overrideBase))
-	if err == nil || err.Error() != ".lodev/config.local.yaml: name cannot be overridden" {
+	if err == nil || err.Error() != ".lodev/config.staging.yaml: name can only be overridden in config.local.yaml" {
 		t.Fatal(err)
+	}
+}
+
+// A copy of a project (lodev create --from) keeps its own name where git does not see it.
+func TestLocalConfigRenamesProject(t *testing.T) {
+	root := t.TempDir()
+	writeLodev(t, root, "config.yaml", "name: shop\ntype: php\nphp: \"8.3\"\ndomains: [shop.test]\n")
+	writeLodev(t, root, "config.local.yaml", "name: shop-feature\ndomains: [shop-feature.test]\n")
+	p, err := LoadProject(root)
+	if err != nil || p.DBName() != "shop_feature" || p.WebContainer() != "lodev-shop-feature-web" || !slices.Equal(p.Domains, []string{"shop-feature.test"}) {
+		t.Fatalf("%+v %v", p, err)
 	}
 }
 
@@ -147,8 +159,8 @@ func TestParseWithOverrides(t *testing.T) {
 		t.Fatalf("p = %+v, err = %v", p, err)
 	}
 
-	writeLodev(t, root, "config.local.yaml", "name: other\n")
-	if _, err := ParseWithOverrides(root, []byte(overrideBase)); err == nil || !strings.Contains(err.Error(), "name cannot be overridden") {
+	writeLodev(t, root, "config.staging.yaml", "name: other\n")
+	if _, err := ParseWithOverrides(root, []byte(overrideBase)); err == nil || !strings.Contains(err.Error(), "name can only be overridden in config.local.yaml") {
 		t.Fatalf("err = %v", err)
 	}
 }

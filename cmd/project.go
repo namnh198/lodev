@@ -935,7 +935,7 @@ func status(name string) string {
 }
 
 func init() {
-	var name, typ, php, webserver, docroot string
+	var name, typ, php, webserver, docroot, from string
 	var noAsk, createYes bool
 	createCmd := &cobra.Command{
 		Use:     "create",
@@ -946,6 +946,9 @@ func init() {
 			root, err := os.Getwd()
 			if err != nil {
 				return err
+			}
+			if from != "" {
+				return withLock(func() error { return createFrom(root, from, name, createYes) })
 			}
 			if _, err := os.Stat(config.ProjectPath(root)); err == nil {
 				return withLock(func() error { return registerExisting(root, createYes) })
@@ -992,6 +995,10 @@ func init() {
 	_ = createCmd.MarkFlagDirname("docroot")
 	createCmd.Flags().BoolVar(&noAsk, "no-ask", false, "do not prompt; use flags and detected values")
 	createCmd.Flags().BoolVar(&createYes, "yes", false, "approve the commands the project's repo runs")
+	createCmd.Flags().StringVar(&from, "from", "", "set this folder up as a copy of a registered project (a git worktree, a clone), with its own name, domains and database")
+	for _, f := range []string{"type", "php", "webserver", "docroot", "no-ask"} {
+		createCmd.MarkFlagsMutuallyExclusive("from", f)
+	}
 
 	var rebuild, rebuildBase, startAll, startNoHooks, resetDB, startYes bool
 	var startSeed string
