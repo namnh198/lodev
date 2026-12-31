@@ -28,19 +28,24 @@ lodev restart --seed-snapshot=~/.lodev/snapshots/shop/wt   # ...loaded into the 
 
 ## What `create --from` writes
 
-- `.lodev/`: each file of the original's that this folder lacks. Files already there, such as the branch's own, are kept.
+- `.lodev/`: each file of the original's that this folder lacks. Files already there, such as the branch's own, are kept, and a branch with its own `.lodev/` does not get back files it deleted. In a copied file, `lodev-shop-web` and `lodev-shop-varnish` become the copy's containers; in a kept one, lodev warns.
 - `.lodev/config.local.yaml`: the copy's `name` and `domains`. Git ignores it, so the branch stays clean.
   - The first domain becomes `<name>.<tld>`; `en.shop.test` becomes `en.shop-feature.test`.
   - A domain that is not under the first one stays the original's, with a warning.
-- The app's config file, when this folder has none. The original's file is only read:
+  - `domains` in another override file, such as `config.staging.yaml`, would win: lodev names the file to change.
+- The app's config file, when this folder has none (one from `cp -R` is kept, with a warning about values it shares). The original's file is only read:
 
 | Type | File | Changed values |
 |---|---|---|
 | Magento | `app/etc/env.php` | database name (another database in a second connection is kept), cache `id_prefix` |
-| WordPress | `wp-config.php` in the docroot | `DB_NAME` |
+| WordPress | `wp-config.php` in the docroot, or one level up | `DB_NAME` |
 | Laravel | `.env` | `APP_URL`, `REDIS_PREFIX` (the container's `DB_DATABASE` already wins) |
 
-`lodev start` and `restart` stop in a copy whose `env.php` or `wp-config.php` names another database, before any hook can change the original's data. In a committed `wp-config.php`, use `getenv('DB_DATABASE')`: it is right in every copy.
+`lodev start` and `restart` stop in a copy that would use another database, before any hook can change the original's data:
+
+- `env.php` or `wp-config.php` names another one. In a committed `wp-config.php`, use `getenv('DB_DATABASE')`: it is right in every copy.
+- `DB_DATABASE` in `environment:`, `.lodev/.env` or `~/.lodev/.env` is another one: `lodev dotenv set --db-database=shop_feature` sets the copy's own.
+- Laravel's `bootstrap/cache/config.php` was cached with another project's (`cp -R` after `artisan optimize`): delete it.
 
 `vendor/`, `node_modules/` and media are not copied: install them in the copy.
 

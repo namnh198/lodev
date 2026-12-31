@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -111,7 +112,7 @@ func TestOwnAppConfig(t *testing.T) {
 			"APP_URL=https://shop-feature.test\nDB_DATABASE=shop\nREDIS_PREFIX=shop-feature-\n"},
 	} {
 		p := &config.Project{Name: "shop-feature", Type: typ, Domains: []string{"shop-feature.test"}}
-		if got := string(ownAppConfig(p, []byte(c.in))); got != c.want {
+		if got := string(ownAppConfig(p, "shop", []byte(c.in))); got != c.want {
 			t.Errorf("%s:\n%s", typ, got)
 		}
 	}
@@ -284,7 +285,7 @@ func TestCreateFromWarnsDBDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mustContain(t, stderr, "DB_DATABASE=shop in environment: or .lodev/.env wins over this copy's own database shop_feature")
+	mustContain(t, stderr, otherEnvMsg)
 }
 
 func TestCreateFromErrors(t *testing.T) {
@@ -332,12 +333,15 @@ func ownDBProject(t *testing.T, typ string, renamed bool, body string) *config.P
 		t.Fatal(err)
 	}
 	if body != "" {
-		writeFile(t, filepath.Join(root, appConfigPath(p)), body)
+		writeFile(t, filepath.Join(root, map[string]string{"magento": "app/etc/env.php", "wordpress": "wp-config.php"}[typ]), body)
 	}
 	return p
 }
 
-const otherDB = "wp-config.php uses database shop, not this copy's own shop_feature: set it to shop_feature, or to getenv('DB_DATABASE') if the file is committed"
+const (
+	otherDBMsg  = "wp-config.php uses database shop, not this copy's own shop_feature: set DB_NAME to shop_feature, or to getenv('DB_DATABASE') if the file is committed"
+	otherEnvMsg = "DB_DATABASE is shop in environment: or a lodev .env file, not this copy's own shop_feature: run lodev dotenv set --db-database=shop_feature"
+)
 
 func TestCheckOwnDB(t *testing.T) {
 	for _, c := range []struct {
@@ -346,11 +350,15 @@ func TestCheckOwnDB(t *testing.T) {
 		body      string
 		want      string
 	}{
-		{"the original's", "wordpress", true, "define( 'DB_NAME', 'shop' );", otherDB},
+		{"the original's", "wordpress", true, "define( 'DB_NAME', 'shop' );", otherDBMsg},
 		{"not a copy", "wordpress", false, "define( 'DB_NAME', 'shop' );", ""},
 		{"from the environment", "wordpress", true, "define( 'DB_NAME', getenv('DB_DATABASE') );", ""},
+		{"a production branch", "wordpress", true, "if (getenv('LODEV_PHP')) { define('DB_NAME', getenv('DB_DATABASE')); } else { define('DB_NAME', 'prod'); }", ""},
+		{"its own in a branch", "wordpress", true, "if ($x) { define('DB_NAME', 'prod'); } else { define('DB_NAME', 'shop_feature'); }", ""},
+		{"its own under a comment", "wordpress", true, "// define('DB_NAME', 'old');\n/* define('DB_NAME', 'older'); */\ndefine('DB_NAME', 'shop_feature');", ""},
+		{"the original's under a comment", "wordpress", true, "# define('DB_NAME', getenv('X'));\ndefine('DB_NAME', 'shop');", otherDBMsg},
 		{"its own", "magento", true, "'dbname' => 'shop_feature',", ""},
-		{"the original's in env.php", "magento", true, "'dbname' => 'shop', 'dbname' => 'erp',", strings.Replace(otherDB, "wp-config.php", "app/etc/env.php", 1)},
+		{"the original's in env.php", "magento", true, "'dbname' => 'shop', 'dbname' => 'erp',", "app/etc/env.php uses database shop, not this copy's own shop_feature: set dbname to shop_feature and id_prefix to shop_feature_"},
 		{"a second database", "magento", true, "'dbname' => 'shop_feature', 'dbname' => 'erp',", ""},
 		{"no file", "magento", true, "", ""},
 		{"another type", "php", true, "", ""},
@@ -369,10 +377,10 @@ func TestStartRestartRefuseOtherDB(t *testing.T) {
 	p := ownDBProject(t, "wordpress", true, "define( 'DB_NAME', 'shop' );")
 	calls := stubDocker(t, "running")
 	hooks := stubHookExec(t, true, nil)
-	if err := start(p, startOpts{}); err == nil || err.Error() != otherDB {
+	if err := start(p, startOpts{}); err == nil || err.Error() != otherDBMsg {
 		t.Errorf("start: %v", err)
 	}
-	if err := restartProject(p, startOpts{}); err == nil || err.Error() != otherDB {
+	if err := restartProject(p, startOpts{}); err == nil || err.Error() != otherDBMsg {
 		t.Errorf("restart: %v", err)
 	}
 	if len(*calls)+len(*hooks) != 0 {
@@ -455,5 +463,164 @@ func TestCreateFromUnderHome(t *testing.T) {
 	t.Chdir(dst)
 	if _, err := createFromShop(t); err != nil {
 		t.Error(err)
+	}
+}
+
+// WordPress also reads a wp-config.php one level above its folder.
+func TestCheckOwnDBAboveDocroot(t *testing.T) {
+	p := ownDBProject(t, "wordpress", true, "define( 'DB_NAME', 'shop' );")
+	p.Docroot = "web"
+	if err := checkOwnDB(p); err == nil || err.Error() != otherDBMsg {
+		t.Errorf("%v", err)
+	}
+	writeFile(t, filepath.Join(p.Root, "web", "wp-config.php"), "define( 'DB_NAME', 'shop_feature' );")
+	if err := checkOwnDB(p); err != nil {
+		t.Errorf("the docroot's own file wins: %v", err)
+	}
+}
+
+// The container's DB_DATABASE is what every getenv() and Laravel read.
+func TestCheckOwnDBEnvironment(t *testing.T) {
+	p := ownDBProject(t, "laravel", true, "")
+	writeFile(t, dotenvPath(p), "DB_DATABASE=shop\n")
+	if err := checkOwnDB(p); err == nil || err.Error() != otherEnvMsg {
+		t.Errorf("%v", err)
+	}
+	writeFile(t, dotenvPath(p), "DB_DATABASE=shop_feature\n")
+	if err := checkOwnDB(p); err != nil {
+		t.Errorf("its own: %v", err)
+	}
+}
+
+// A cached Laravel config wins over the environment.
+func TestCheckOwnDBLaravelCache(t *testing.T) {
+	p := ownDBProject(t, "laravel", true, "")
+	other := t.TempDir()
+	writeFile(t, config.ProjectPath(other), shopConf)
+	register(t, "shop", other)
+	cache := filepath.Join(p.Root, "bootstrap", "cache", "config.php")
+	for body, want := range map[string]string{
+		"'database' => 'shop',":                                "bootstrap/cache/config.php was cached with database shop, not this copy's own shop_feature: delete it",
+		"'database' => 'shop_feature',\n'database' => 'shop',": "",
+		"'database' => '0',":                                   "",
+	} {
+		writeFile(t, cache, body)
+		if err := checkOwnDB(p); (err == nil) != (want == "") || err != nil && err.Error() != want {
+			t.Errorf("%q: %v", body, err)
+		}
+	}
+}
+
+// A file that names the original's containers would send the copy's traffic there.
+func TestCreateFromOwnContainers(t *testing.T) {
+	_, dst := copyFixture(t, map[string]string{
+		".lodev/varnish.vcl":   ".host = \"lodev-shop-web\";\n",
+		".lodev/nginx/b.conf":  "proxy_pass http://lodev-shop-web-web; # project shop-web\n",
+		"app/etc/env.php":      "'host' => 'lodev-shop-varnish',\n",
+		".lodev/nginx/up.conf": "server lodev-shop-web:80;\n",
+	})
+	writeFile(t, config.ProjectPath(dst), magentoShop)
+	writeFile(t, filepath.Join(dst, ".lodev/nginx/up.conf"), "server lodev-shop-web:80; # the branch's\n")
+	stderr, err := createFromShop(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rel, want := range map[string]string{
+		".lodev/varnish.vcl":   ".host = \"lodev-shop-feature-web\";\n",
+		".lodev/nginx/b.conf":  "proxy_pass http://lodev-shop-web-web; # project shop-web\n",
+		"app/etc/env.php":      "'host' => 'lodev-shop-feature-varnish',\n",
+		".lodev/nginx/up.conf": "server lodev-shop-web:80; # the branch's\n",
+	} {
+		if got := readAt(t, dst, rel); got != want {
+			t.Errorf("%s: %q", rel, got)
+		}
+	}
+	if n := strings.Count(stderr, "names a container of shop"); n != 1 {
+		t.Errorf("%d warnings in %q", n, stderr)
+	}
+	mustContain(t, stderr, ".lodev/nginx/up.conf names a container of shop: change lodev-shop-web to lodev-shop-feature-web")
+}
+
+// What a branch deleted stays deleted; what git never had is copied.
+func TestCreateFromKeepsDeletions(t *testing.T) {
+	src, dst := copyFixture(t, map[string]string{".lodev/hooks/post-start.d/10-old.sh": "x\n", ".lodev/php/local.ini": "y\n"})
+	git := func(args ...string) {
+		c := exec.Command("git", append([]string{"-C", src, "-c", "core.excludesFile=/dev/null"}, args...)...)
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Skipf("git: %v %s", err, out)
+		}
+	}
+	git("init", "-q")
+	git("add", ".lodev/config.yaml", ".lodev/hooks")
+	if _, err := createFromShop(t, "--yes"); err != nil { // a branch from before .lodev/: it needs everything
+		t.Fatal(err)
+	}
+	readAt(t, dst, ".lodev/hooks/post-start.d/10-old.sh")
+
+	os.RemoveAll(filepath.Join(dst, ".lodev"))
+	writeFile(t, config.ProjectPath(dst), magentoShop)
+	if _, err := createFromShop(t, "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dst, ".lodev/hooks/post-start.d/10-old.sh")); err == nil {
+		t.Error("a hook the branch deleted came back")
+	}
+	readAt(t, dst, ".lodev/php/local.ini")
+}
+
+func TestCreateFromOverrideDomainsWin(t *testing.T) {
+	_, dst := copyFixture(t, map[string]string{".lodev/config.staging.yaml": "domains: [shop.test, b2b.test]\n"})
+	_, err := createFromShop(t)
+	if want := "domains in .lodev/config.staging.yaml win over this copy's own: remove them there, then run lodev create --from=shop again"; err == nil || err.Error() != want {
+		t.Fatalf("%v", err)
+	}
+	if reg, _ := registry.Load(); len(reg) != 1 {
+		t.Errorf("registered with the original's domains: %v", reg)
+	}
+	writeFile(t, filepath.Join(dst, ".lodev/config.staging.yaml"), "php: \"8.4\"\n")
+	if _, err := createFromShop(t); err != nil {
+		t.Error(err)
+	}
+}
+
+// A name that makes no valid domain changes nothing, so a better one works.
+func TestCreateFromBadDomain(t *testing.T) {
+	_, dst := copyFixture(t, nil)
+	for name, want := range map[string]string{
+		"shop-":   `domain "shop-.test" is invalid (lowercase host name ending in .test); pick another with --name`,
+		"mailpit": `domain "mailpit.test" is reserved by lodev; pick another with --name`,
+	} {
+		if _, err := createFromShop(t, "--name="+name); err == nil || err.Error() != want {
+			t.Errorf("%s: %v", name, err)
+		}
+		if left, _ := os.ReadDir(dst); len(left) != 0 {
+			t.Errorf("%s wrote %v", name, left)
+		}
+	}
+	if _, err := createFromShop(t, "--name=shop2"); err != nil {
+		t.Error(err)
+	}
+}
+
+// cp -R brings the original's app config along: it is kept, but shared values are named.
+func TestCreateFromSharedAppConfig(t *testing.T) {
+	env := "'id_prefix' => 'f53_', 'dbname' => 'shop'"
+	for _, c := range []struct{ typ, file, src, have, want string }{
+		{"magento", "app/etc/env.php", env, env, "app/etc/env.php was kept, with values of shop: set dbname to shop_feature and id_prefix to shop_feature_"},
+		{"magento", "app/etc/env.php", env, "'id_prefix' => 'f53_', 'dbname' => 'shop_feature'", "app/etc/env.php was kept, with values of shop: set dbname to shop_feature and id_prefix to shop_feature_"},
+		{"magento", "app/etc/env.php", env, "'id_prefix' => 'mine_', 'dbname' => 'shop_feature'", ""},
+		{"laravel", ".env", "APP_URL=https://shop.test\n", "APP_URL=https://shop.test\n", ".env was kept, with values of shop: set APP_URL to https://shop-feature.test and REDIS_PREFIX to shop-feature-"},
+		{"laravel", ".env", "APP_URL=https://shop.test\n", "APP_URL=https://shop-feature.test\nREDIS_PREFIX=x-\n", ""},
+	} {
+		src, dst := copyFixture(t, map[string]string{c.file: c.src})
+		writeFile(t, config.ProjectPath(src), strings.Replace(magentoShop, "type: magento", "type: "+c.typ, 1))
+		writeFile(t, filepath.Join(dst, c.file), c.have)
+		stderr, err := createFromShop(t)
+		if err != nil || readAt(t, dst, c.file) != c.have {
+			t.Fatalf("%s: %v", c.file, err)
+		}
+		if got := strings.Contains(stderr, "was kept"); got != (c.want != "") || !strings.Contains(stderr, c.want) {
+			t.Errorf("%s with %q: %q", c.file, c.have, stderr)
+		}
 	}
 }

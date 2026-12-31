@@ -5,12 +5,13 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"lodev/internal/config"
-	"lodev/internal/dotenv"
 	"lodev/internal/registry"
 	"lodev/internal/ui"
 )
@@ -85,10 +86,18 @@ func createFrom(root, from, name string, yes bool) error {
 	if err := config.CheckName(name); err != nil {
 		return err
 	}
+	// Before anything is written: the name also has to make a domain.
+	host := name + "." + config.TLD()
+	if err := config.CheckHost(host, config.TLD()); err != nil {
+		return fmt.Errorf("%w; pick another with --name", err)
+	}
+	if slices.Contains(config.ReservedDomains(), host) {
+		return fmt.Errorf("domain %q is reserved by lodev; pick another with --name", host)
+	}
 	if path, taken := reg.Owner(&config.Project{Name: name, Root: root}); taken {
 		return fmt.Errorf("project name %q is already used by %s; pick another with --name", name, path)
 	}
-	if err := copyMissing(filepath.Join(e.Path, ".lodev"), filepath.Join(root, ".lodev")); err != nil {
+	if err := copyMissing(e.Path, root, from, name); err != nil {
 		return err
 	}
 	p, err := config.LoadProject(root)
@@ -105,18 +114,24 @@ func createFrom(root, from, name string, yes bool) error {
 	if p, err = config.LoadProject(root); err != nil {
 		return err
 	}
+	if !slices.Equal(p.Domains, domains) {
+		over, err := config.OverriddenKeys(root)
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("domains in .lodev/%s win over this copy's own: remove them there, then run lodev create --from=%s again", over["domains"], from)
+	}
 	for _, d := range dropped {
 		ui.Warn("domain %s belongs to %s and was left out; if this copy needs one like it, add it to domains in .lodev/config.local.yaml", d, from)
 	}
-	env, err := projectEnv(p)
-	if err != nil {
+	if err := copyAppConfig(e.Path, p, from); err != nil {
 		return err
 	}
-	if db := env["DB_DATABASE"]; db != "" && db != p.DBName() {
-		ui.Warn("DB_DATABASE=%s in environment: or .lodev/.env wins over this copy's own database %s: remove it unless they should share one", db, p.DBName())
-	}
-	if err := copyAppConfig(e.Path, p); err != nil {
+	if err := warnContainers(p, from); err != nil {
 		return err
+	}
+	if err := checkOwnDB(p); err != nil { // start refuses it; the fix can wait until then
+		ui.Warn("%v", err)
 	}
 	if err := confirmRepoCommands(p, yes); err != nil {
 		return err
@@ -141,14 +156,23 @@ func errIfInside(root, from string) error {
 	return fmt.Errorf("this folder is inside %s: run lodev create --from=%s in the copy's own folder", found, from)
 }
 
-// copyMissing copies each file of the .lodev folder src that dst lacks, but the generated compose
-// files: they name the original's containers.
-func copyMissing(src, dst string) error {
+// generatedCompose are the compose files start writes: they name the project's containers.
+var generatedCompose = []string{"lodev.compose-base.yml", "lodev.compose-full.yml"}
+
+// copyMissing copies each file of project from's .lodev folder that root lacks, with the containers
+// it names renamed to the copy's. A branch with its own .lodev/ keeps its deletions: of the source's
+// files it only gets those git does not have.
+func copyMissing(srcRoot, root, from, name string) error {
+	src, dst := filepath.Join(srcRoot, ".lodev"), filepath.Join(root, ".lodev")
+	var tracked []string
+	if _, err := os.Stat(config.ProjectPath(root)); err == nil {
+		tracked = gitTracked(srcRoot)
+	}
 	if err := os.MkdirAll(dst, 0o755); err != nil {
 		return err
 	}
 	return walkTree(src, func(path, rel string, d fs.DirEntry) error {
-		if rel == "lodev.compose-base.yml" || rel == "lodev.compose-full.yml" {
+		if slices.Contains(generatedCompose, rel) || slices.Contains(tracked, ".lodev/"+rel) {
 			return nil
 		}
 		to := filepath.Join(dst, filepath.FromSlash(rel))
@@ -179,7 +203,53 @@ func copyMissing(src, dst string) error {
 		if err != nil {
 			return err
 		}
-		return os.WriteFile(to, b, fi.Mode().Perm())
+		return os.WriteFile(to, ownContainers(b, from, name), fi.Mode().Perm())
+	})
+}
+
+// gitTracked lists the .lodev files git tracks in root, as .lodev/<path>; none without git.
+func gitTracked(root string) []string {
+	out, err := exec.Command("git", "-C", root, "-c", "core.fsmonitor=false", "ls-files", "-z", "--", ".lodev").Output()
+	if err != nil {
+		return nil
+	}
+	return strings.Split(string(out), "\x00")
+}
+
+// containersOf matches the containers of project name; the last group keeps lodev-shop-web-web,
+// project shop-web's, from matching shop.
+func containersOf(name string) *regexp.Regexp {
+	return regexp.MustCompile(`lodev-` + regexp.QuoteMeta(name) + `-(web|varnish)([^a-z0-9-]|$)`)
+}
+
+// ownContainers is data with the containers of project from renamed to those of its copy name.
+func ownContainers(data []byte, from, name string) []byte {
+	return containersOf(from).ReplaceAll(data, []byte("lodev-"+name+"-${1}${2}"))
+}
+
+// warnContainers names the files the copy already had that send traffic to the original's containers.
+func warnContainers(p *config.Project, from string) error {
+	re := containersOf(from)
+	check := func(rel string) error {
+		data, err := os.ReadFile(filepath.Join(p.Root, rel))
+		if err != nil {
+			return err
+		}
+		if m := re.FindSubmatch(data); m != nil {
+			ui.Warn("%s names a container of %s: change lodev-%[2]s-%[3]s to lodev-%[4]s-%[3]s", rel, from, m[1], p.Name)
+		}
+		return nil
+	}
+	if rel := appConfigPath(p.Root, p); rel != "" {
+		if err := check(rel); err != nil {
+			return err
+		}
+	}
+	return walkTree(filepath.Join(p.Root, ".lodev"), func(_, rel string, d fs.DirEntry) error {
+		if !d.Type().IsRegular() || slices.Contains(generatedCompose, rel) {
+			return nil
+		}
+		return check(".lodev/" + rel)
 	})
 }
 
@@ -212,104 +282,4 @@ func setLocalName(root, name string, domains []string) error {
 		return err
 	}
 	return d.Write(data)
-}
-
-// appConfigPath is the app's own config file, relative to the project, that names its database or
-// cache; "" for a type without one.
-func appConfigPath(p *config.Project) string {
-	switch p.Type {
-	case "magento":
-		return "app/etc/env.php"
-	case "wordpress":
-		return filepath.Join(p.Docroot, "wp-config.php")
-	case "laravel":
-		return ".env"
-	}
-	return ""
-}
-
-var (
-	magentoDBRe    = regexp.MustCompile(`('dbname'\s*=>\s*)'([^']*)'`)
-	magentoCacheRe = regexp.MustCompile(`('id_prefix'\s*=>\s*)'[^']*'`)
-	wordpressDBRe  = regexp.MustCompile(`define\(\s*['"]DB_NAME['"]\s*,\s*['"]([^'"]*)['"]\s*\)`)
-)
-
-// ownAppConfig is the original's app config data with p's own database and cache keys: on the
-// original's, a hook such as setup:upgrade would migrate the original.
-func ownAppConfig(p *config.Project, data []byte) []byte {
-	switch p.Type {
-	case "magento":
-		// The first is the default connection's; another one can be a database of its own (an ERP).
-		if m := magentoDBRe.FindSubmatch(data); m != nil {
-			same := regexp.MustCompile(`('dbname'\s*=>\s*)'` + regexp.QuoteMeta(string(m[2])) + `'`)
-			data = same.ReplaceAll(data, []byte("${1}'"+p.DBName()+"'"))
-		}
-		return magentoCacheRe.ReplaceAll(data, []byte("${1}'"+p.DBName()+"_'"))
-	case "wordpress":
-		return wordpressDBRe.ReplaceAll(data, []byte("define( 'DB_NAME', '"+p.DBName()+"' )"))
-	case "laravel": // the container's DB_DATABASE already wins over .env
-		data = dotenv.Set(data, "APP_URL", "https://"+p.Domains[0])
-		return dotenv.Set(data, "REDIS_PREFIX", p.Name+"-")
-	}
-	return data
-}
-
-// copyAppConfig gives p its own version of the app config in the project folder src; one that p
-// already has is kept.
-func copyAppConfig(src string, p *config.Project) error {
-	rel := appConfigPath(p)
-	if rel == "" {
-		return nil
-	}
-	from, to := filepath.Join(src, rel), filepath.Join(p.Root, rel)
-	if _, err := os.Lstat(to); err == nil {
-		return nil
-	}
-	fi, err := os.Stat(from)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	data, err := os.ReadFile(from)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
-		return err
-	}
-	if err := os.WriteFile(to, ownAppConfig(p, data), fi.Mode().Perm()); err != nil {
-		return err
-	}
-	ui.Info("Created %s from %s's, with this copy's own values", rel, filepath.Base(src))
-	return nil
-}
-
-// checkOwnDB refuses a copy whose app config still names another database: its hooks and commands
-// would change the original's data. A value that is no plain string is not checked.
-func checkOwnDB(p *config.Project) error {
-	re := map[string]*regexp.Regexp{"magento": magentoDBRe, "wordpress": wordpressDBRe}[p.Type]
-	if re == nil {
-		return nil
-	}
-	over, err := config.OverriddenKeys(p.Root)
-	if err != nil || over["name"] == "" {
-		return err
-	}
-	rel := appConfigPath(p)
-	data, err := os.ReadFile(filepath.Join(p.Root, rel))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	// Only the first: Magento's default connection, WordPress's one DB_NAME.
-	if m := re.FindSubmatch(data); m != nil {
-		if db := string(m[len(m)-1]); db != p.DBName() {
-			return fmt.Errorf("%s uses database %s, not this copy's own %s: set it to %[3]s, or to getenv('DB_DATABASE') if the file is committed", rel, db, p.DBName())
-		}
-	}
-	return nil
 }
