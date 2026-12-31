@@ -368,12 +368,12 @@ func snapshotAt(path string) (*snapshotEntry, error) {
 	return &e, nil
 }
 
-// seedEmptyDBs restores the seed snapshot into each of p's databases that is empty, and reports
-// whether it restored any. A failure only warns: the site still starts, and an empty database
+// seedEmptyDBs restores the seed snapshot into each of p's databases that is empty, and returns
+// the services it restored. A failure only warns: the site still starts, and an empty database
 // gets the seed again on the next start.
-func seedEmptyDBs(p *config.Project, seed *snapshotEntry) bool {
+func seedEmptyDBs(p *config.Project, seed *snapshotEntry) []string {
 	if seed == nil {
-		return false
+		return nil
 	}
 	targets := snapshotTargets(p)
 	for _, svc := range seed.meta.Services {
@@ -396,7 +396,7 @@ func seedEmptyDBs(p *config.Project, seed *snapshotEntry) bool {
 		}
 	}
 	if len(empty) == 0 {
-		return false
+		return nil
 	}
 	if err := restoreSnapshot(p, *seed, empty); err != nil {
 		retry := "lodev snapshot restore " + seed.name
@@ -404,10 +404,10 @@ func seedEmptyDBs(p *config.Project, seed *snapshotEntry) bool {
 			retry = "lodev restart --seed-snapshot=" + seed.name
 		}
 		ui.Warn("seed: %v; run %s to try again", err, retry)
-		return false
+		return nil
 	}
 	ui.Success("Seeded %s (%s) from snapshot %s", p.DBName(), strings.Join(empty, ", "), seed.name)
-	return true
+	return empty
 }
 
 func dumpFile(t dbTarget, path string) error {

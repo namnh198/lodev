@@ -23,6 +23,7 @@ lodev restart --seed-snapshot=~/.lodev/snapshots/shop/wt   # ...loaded into the 
 - `--from` takes the name of a project in `lodev list`. The folder can be a worktree, a clone or a plain copy.
 - The copy is named after its folder; `--name` picks another name.
 - Its container, certificate, volumes and database are its own. Both projects run at once.
+- Loading a snapshot folder points the data's URLs at the copy, as `lodev db-import` does. Do it after `composer install`: it runs `bin/magento` or `wp`.
 - If you stop at a question or an error, run the same command again: it only adds what is missing.
 
 ## What `create --from` writes

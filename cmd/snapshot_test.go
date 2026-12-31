@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -802,5 +803,53 @@ func TestCheckSnapshotFileShowsProgress(t *testing.T) {
 	out.Reset()
 	if err := checkSnapshotFile(bad); err == nil || strings.Contains(out.String(), "Checked") || !strings.HasSuffix(out.String(), "\n") {
 		t.Errorf("truncated: %q %v, want an error, no Checked and the line ended", out.String(), err)
+	}
+}
+
+// seedFolder starts a magento shop seeded from the snapshot folder of another project, and returns
+// what ran, in order: the base URL update as "urls", the
+// rest by its last word (compose up is --remove-orphans).
+func seedFolder(t *testing.T, empty map[string]bool, seed func() string, fail bool) (ran []string, stderr string, err error) {
+	t.Helper()
+	p, _, _, _ := seedStart(t, empty)
+	p.Type, p.PerformanceMode = "magento", "none"
+	hookRun, exec := dockerRunTo, dbExec
+	dockerRunTo = func(w io.Writer, a ...string) error {
+		ran = append(ran, a[len(a)-1])
+		return hookRun(w, a...)
+	}
+	dbExec = func(d dbTarget, sql string) error {
+		if strings.Contains(sql, "web/secure/base_url") {
+			ran = append(ran, "urls "+d.db+" "+strconv.FormatBool(strings.Contains(sql, "https://shop.test/")))
+			if fail {
+				return errors.New("no table")
+			}
+		}
+		return exec(d, sql)
+	}
+	_, e, restore := ui.Capture(false)
+	defer restore()
+	err = start(p, startOpts{seed: seed()})
+	return ran, e.String(), err
+}
+
+// Another project's data still has that project's URLs.
+func TestStartSeedFolderMovesURLs(t *testing.T) {
+	folder := func() string { return snapshotElsewhere(t, "mysql", "mongodb") }
+	both := map[string]bool{"mysql": true, "mongodb": true}
+	ran, _, err := seedFolder(t, both, folder, false)
+	if err != nil || !slices.Equal(ran, []string{"--remove-orphans", "urls shop true", "cache:flush", "seeded", "started"}) {
+		t.Errorf("ran %q %v", ran, err)
+	}
+	named := func() string { writeSnapshot(t, "golden", snapshotTime, "mysql"); return "golden" }
+	if ran, _, err = seedFolder(t, both, named, false); err != nil || !slices.Equal(ran, []string{"--remove-orphans", "seeded", "started"}) {
+		t.Errorf("the project's own snapshot: ran %q %v", ran, err)
+	}
+	if ran, _, err = seedFolder(t, map[string]bool{"mongodb": true}, folder, false); err != nil || !slices.Equal(ran, []string{"--remove-orphans", "seeded", "started"}) {
+		t.Errorf("only mongodb seeded: ran %q %v", ran, err)
+	}
+	ran, stderr, err := seedFolder(t, both, folder, true)
+	if err != nil || !slices.Equal(ran, []string{"--remove-orphans", "urls shop true", "seeded", "started"}) || !strings.Contains(stderr, "warning: seed: Magento: no table") {
+		t.Errorf("a failure only warns: ran %q %v, stderr %q", ran, err, stderr)
 	}
 }

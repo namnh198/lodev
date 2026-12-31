@@ -517,7 +517,10 @@ func start(p *config.Project, rebuild startOpts) error {
 			return err
 		}
 	}
-	seeded := seeding && seedEmptyDBs(p, seed)
+	var seeded []string
+	if seeding {
+		seeded = seedEmptyDBs(p, seed)
+	}
 	if p.Webserver != "none" {
 		if err := writeWebserverConf(p); err != nil {
 			return err
@@ -595,10 +598,16 @@ func start(p *config.Project, rebuild startOpts) error {
 		ui.Warn("could not remove the old project image: %v", err)
 	}
 	announceStarted(p)
+	// A snapshot folder can be another project's, with that project's URLs.
+	if strings.Contains(rebuild.seed, "/") && slices.Contains(seeded, p.DB()) {
+		if err := afterImport(p, dbTarget{p.DB(), p.DBName()}); err != nil {
+			ui.Warn("seed: %v", err)
+		}
+	}
 	if rebuild.noHooks {
 		return nil
 	}
-	if seeded {
+	if len(seeded) > 0 {
 		if err := runHooks(p, "post-snapshot-restore"); err != nil {
 			return err
 		}
