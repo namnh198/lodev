@@ -22,20 +22,20 @@ func TestMagentoSQL(t *testing.T) {
 		"DELETE FROM `shop`.`core_config_data` WHERE path IN ('catalog/search/opensearch_server_hostname','catalog/search/opensearch_server_port','catalog/search/opensearch_enable_auth','catalog/search/opensearch_index_prefix')",
 		"INSERT INTO `shop`.`core_config_data` (scope,scope_id,path,value) VALUES ('default',0,'catalog/search/opensearch_server_hostname','opensearch'),('default',0,'catalog/search/opensearch_server_port','9200'),('default',0,'catalog/search/opensearch_enable_auth','0'),('default',0,'catalog/search/opensearch_index_prefix','shop')",
 	}
-	if got := magentoSQL("shop", "", "https://shop.test/", "opensearch", "opensearch", "shop"); !slices.Equal(got, want) {
+	if got := magentoSQL("shop", "", "https://shop.test/", "opensearch", "opensearch", "shop", nil); !slices.Equal(got, want) {
 		t.Errorf("got\n%s", strings.Join(got, "\n"))
 	}
-	if got := magentoSQL("shop", "m2_", "https://shop.test/", "opensearch", "opensearch", "shop"); !strings.Contains(got[0], "`shop`.`m2_core_config_data`") {
+	if got := magentoSQL("shop", "m2_", "https://shop.test/", "opensearch", "opensearch", "shop", nil); !strings.Contains(got[0], "`shop`.`m2_core_config_data`") {
 		t.Errorf("prefix: %s", got[0])
 	}
-	if got := magentoSQL("shop", "", "https://shop.test/", "elasticsearch8", "opensearch", "shop"); !strings.Contains(got[len(got)-1], "'catalog/search/elasticsearch8_server_hostname','opensearch'") {
+	if got := magentoSQL("shop", "", "https://shop.test/", "elasticsearch8", "opensearch", "shop", nil); !strings.Contains(got[len(got)-1], "'catalog/search/elasticsearch8_server_hostname','opensearch'") {
 		t.Errorf("elasticsearch8: %s", got[len(got)-1])
 	}
 	// A project on the elasticsearch service points the engine there.
-	if got := magentoSQL("shop", "", "https://shop.test/", "elasticsearch7", "elasticsearch", "shop"); !strings.Contains(got[len(got)-1], "'catalog/search/elasticsearch7_server_hostname','elasticsearch'") {
+	if got := magentoSQL("shop", "", "https://shop.test/", "elasticsearch7", "elasticsearch", "shop", nil); !strings.Contains(got[len(got)-1], "'catalog/search/elasticsearch7_server_hostname','elasticsearch'") {
 		t.Errorf("elasticsearch host: %q", got[len(got)-1])
 	}
-	if got := magentoSQL("shop", "", "https://shop.test/", "", "opensearch", "shop"); len(got) != 5 {
+	if got := magentoSQL("shop", "", "https://shop.test/", "", "opensearch", "shop", nil); len(got) != 5 {
 		t.Errorf("no engine must leave search alone: %q", got)
 	}
 }
@@ -82,7 +82,7 @@ func magentoProject() *config.Project {
 func TestMagentoAfterImport(t *testing.T) {
 	sql, web := stubMagento(t, true, "m2_", "")
 	_, e, restore := ui.Capture(false)
-	err := magentoAfterImport(magentoProject(), dbTarget{"mysql", "shop"})
+	err := magentoAfterImport(magentoProject(), dbTarget{"mysql", "shop"}, false)
 	restore()
 	if err != nil {
 		t.Fatal(err)
@@ -98,7 +98,7 @@ func TestMagentoAfterImport(t *testing.T) {
 		t.Errorf("web %q", *web)
 	}
 	sql, web = stubMagento(t, false, "ignored", "")
-	if err := magentoAfterImport(magentoProject(), dbTarget{"mysql", "shop"}); err != nil || len(*sql) != 7 || len(*web) != 0 {
+	if err := magentoAfterImport(magentoProject(), dbTarget{"mysql", "shop"}, false); err != nil || len(*sql) != 7 || len(*web) != 0 {
 		t.Errorf("web down: sql %q web %q %v", *sql, *web, err)
 	}
 	if !strings.Contains((*sql)[0], "`shop`.`core_config_data`") {
@@ -109,14 +109,14 @@ func TestMagentoAfterImport(t *testing.T) {
 func TestMagentoSearchEngine(t *testing.T) {
 	for engine, want := range map[string]string{"elasticsearch7": "elasticsearch7_server_hostname", "NULL": "opensearch_server_hostname"} {
 		sql, _ := stubMagento(t, true, "", engine)
-		if err := magentoAfterImport(magentoProject(), dbTarget{"mysql", "shop"}); err != nil || len(*sql) != 7 || !strings.Contains((*sql)[6], want) {
+		if err := magentoAfterImport(magentoProject(), dbTarget{"mysql", "shop"}, false); err != nil || len(*sql) != 7 || !strings.Contains((*sql)[6], want) {
 			t.Errorf("%s: %v, sql %q", engine, err, *sql)
 		}
 	}
 	sql, _ := stubMagento(t, true, "", "elasticsuite")
 	o, _, restore := ui.Capture(false)
 	defer restore()
-	if err := magentoAfterImport(magentoProject(), dbTarget{"mysql", "shop"}); err != nil || len(*sql) != 5 {
+	if err := magentoAfterImport(magentoProject(), dbTarget{"mysql", "shop"}, false); err != nil || len(*sql) != 5 {
 		t.Errorf("elasticsuite: %v, sql %q", err, *sql)
 	}
 	mustContain(t, o.String(), `Magento: search engine "elasticsuite": set its host yourself`)
@@ -124,7 +124,7 @@ func TestMagentoSearchEngine(t *testing.T) {
 
 func TestMagentoPrefixRejected(t *testing.T) {
 	sql, _ := stubMagento(t, true, "a;DROP", "")
-	err := magentoAfterImport(magentoProject(), dbTarget{"mysql", "shop"})
+	err := magentoAfterImport(magentoProject(), dbTarget{"mysql", "shop"}, false)
 	if err == nil || err.Error() != `Magento: table prefix "a;DROP" is not valid` || len(*sql) != 0 {
 		t.Errorf("%v, sql %q", err, *sql)
 	}
@@ -176,10 +176,28 @@ func TestMagentoPrefixReadSendsErrorsToStderr(t *testing.T) {
 		}
 		return "", nil
 	}
-	if err := magentoAfterImport(magentoProject(), dbTarget{"mysql", "shop"}); err != nil {
+	if err := magentoAfterImport(magentoProject(), dbTarget{"mysql", "shop"}, false); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Contains(phpArgs, "display_errors=stderr") {
 		t.Errorf("php args %q", phpArgs)
+	}
+}
+
+// A copy knows its domains: a store view on a subdomain keeps it.
+func TestMagentoSQLSubdomains(t *testing.T) {
+	got := magentoSQL("shop", "", "https://wt.test/", "", "opensearch", "shop", []string{"en.wt.test", "de.wt.test"})
+	paths := "path IN ('web/unsecure/base_url','web/secure/base_url','web/unsecure/base_link_url','web/secure/base_link_url')"
+	want := []string{
+		"UPDATE `shop`.`core_config_data` SET value='https://en.wt.test/' WHERE " + paths + " AND value LIKE 'http%://en.%'",
+		"UPDATE `shop`.`core_config_data` SET value='https://de.wt.test/' WHERE " + paths + " AND value LIKE 'http%://de.%'",
+		"UPDATE `shop`.`core_config_data` SET value='https://wt.test/' WHERE " + paths + " AND value NOT IN ('https://en.wt.test/','https://de.wt.test/')",
+	}
+	if !slices.Equal(got[:3], want) {
+		t.Errorf("got\n%s", strings.Join(got[:3], "\n"))
+	}
+	p := &config.Project{Domains: []string{"wt.test", "en.wt.test", "b2b.test"}}
+	if subs := subdomains(p); !slices.Equal(subs, []string{"en.wt.test"}) {
+		t.Errorf("%q", subs)
 	}
 }

@@ -23,7 +23,7 @@ lodev restart --seed-snapshot=~/.lodev/snapshots/shop/wt   # ...loaded into the 
 - `--from` takes the name of a project in `lodev list`. Run it in the copy's top folder, which can be a worktree, a clone or a plain copy.
 - The copy is named after its folder; `--name` picks another name.
 - Its container, certificate, volumes and database are its own. Both projects run at once.
-- Loading another project's snapshot points the data's URLs at the copy, as `lodev db-import` does. Do it after `composer install`: it runs `bin/magento` or `wp`. A snapshot made by an older lodev does not name its project and keeps its URLs: make a new one.
+- Loading another project's snapshot points the data's URLs at the copy, as `lodev db-import` does. Do it after `composer install`: it runs `bin/magento` or `wp`. Magento store views on a subdomain keep it: `en.shop.test` becomes `en.shop-feature.test`.
 - If you stop at a question or an error, run the same command again: it only adds what is missing.
 
 ## What `create --from` writes
@@ -47,7 +47,7 @@ The original's first domain is replaced in these files too, such as in `SESSION_
 
 - `env.php` or `wp-config.php` names another one. In a committed `wp-config.php`, use `getenv('DB_DATABASE')`: it is right in every copy.
 - `DB_DATABASE` in `environment:`, `.lodev/.env` or `~/.lodev/.env` is another one: `lodev dotenv set --db-database=shop_feature` sets the copy's own.
-- Laravel's `DB_URL` or `DATABASE_URL` names another one on lodev's MySQL or MariaDB.
+- `DB_URL` or `DATABASE_URL` in `.env` (Laravel, Symfony, Prisma; also `.env.local`, except for Laravel) names another one on lodev's MySQL or MariaDB. For a committed `.env`, set it in `.lodev/.env`, which wins.
 - Laravel's `bootstrap/cache/config.php` was cached with another project's (`cp -R` after `artisan optimize`): delete it.
 
 `vendor/`, `node_modules/` and media are not copied: install them in the copy.
@@ -66,7 +66,10 @@ cd .. && git worktree remove shop-feature
 - Committed files that name a domain, such as an nginx `map $http_host`, do not know the copy's domains.
 - RabbitMQ queues are shared, unless the app uses a virtual host of its own.
 - Redis prefix constants in `wp-config.php` are copied as they are.
-- Bedrock keeps its database name in its own `.env`: change it by hand.
+- Bedrock keeps its database name in its own `.env`: copy the file and change `DB_NAME` by hand. `lodev start` stops while it names another one.
+- A `wp-config.php` that leaves `DB_NAME` to another file, and commands that name a database themselves (`mysql shop -e ...` in a hook), are not checked. lodev warns about the first.
+- An extra service with `networks: [lodev, default]` in both projects: the host name `solr` reaches either one, from both sides. Use the container name instead, `lodev-shop-feature-solr-1`. lodev warns when it sets the copy up.
+- While the original has a branch without `.lodev/config.yaml` checked out, a copy that never ran `lodev create --from` is not recognized as one.
 - A worktree inside the original's folder that has no `.lodev/` counts as the original until you run `lodev create --from`.
 
 ## A copy without its own name

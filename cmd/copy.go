@@ -5,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 
 	"lodev/internal/config"
 	"lodev/internal/registry"
@@ -154,6 +157,12 @@ func createFrom(root, from, name string, yes bool) error {
 		}
 	}
 	if err := warnContainers(p, ed); err != nil {
+		return err
+	}
+	if err := warnServiceNames(p, from); err != nil {
+		return err
+	}
+	if err := warnNoDBName(p, from); err != nil {
 		return err
 	}
 	if err := checkOwnDB(p); err != nil { // start refuses it; the fix can wait until then
@@ -353,6 +362,36 @@ func warnContainers(p *config.Project, ed copyEdit) error {
 		}
 		return check(".lodev/" + rel)
 	})
+}
+
+// warnServiceNames names the extra services on the shared lodev network: Docker answers their short
+// name there with either project's container, so one's app can write to the other's service.
+func warnServiceNames(p *config.Project, from string) error {
+	files, err := extraComposeFiles(filepath.Join(p.Root, ".lodev"))
+	if err != nil {
+		return err
+	}
+	for _, f := range files {
+		var c struct {
+			Services map[string]struct {
+				Networks yaml.Node `yaml:"networks"`
+			} `yaml:"services"`
+		}
+		data, err := os.ReadFile(f)
+		if err != nil {
+			return err
+		}
+		if yaml.Unmarshal(data, &c) != nil {
+			continue // start reports it
+		}
+		for _, svc := range slices.Sorted(maps.Keys(c.Services)) {
+			shared := slices.ContainsFunc(c.Services[svc].Networks.Content, func(n *yaml.Node) bool { return n.Value == "lodev" })
+			if shared && svc != "web" && svc != "varnish" {
+				ui.Warn("service %s is on the lodev network in both projects, where the host name %[1]s reaches either one: use lodev-%[2]s-%[1]s-1 in this copy, lodev-%[3]s-%[1]s-1 in %[3]s", svc, p.Name, from)
+			}
+		}
+	}
+	return nil
 }
 
 // copyDomains moves a project's domains to a copy named name: the first becomes name.tld, those

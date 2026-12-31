@@ -21,10 +21,14 @@ func seedURLsFile(g *config.Global, p *config.Project) string {
 
 // foreignSeed reports whether seed is another project's data, with that project's URLs.
 func foreignSeed(p *config.Project, seed *snapshotEntry) bool {
-	if seed.meta.Project == "" && filepath.Dir(seed.dir) != projectSnapshots(p.Name) {
-		ui.Info("seed: snapshot %s does not say which project made it (an older lodev did): its URLs are kept", seed.name)
+	made := seed.meta.Project
+	if dir := filepath.Dir(seed.dir); made == "" && filepath.Dir(dir) == snapshotsRoot() { // an older lodev names it only there
+		made = filepath.Base(dir)
 	}
-	return seed.meta.Project != "" && seed.meta.Project != p.Name
+	if made == "" {
+		ui.Info("seed: snapshot %s does not say which project made it (an older lodev did): its URLs and search index prefix are kept", seed.name)
+	}
+	return made != "" && made != p.Name
 }
 
 // deferSeedURLs notes that p's database has another project's URLs.
@@ -59,7 +63,7 @@ func moveSeedURLs(g *config.Global, p *config.Project) error {
 	if !seedURLsPending(g, p) {
 		return nil
 	}
-	err := afterImport(p, dbTarget{p.DB(), p.DBName()})
+	err := afterImport(p, dbTarget{p.DB(), p.DBName()}, true)
 	var kept urlsKept
 	switch {
 	case errors.As(err, &kept):

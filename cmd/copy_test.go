@@ -828,11 +828,115 @@ func TestCheckOwnDBOtherServers(t *testing.T) {
 	}
 	p := ownDBProject(t, "laravel", true, "")
 	writeFile(t, filepath.Join(p.Root, ".env"), "DB_URL=mysql://root:root@mysql:3306/shop\n")
-	if err := checkOwnDB(p); err == nil || err.Error() != ".env: DB_URL uses database shop, not this copy's own shop_feature: set it to shop_feature there" {
+	if err := checkOwnDB(p); err == nil || err.Error() != ".env: DB_URL uses database shop, not this copy's own shop_feature: set it to shop_feature there, or in .lodev/.env if the file is committed" {
 		t.Errorf("%v", err)
 	}
 	p.Services = nil
 	if err := checkOwnDB(p); err != nil {
 		t.Errorf("no shared database: %v", err)
+	}
+}
+
+// The default connection is found by its key, wherever it stands; another database is kept.
+func TestMagentoDefaultConnection(t *testing.T) {
+	const erpFirst = "'db' => ['connection' => ['erp' => ['host' => 'x', 'dbname' => 'erp'], 'default' => ['host' => 'mysql', 'dbname' => 'DB'], 'indexer' => ['dbname' => 'DB']]]"
+	for _, src := range []string{"shop", "shop_staging"} { // the app's own config is the truth, not lodev's guess
+		p := ownDBProject(t, "magento", true, strings.ReplaceAll(erpFirst, "DB", src))
+		if err := checkOwnDB(p); err == nil || !strings.HasPrefix(err.Error(), "app/etc/env.php uses database "+src+",") {
+			t.Errorf("%s: %v", src, err)
+		}
+		got := string(ownAppConfig(p, copyEdit{from: "shop", name: p.Name}, []byte(strings.ReplaceAll(erpFirst, "DB", src))))
+		if want := strings.ReplaceAll(erpFirst, "DB", "shop_feature"); got != want {
+			t.Errorf("%s", got)
+		}
+	}
+	// Another connection on a registered project's database is that project's data.
+	p := ownDBProject(t, "magento", true, "'default' => ['dbname' => 'shop_feature'], 'indexer' => ['dbname' => 'shop']")
+	register(t, "shop", t.TempDir())
+	if err := checkOwnDB(p); err == nil || !strings.HasPrefix(err.Error(), "app/etc/env.php uses database shop,") {
+		t.Errorf("indexer: %v", err)
+	}
+}
+
+// Symfony, Prisma and others read a URL; the last file they load wins.
+func TestCheckOwnDBURLInAnyApp(t *testing.T) {
+	const url = "DATABASE_URL=\"mysql://root:root@lodev-mysql:3306/%s?serverVersion=8\"\n"
+	for _, c := range []struct {
+		typ, env, local, lodev string
+		ok                     bool
+	}{
+		{"php", "shop", "", "", false},
+		{"nextjs", "shop", "", "", false},
+		{"php", "shop", "shop_feature", "", true},
+		{"php", "shop_feature", "shop", "", false},
+		{"php", "shop", "", "shop_feature", true}, // the container's environment wins
+	} {
+		p := ownDBProject(t, c.typ, true, "")
+		for f, db := range map[string]string{".env": c.env, ".env.local": c.local, ".lodev/.env": c.lodev} {
+			if db != "" {
+				writeFile(t, filepath.Join(p.Root, f), strings.Replace(url, "%s", db, 1))
+			}
+		}
+		if err := checkOwnDB(p); (err == nil) != c.ok {
+			t.Errorf("%+v: %v", c, err)
+		}
+	}
+	p := ownDBProject(t, "php", true, "")
+	writeFile(t, filepath.Join(p.Root, ".env"), strings.Replace(url, "%s", "shop", 1))
+	want := ".env: DATABASE_URL uses database shop, not this copy's own shop_feature: set it to shop_feature there, or in .lodev/.env if the file is committed"
+	if err := checkOwnDB(p); err == nil || err.Error() != want {
+		t.Errorf("%v", err)
+	}
+	writeFile(t, filepath.Join(p.Root, ".env"), "DATABASE_URL=mysql://app:!ChangeMe!@127.0.0.1:3306/app\n") // Symfony's template
+	if err := checkOwnDB(p); err != nil {
+		t.Errorf("not lodev's server: %v", err)
+	}
+}
+
+// A value over several lines (a Passport key) is no reason to miss the rest of .env.
+func TestLaravelMultilineEnv(t *testing.T) {
+	const env = "PASSPORT_PRIVATE_KEY=\"-----BEGIN\nabc\n-----END\"\nDB_URL=mysql://root:root@mysql/%s # main\n"
+	p := ownDBProject(t, "laravel", true, "")
+	writeFile(t, filepath.Join(p.Root, ".env"), strings.Replace(env, "%s", "shop", 1))
+	if err := checkOwnDB(p); err == nil || !strings.Contains(err.Error(), "DB_URL uses database shop,") {
+		t.Errorf("%v", err)
+	}
+	got := string(ownAppConfig(p, copyEdit{from: "shop", name: p.Name}, []byte(strings.Replace(env, "%s", "shop", 1))))
+	mustContain(t, got, "-----BEGIN\nabc\n-----END", "DB_URL=mysql://root:root@mysql/shop_feature\n")
+}
+
+// wp-config.php can leave DB_NAME to another file: Bedrock's .env is checked, any other is named.
+func TestWordpressDBNameElsewhere(t *testing.T) {
+	p := ownDBProject(t, "wordpress", true, "<?php require __DIR__ . '/wp-config-local.php';")
+	writeFile(t, filepath.Join(p.Root, ".env"), "DB_NAME='shop'\n")
+	if err := checkOwnDB(p); err == nil || err.Error() != ".env uses database shop, not this copy's own shop_feature: set DB_NAME to shop_feature, or to getenv('DB_DATABASE') if the file is committed" {
+		t.Errorf("%v", err)
+	}
+	_, dst := copyFixture(t, map[string]string{"wp-config.php": "<?php require 'wp-config-local.php';"})
+	src, _ := registry.Load()
+	writeFile(t, config.ProjectPath(src["shop"].Path), "name: shop\ntype: wordpress\nphp: \"8.3\"\nservices: [mysql]\n")
+	stderr, err := createFromShop(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, stderr, "wp-config.php does not set DB_NAME itself: make sure the file that does names shop_feature, not shop's database")
+	readAt(t, dst, "wp-config.php")
+}
+
+// Two services of one name on the shared network answer for each other.
+func TestCreateFromSharedServiceName(t *testing.T) {
+	copyFixture(t, map[string]string{
+		".lodev/solr.compose.yml":  "services:\n  solr: {image: solr, networks: [lodev, default]}\n  own: {image: x}\n",
+		".lodev/node.compose.yaml": "services:\n  node:\n    networks:\n      lodev: {}\n  web:\n    networks: [lodev, default]\n",
+	})
+	stderr, err := createFromShop(t, "--yes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustContain(t, stderr,
+		"service solr is on the lodev network in both projects, where the host name solr reaches either one: use lodev-shop-feature-solr-1 in this copy, lodev-shop-solr-1 in shop",
+		"service node is on the lodev network")
+	if n := strings.Count(stderr, "is on the lodev network"); n != 2 {
+		t.Errorf("%d warnings: %s", n, stderr)
 	}
 }

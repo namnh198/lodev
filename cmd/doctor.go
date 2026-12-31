@@ -163,12 +163,13 @@ func runDoctor() ([]checkResult, bool) {
 
 	for _, name := range reg.Names() {
 		p, err := loadOwn(reg[name].Path)
+		var isCopy copyError
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			add("project "+name, levelWarn, "folder or .lodev/config.yaml is gone", "lodev remove "+name)
 			continue
-		case errors.As(err, new(copyError)):
-			add("project "+name, levelFail, "lost its .lodev/config.local.yaml", "lodev create --from="+reg[name].CopyOf+" in "+reg[name].Path)
+		case errors.As(err, &isCopy):
+			add("project "+name, levelFail, "its config has the name of project "+isCopy.name, "lodev create --from="+isCopy.name+" in "+reg[name].Path)
 			continue
 		case err != nil:
 			add("project "+name, levelFail, err.Error(), "fix .lodev/config.yaml")

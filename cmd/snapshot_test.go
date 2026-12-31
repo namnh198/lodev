@@ -947,6 +947,23 @@ func TestSeedURLsFollowTheData(t *testing.T) {
 	}
 }
 
+// A snapshot from an older lodev names no project; its folder does.
+func TestForeignSeed(t *testing.T) {
+	t.Setenv("LODEV_HOME", t.TempDir())
+	p := &config.Project{Name: "wt"}
+	for _, c := range []struct {
+		made, dir string
+		want      bool
+	}{
+		{"", snapshotDir("shop", "seed"), true}, {"", snapshotDir("wt", "seed"), false}, {"", filepath.Join(t.TempDir(), "golden"), false},
+		{"wt", filepath.Join(t.TempDir(), "golden"), false}, {"shop", snapshotDir("wt", "seed"), true},
+	} {
+		if got := foreignSeed(p, &snapshotEntry{dir: c.dir, meta: snapshotMeta{Project: c.made}}); got != c.want {
+			t.Errorf("%+v: %v", c, got)
+		}
+	}
+}
+
 func TestSnapshotRecordsProject(t *testing.T) {
 	snapshotShop(t, "mysql", "")
 	if _, _, err := runConfig(t, newSnapshotCmd, "create", "a"); err != nil {

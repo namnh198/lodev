@@ -38,6 +38,7 @@ services:
 - On the `lodev` network, the web container is `lodev-<name>-web`.
 - The bare `web` alias exists on every project's `lodev` network, so it is ambiguous.
 - `web` works only on the project's `default` network.
+- The same goes for any service name two projects both have on the `lodev` network: `solr` can reach either one. Use the container name there.
 
 ## HTTPS route
 

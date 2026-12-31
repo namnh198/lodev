@@ -280,7 +280,7 @@ func newDBImportCmd() *cobra.Command {
 			// --no-magento, --no-wordpress; the other types have no flag and no step.
 			if skip, _ := c.Flags().GetBool("no-" + p.Type); !skip {
 				var kept urlsKept
-				if err := afterImport(p, t); errors.As(err, &kept) {
+				if err := afterImport(p, t, false); errors.As(err, &kept) {
 					ui.Warn("%s", kept.advice("import again"))
 				} else if err != nil {
 					return err
@@ -317,13 +317,13 @@ func (e urlsKept) advice(next string) string {
 }
 
 // afterImport points data just loaded into p's own database at p: its URLs, and for Magento its
-// mail and search settings.
-func afterImport(p *config.Project, t dbTarget) error {
+// mail and search settings. copied is data of a project whose domains p's mirror: its subdomains are kept.
+func afterImport(p *config.Project, t dbTarget, copied bool) error {
 	switch {
 	case t.mongo():
 		return nil
 	case p.Type == "magento":
-		return magentoAfterImport(p, t)
+		return magentoAfterImport(p, t, copied)
 	case p.Type == "wordpress":
 		return wordpressAfterImport(p, t)
 	}
