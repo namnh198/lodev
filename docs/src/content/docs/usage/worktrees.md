@@ -26,6 +26,8 @@ lodev restart --seed-snapshot=~/.lodev/snapshots/shop/wt   # ...loaded into the 
 - Loading another project's snapshot points the data's URLs at the copy, as `lodev db-import` does. Do it after `composer install`: it runs `bin/magento` or `wp`. Magento store views on a subdomain keep it: `en.shop.test` becomes `en.shop-feature.test`.
 - If you stop at a question or an error, run the same command again: it only adds what is missing.
 
+To let a coding agent do this, give it the [worktree instructions](./ai-agents.md#working-in-git-worktrees).
+
 ## What `create --from` writes
 
 - `.lodev/`: each file of the original's that this folder lacks. Files already there, such as the branch's own, are kept, and a branch with its own `.lodev/` does not get back files it deleted. Copied files point at the copy: the original's containers (`lodev-shop-web`, `lodev-shop-solr-1`) and first domain, with its subdomains, are replaced. Files git tracks are copied as they are, since a commit would reach the original; lodev warns about containers they name.

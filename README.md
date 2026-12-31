@@ -121,6 +121,17 @@ How `https://myshop.test` reaches your project:
 Every command takes `--help`. The full docs live at <https://lodev.namhoainguyen.com/>
 (source: [docs/src/content/docs](docs/src/content/docs)): configuration, hooks, services and every command.
 
+## AI Agents Setup
+
+Claude Code, Codex and other coding agents can use lodev too. Copy the instructions from
+[AI agents](docs/src/content/docs/usage/ai-agents.md) into `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`,
+or your repo's `CLAUDE.md` / `AGENTS.md`:
+
+- **[Working in a lodev project](docs/src/content/docs/usage/ai-agents.md#working-in-a-lodev-project).** The agent runs
+  PHP, Composer, Node.js and the database in the project's container, not on your machine.
+- **[Working in git worktrees](docs/src/content/docs/usage/ai-agents.md#working-in-git-worktrees).** Each worktree gets its
+  own domain, web container and database, apart from the original's.
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
