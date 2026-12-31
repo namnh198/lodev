@@ -54,7 +54,7 @@ Download the `.deb` for your CPU from the [latest release](https://github.com/na
 and install it with apt (set `VERSION` to that release, without the `v`):
 
 ```bash
-VERSION=0.1.16
+VERSION=0.1.17
 curl -fLO https://github.com/namnh198/lodev/releases/download/v$VERSION/lodev_${VERSION}_$(dpkg --print-architecture).deb
 sudo apt install ./lodev_${VERSION}_$(dpkg --print-architecture).deb
 ```
@@ -124,12 +124,12 @@ Every command takes `--help`. The full docs live at <https://lodev.namhoainguyen
 ## AI Agents Setup
 
 Claude Code, Codex and other coding agents can use lodev too. Copy the instructions from
-[AI agents](docs/src/content/docs/usage/ai-agents.md) into `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`,
+[AI agents](https://lodev.namhoainguyen.com/usage/ai-agents/) into `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`,
 or your repo's `CLAUDE.md` / `AGENTS.md`:
 
-- **[Working in a lodev project](docs/src/content/docs/usage/ai-agents.md#working-in-a-lodev-project).** The agent runs
+- **[Working in a lodev project](https://lodev.namhoainguyen.com/usage/ai-agents/#working-in-a-lodev-project).** The agent runs
   PHP, Composer, Node.js and the database in the project's container, not on your machine.
-- **[Working in git worktrees](docs/src/content/docs/usage/ai-agents.md#working-in-git-worktrees).** Each worktree gets its
+- **[Working in git worktrees](https://lodev.namhoainguyen.com/usage/ai-agents/#working-in-git-worktrees).** Each worktree gets its
   own domain, web container and database, apart from the original's.
 
 ## License
