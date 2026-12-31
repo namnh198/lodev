@@ -47,9 +47,12 @@ A new worktree or clone has the original's project name until it gets its own, s
 - To run the site, the tests or `composer`/`npm` there, ask me once before the setup: it creates containers and a database. If `lodev create --help` does not list `--from`, stop and tell me to upgrade lodev.
 - Setup, for project `shop` (its name in `lodev list`) and branch `feature`:
   1. `git worktree add ../shop-feature feature`, next to the original, never inside it. Work from that folder.
-  2. `lodev create --from=shop`. With no terminal it stops and lists the commands the repo runs: read them, then run it again with `--yes`. Act on its warnings.
-  3. `lodev start --no-hooks`, then install what git does not carry: `lodev composer install`, `lodev npm ci`.
+  2. `lodev create --from=shop`. With no terminal it stops when the repo runs commands of its own (hooks, daemons...) and lists them: read them, then run it again with `--yes`. Act on its warnings.
+  3. `lodev start --no-hooks`. If it fails at `Updating /etc/hosts (sudo)`, ask me to run it: it needs my password. Then install what git does not carry: `lodev composer install`, and `lodev npm ci` (`lodev npm install` when there is no `package-lock.json`).
   4. Only if the original's data is needed: `lodev snapshot create wt -p shop`, then `lodev restart --seed-snapshot=~/.lodev/snapshots/shop/wt`.
   5. Check that `lodev describe --json` shows the copy's name and URLs before any command that writes data.
-- Clean up only when I ask. In the worktree: `lodev remove --db`, which drops the copy's database, so check the name first. Then, from the original: `git worktree remove ../shop-feature`, never with `--force`.
+- Clean up only when I ask:
+  1. In the worktree, check that `lodev describe --json | jq -r .name` is the copy's name, never the original's.
+  2. `lodev remove --db --yes` there drops the copy's database, volumes and containers. Without `--yes` and a terminal it keeps the data and still exits 0.
+  3. From the original: `git worktree remove ../shop-feature`, never with `--force`, and `lodev snapshot delete wt -p shop` if step 4 made it.
 ```
