@@ -96,8 +96,8 @@ func TestCopyDomains(t *testing.T) {
 func TestOwnAppConfig(t *testing.T) {
 	for typ, c := range map[string]struct{ in, want string }{
 		"magento": {
-			"'id_prefix' => 'f53_',\n'id_prefix' => 'f53_',\n'dbname' => 'shop',\n'host' => 'mysql',\n",
-			"'id_prefix' => 'shop_feature_',\n'id_prefix' => 'shop_feature_',\n'dbname' => 'shop_feature',\n'host' => 'mysql',\n"},
+			"'id_prefix' => 'f53_',\n'id_prefix' => 'f53_',\n'dbname' => 'shop',\n'host' => 'mysql',\n'dbname' => 'shop',\n'dbname' => 'erp',\n",
+			"'id_prefix' => 'shop_feature_',\n'id_prefix' => 'shop_feature_',\n'dbname' => 'shop_feature',\n'host' => 'mysql',\n'dbname' => 'shop_feature',\n'dbname' => 'erp',\n"},
 		"wordpress": {
 			"define( 'DB_NAME', 'shop' );\ndefine(\"DB_NAME\",\"shop\");\ndefine( 'DB_USER', 'root' );\n",
 			"define( 'DB_NAME', 'shop_feature' );\ndefine( 'DB_NAME', 'shop_feature' );\ndefine( 'DB_USER', 'root' );\n"},
@@ -345,7 +345,8 @@ func TestCheckOwnDB(t *testing.T) {
 		{"not a copy", "wordpress", false, "define( 'DB_NAME', 'shop' );", ""},
 		{"from the environment", "wordpress", true, "define( 'DB_NAME', getenv('DB_DATABASE') );", ""},
 		{"its own", "magento", true, "'dbname' => 'shop_feature',", ""},
-		{"a second connection", "magento", true, "'dbname' => 'shop_feature', 'dbname' => 'shop',", strings.Replace(otherDB, "wp-config.php", "app/etc/env.php", 1)},
+		{"the original's in env.php", "magento", true, "'dbname' => 'shop', 'dbname' => 'erp',", strings.Replace(otherDB, "wp-config.php", "app/etc/env.php", 1)},
+		{"a second database", "magento", true, "'dbname' => 'shop_feature', 'dbname' => 'erp',", ""},
 		{"no file", "magento", true, "", ""},
 		{"another type", "php", true, "", ""},
 	} {

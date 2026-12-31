@@ -199,7 +199,11 @@ var (
 func ownAppConfig(p *config.Project, data []byte) []byte {
 	switch p.Type {
 	case "magento":
-		data = magentoDBRe.ReplaceAll(data, []byte("${1}'"+p.DBName()+"'"))
+		// The first is the default connection's; another one can be a database of its own (an ERP).
+		if m := magentoDBRe.FindSubmatch(data); m != nil {
+			same := regexp.MustCompile(`('dbname'\s*=>\s*)'` + regexp.QuoteMeta(string(m[2])) + `'`)
+			data = same.ReplaceAll(data, []byte("${1}'"+p.DBName()+"'"))
+		}
 		return magentoCacheRe.ReplaceAll(data, []byte("${1}'"+p.DBName()+"_'"))
 	case "wordpress":
 		return wordpressDBRe.ReplaceAll(data, []byte("define( 'DB_NAME', '"+p.DBName()+"' )"))
@@ -261,7 +265,8 @@ func checkOwnDB(p *config.Project) error {
 	if err != nil {
 		return err
 	}
-	for _, m := range re.FindAllSubmatch(data, -1) {
+	// Only the first: Magento's default connection, WordPress's one DB_NAME.
+	if m := re.FindSubmatch(data); m != nil {
 		if db := string(m[len(m)-1]); db != p.DBName() {
 			return fmt.Errorf("%s uses database %s, not this copy's own %s: set it to %[3]s, or to getenv('DB_DATABASE') if the file is committed", rel, db, p.DBName())
 		}

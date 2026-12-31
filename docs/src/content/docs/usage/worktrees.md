@@ -36,7 +36,7 @@ lodev restart --seed-snapshot=~/.lodev/snapshots/shop/wt   # ...loaded into the 
 
 | Type | File | Changed values |
 |---|---|---|
-| Magento | `app/etc/env.php` | database name, cache `id_prefix` |
+| Magento | `app/etc/env.php` | database name (another database in a second connection is kept), cache `id_prefix` |
 | WordPress | `wp-config.php` in the docroot | `DB_NAME` |
 | Laravel | `.env` | `APP_URL`, `REDIS_PREFIX` (the container's `DB_DATABASE` already wins) |
 
