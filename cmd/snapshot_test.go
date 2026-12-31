@@ -866,7 +866,7 @@ func TestStartMovesSeedURLsLater(t *testing.T) {
 	oldCert := ensureCert
 	t.Cleanup(func() { ensureCert = oldCert })
 	ensureCert = func(string, []string) error { return errors.New("host taken") }
-	_, _, restore := ui.Capture(false)
+	_, e, restore := ui.Capture(false)
 	defer restore()
 	dir := snapshotFrom(t, "other", snapshotElsewhere(t, "mysql"))
 	if err := start(p, startOpts{seed: dir}); err == nil || updates != 0 {
@@ -882,6 +882,9 @@ func TestStartMovesSeedURLsLater(t *testing.T) {
 		if err := start(p, startOpts{}); err != nil || updates != c.want {
 			t.Errorf("start %d: %v, %d updates, want %d", i+2, err, updates, c.want)
 		}
+	}
+	if strings.Contains(e.String(), "no longer in the container's home") {
+		t.Errorf("lodev's own note is reported as the user's file: %s", e)
 	}
 	// Other data loaded in between has other URLs.
 	g, _ := config.LoadGlobal()

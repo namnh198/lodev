@@ -250,7 +250,7 @@ func warnHomeMigration(home string) {
 	var left []string
 	for _, e := range entries {
 		switch e.Name() {
-		case ".bash_history", ".mysql_history", ".npm", ".cache", ".local", "homeadditional", "apache":
+		case ".bash_history", ".mysql_history", ".npm", ".cache", ".local", "homeadditional", "apache", seedURLsNote:
 		case ".config": // psysh's history lives here; the rest (composer auth...) is not kept
 			subs, _ := os.ReadDir(filepath.Join(home, ".config"))
 			for _, c := range subs {

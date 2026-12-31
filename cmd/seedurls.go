@@ -10,11 +10,13 @@ import (
 	"lodev/internal/ui"
 )
 
-// start loads a seed early and can move its URLs only once the web container runs. A file in the
-// project's home folder says they still have to be moved, so a start that ends in between, or a
-// step that fails, leaves it to the next start.
+// seedURLsNote is the file in the project's home folder that says a seed's URLs still have to be
+// moved: start loads the data early and can move them only once the web container runs, so a start
+// that ends in between, or a step that fails, leaves it to the next start.
+const seedURLsNote = ".lodev-seed-urls"
+
 func seedURLsFile(g *config.Global, p *config.Project) string {
-	return filepath.Join(projectHome(g, p), ".lodev-seed-urls")
+	return filepath.Join(projectHome(g, p), seedURLsNote)
 }
 
 // foreignSeed reports whether seed is another project's data, with that project's URLs.
