@@ -10,7 +10,8 @@ import (
 	"lodev/internal/ui"
 )
 
-var magentoPrefixRe = regexp.MustCompile(`^[A-Za-z0-9_]*$`)
+// tablePrefixRe is what a Magento or WordPress table prefix may hold: it goes into SQL unescaped.
+var tablePrefixRe = regexp.MustCompile(`^[A-Za-z0-9_]*$`)
 
 const magentoPrefixPHP = `$e = include "app/etc/env.php"; echo $e["db"]["table_prefix"] ?? "";`
 
@@ -64,7 +65,7 @@ func magentoAfterImport(p *config.Project, t dbTarget) error {
 	} else {
 		ui.Info("Magento: %s is not running; assuming no table prefix", p.WebContainer())
 	}
-	if !magentoPrefixRe.MatchString(prefix) {
+	if !tablePrefixRe.MatchString(prefix) {
 		return fmt.Errorf("Magento: table prefix %q is not valid", prefix)
 	}
 	engine, err := t.query(fmt.Sprintf("SELECT value FROM `%s`.`%score_config_data` WHERE scope='default' AND scope_id=0 AND path='catalog/search/engine'", t.db, prefix))

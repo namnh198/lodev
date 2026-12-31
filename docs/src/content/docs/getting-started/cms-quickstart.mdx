@@ -133,8 +133,7 @@ git clone <your-repo> myblog && cd myblog
 lodev create --no-ask                  # detected by wp-login.php, wp-config.php or wp-includes
 lodev start
 lodev wp config create --dbname=myblog --dbuser=root --dbpass=root --dbhost=mysql   # if the repo has none
-lodev db-import -f dump.sql
-lodev wp search-replace https://www.example.com https://myblog.test
+lodev db-import -f dump.sql            # moves the dump's URLs to https://myblog.test
 lodev open
 ```
 

@@ -265,8 +265,9 @@ func newDBImportCmd() *cobra.Command {
 			if p == nil || !isProjectDB(p, t) {
 				return nil
 			}
-			if noMagento, _ := c.Flags().GetBool("no-magento"); p.Type == "magento" && t.service != "mongodb" && !noMagento {
-				if err := magentoAfterImport(p, t); err != nil {
+			// --no-magento, --no-wordpress; the other types have no flag and no step.
+			if skip, _ := c.Flags().GetBool("no-" + p.Type); !skip {
+				if err := afterImport(p, t); err != nil {
 					return err
 				}
 			}
@@ -277,8 +278,23 @@ func newDBImportCmd() *cobra.Command {
 		})
 	c.Flags().Bool("no-hooks", false, "do not run the post-db-import hooks")
 	c.Flags().Bool("no-magento", false, "Magento: keep the dump's base URLs, cookie domain, mail and search settings")
+	c.Flags().Bool("no-wordpress", false, "WordPress: keep the dump's URLs")
 	_ = c.MarkFlagFilename("file", "sql", "gz", "zst", "archive")
 	return c
+}
+
+// afterImport points a dump just loaded into p's own database at p: its URLs, and for Magento its
+// mail and search settings.
+func afterImport(p *config.Project, t dbTarget) error {
+	switch {
+	case t.mongo():
+		return nil
+	case p.Type == "magento":
+		return magentoAfterImport(p, t)
+	case p.Type == "wordpress":
+		return wordpressAfterImport(p, t)
+	}
+	return nil
 }
 
 func init() { rootCmd.AddCommand(newDBExportCmd(), newDBImportCmd()) }

@@ -1,0 +1,213 @@
+package cmd
+
+import (
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"lodev/internal/config"
+	"lodev/internal/ui"
+)
+
+func TestWordpressPairs(t *testing.T) {
+	host := [][2]string{{"//www.example.com", "//blog.test"}, {`\/\/www.example.com`, `\/\/blog.test`}}
+	scheme := [][2]string{{"http://blog.test", "https://blog.test"}, {`http:\/\/blog.test`, `https:\/\/blog.test`}}
+	for _, c := range []struct {
+		name string
+		olds []string
+		want [][2]string
+	}{
+		{"https", []string{"https://www.example.com", "https://www.example.com"}, host},
+		{"http", []string{"http://www.example.com", "http://www.example.com"}, slices.Concat(host, scheme)},
+		{"core in a subfolder", []string{"https://www.example.com", "https://www.example.com/wp"}, host},
+		{"already local", []string{"https://blog.test", "https://blog.test"}, nil},
+		{"local over http", []string{"http://blog.test", "http://blog.test"}, scheme},
+		{"port", []string{"http://localhost:8080", "http://localhost:8080"},
+			slices.Concat([][2]string{{"//localhost:8080", "//blog.test"}, {`\/\/localhost:8080`, `\/\/blog.test`}}, scheme)},
+		{"two hosts", []string{"https://a.example", "https://b.example"},
+			[][2]string{{"//a.example", "//blog.test"}, {`\/\/a.example`, `\/\/blog.test`}, {"//b.example", "//blog.test"}, {`\/\/b.example`, `\/\/blog.test`}}},
+	} {
+		if got, err := wordpressPairs("blog.test", c.olds...); err != nil || !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q %v", c.name, got, err)
+		}
+	}
+	for _, bad := range []string{"", "NULL", "www.example.com", "ftp://example.com", "https://"} {
+		if _, err := wordpressPairs("blog.test", bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+// stubWordpress answers wp config get from conf, the stored URLs with home and the multisite check with blogs, and records the wp commands that change something.
+func stubWordpress(t *testing.T, webUp bool, conf map[string]string, home string, blogs int) *[]string {
+	t.Helper()
+	oldOut, oldRun, oldTo, oldUp, oldReady := dockerOutput, dockerRun, dockerRunTo, containerRunning, userReady
+	t.Cleanup(func() {
+		dockerOutput, dockerRun, dockerRunTo, containerRunning, userReady = oldOut, oldRun, oldTo, oldUp, oldReady
+	})
+	userReady = func(*config.Project, string) bool { return true }
+	containerRunning = func(c string) bool { return webUp || !strings.HasSuffix(c, "-web") }
+	dockerOutput = func(a ...string) (string, error) {
+		last := a[len(a)-1]
+		switch {
+		case slices.Contains(a, "config") && slices.Contains(a, "get"):
+			// lodev's php shows errors on stdout: a notice must not read as the value.
+			if !slices.Contains(a, "display_errors=stderr") {
+				t.Errorf("wp config get without display_errors=stderr: %q", a)
+			}
+			if v, ok := conf[last]; ok {
+				return v, nil
+			}
+			return "", errors.New("'wp-config.php' not found")
+		case strings.Contains(last, "information_schema"):
+			return strconv.Itoa(blogs), nil
+		case strings.Contains(last, "option_value"):
+			if home == "no table" {
+				return "", errors.New("table doesn't exist")
+			}
+			return home, nil
+		}
+		return "", nil
+	}
+	var web []string
+	dockerRunTo = func(_ io.Writer, a ...string) error {
+		web = append(web, strings.Join(a[slices.Index(a, "wp"):], " "))
+		return nil
+	}
+	dockerRun = func(a ...string) error { web = append(web, a[len(a)-1]); return nil }
+	return &web
+}
+
+func wordpressConf() map[string]string {
+	return map[string]string{"DB_NAME": "blog", "DB_HOST": "mysql", "table_prefix": "wp_"}
+}
+
+func wordpressProject() *config.Project {
+	return &config.Project{Name: "blog", Type: "wordpress", Webserver: "nginx", Services: []string{"mysql"}, Domains: []string{"blog.test"}}
+}
+
+func TestWordpressAfterImport(t *testing.T) {
+	for _, host := range []string{"mysql", "mysql:3306", "lodev-mysql"} {
+		conf := wordpressConf()
+		conf["DB_HOST"] = host
+		web := stubWordpress(t, true, conf, "https://www.example.com", 0)
+		o, e, restore := ui.Capture(false)
+		err := wordpressAfterImport(wordpressProject(), dbTarget{"mysql", "blog"})
+		restore()
+		if err != nil {
+			t.Fatal(err)
+		}
+		flags := " --all-tables-with-prefix --skip-columns=guid --skip-plugins --skip-themes --report-changed-only"
+		want := []string{
+			"wp search-replace //www.example.com //blog.test" + flags,
+			`wp search-replace \/\/www.example.com \/\/blog.test` + flags,
+			"wp cache flush --skip-plugins --skip-themes",
+		}
+		if !slices.Equal(*web, want) {
+			t.Errorf("DB_HOST %s: web %q", host, *web)
+		}
+		mustContain(t, o.String(), "WordPress: URLs → https://blog.test")
+		mustContain(t, e.String(), "WordPress: search-replace")
+	}
+}
+
+// The import is done by then: what lodev cannot fix is reported, never replaced elsewhere or failed.
+func TestWordpressAfterImportSkips(t *testing.T) {
+	with := func(k, v string) map[string]string { c := wordpressConf(); c[k] = v; return c }
+	for _, c := range []struct {
+		name  string
+		webUp bool
+		conf  map[string]string
+		home  string
+		blogs int
+		want  string
+	}{
+		{"stopped", false, wordpressConf(), "https://www.example.com", 0, "lodev-blog-web is not running; the dump keeps its own URLs: run lodev start, then import again"},
+		{"no wp-config.php", true, nil, "https://www.example.com", 0, "could not read wp-config.php ('wp-config.php' not found); the dump keeps its own URLs: fix it, then import again"},
+		{"another database", true, with("DB_NAME", "shop"), "https://www.example.com", 0, "wp-config.php uses database shop on mysql, not blog on mysql; the dump keeps its own URLs: fix it, then import again"},
+		{"remote host", true, with("DB_HOST", "db.example.com"), "https://www.example.com", 0, "wp-config.php uses database blog on db.example.com, not blog on mysql;"},
+		{"other prefix", true, wordpressConf(), "no table", 0, "could not read home from blog.wp_options"},
+		{"multisite", true, wordpressConf(), "https://www.example.com", 1, "the site is multisite; the dump keeps its own URLs: run lodev wp search-replace for each site's domain"},
+		{"no URL", true, wordpressConf(), "", 0, `"" is not an http(s) URL`},
+		{"already local", true, wordpressConf(), "https://blog.test", 0, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			web := stubWordpress(t, c.webUp, c.conf, c.home, c.blogs)
+			o, e, restore := ui.Capture(false)
+			err := wordpressAfterImport(wordpressProject(), dbTarget{"mysql", "blog"})
+			restore()
+			if err != nil || len(*web) != 0 {
+				t.Errorf("web %q %v", *web, err)
+			}
+			got := o.String() + e.String()
+			mustContain(t, got, c.want)
+			if c.want == "" && got != "" {
+				t.Errorf("output %q", got)
+			}
+		})
+	}
+}
+
+func TestWordpressPrefixRejected(t *testing.T) {
+	conf := wordpressConf()
+	conf["table_prefix"] = "a;DROP"
+	web := stubWordpress(t, true, conf, "https://www.example.com", 0)
+	err := wordpressAfterImport(wordpressProject(), dbTarget{"mysql", "blog"})
+	if err == nil || err.Error() != `WordPress: table prefix "a;DROP" is not valid` || len(*web) != 0 {
+		t.Errorf("%v, web %q", err, *web)
+	}
+}
+
+func TestWordpressSearchReplaceFails(t *testing.T) {
+	stubWordpress(t, true, wordpressConf(), "https://www.example.com", 0)
+	runs := 0
+	dockerRunTo = func(io.Writer, ...string) error { runs++; return errors.New("exit status 1") }
+	_, _, restore := ui.Capture(false)
+	defer restore()
+	if err := wordpressAfterImport(wordpressProject(), dbTarget{"mysql", "blog"}); err == nil || runs != 1 {
+		t.Errorf("runs %d, err %v; want the first failure to stop the rest", runs, err)
+	}
+}
+
+func TestDBImportWordpress(t *testing.T) {
+	root := newShop(t)
+	f := filepath.Join(t.TempDir(), "d.sql")
+	os.WriteFile(f, []byte("SELECT 1;\n"), 0o644)
+	run := func(conf string, args ...string) string {
+		writeShop(t, root, conf)
+		stubDBStream(t, "")
+		c := wordpressConf()
+		c["DB_NAME"] = "shop"
+		web := stubWordpress(t, true, c, "https://www.example.com", 0)
+		record := dockerRunTo
+		dockerRunTo = func(w io.Writer, a ...string) error { // hooks run through it too
+			if !slices.Contains(a, "wp") {
+				*web = append(*web, a[len(a)-1])
+				return nil
+			}
+			return record(w, a...)
+		}
+		if _, _, err := runConfig(t, newDBImportCmd, append([]string{"-f", f}, args...)...); err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(*web, "|")
+	}
+	wordpress := strings.Replace(shopConf, "type: php", "type: wordpress", 1) + "domains: [shop.test]\nhooks:\n  post-db-import: [\"echo hook\"]\n"
+	got := run(wordpress)
+	if !strings.HasPrefix(got, "wp search-replace //www.example.com //shop.test ") || !strings.HasSuffix(got, "|echo hook") {
+		t.Errorf("wordpress, then hook: %q", got)
+	}
+	for _, c := range []struct {
+		conf string
+		args []string
+	}{{shopConf, nil}, {wordpress, []string{"other"}}, {wordpress, []string{"--no-wordpress"}}} {
+		if got := run(c.conf, c.args...); strings.Contains(got, "search-replace") {
+			t.Errorf("%v: WordPress step ran: %q", c.args, got)
+		}
+	}
+}

@@ -22,7 +22,7 @@ Every `lodev` command, with its aliases and flags.
 | `lodev list [-j]` | A table of all projects (alias `ps`): status (running in green, stopped in red, on a terminal), type, domains and path (`~` for your home); then the shared-service table of `lodev service status`. `-j` prints them as [JSON](#json-output): `{"projects": [{name, status, type, domains, path}], "services": [{name, status, address}]}`, with full paths and an empty `domains` for a CLI project |
 | `lodev poweroff` | Remove every project's containers and networks and take the shared services down (data, project images, hosts entries and certificates are kept) |
 | `lodev db-export [db \| -n db] [-s svc] [-f file] [-c gz\|zst] [-e 'options']` | Dump a database of the shared `mysql`, `mariadb` or `mongodb` (default: the project's database and service) to `<db>-<time>.sql[.gz\|.zst]` (`.archive` for MongoDB), or `-f -` for stdout. What the client prints goes to stderr, in a block titled `dump <db> (<service>)`; stdout keeps only the dump. `-c gz` compresses with gzip, `-c zst` with zstd (smaller and faster). `-e` adds options to mysqldump / mariadb-dump / mongodump, split like a shell (quotes work, repeatable), e.g. `lodev db-export -c gz -f dump.sql.gz -e '--skip-add-locks'` |
-| `lodev db-import [db \| -n db] -f file [-s svc] [-e 'options']` | Load a dump (plain, gzip or zstd, detected) into a database, created if missing; replaces its tables/collections; `-f -` reads stdin. From a file: a progress bar over the file's size, ending in `Read <file>` once the file is read (the import can still fail after); the client's messages show only if the import fails. From stdin: an `import <db> (<service>)` block, and Magento's `cache:flush` after it in a block of its own. Into a Magento project's own database it also rewrites the [settings below](#magento-settings-after-db-import) (`--no-magento` skips it). `--no-hooks` skips `post-db-import`. `-e` adds options to mysql / mariadb / mongorestore, like db-export's. MongoDB dumps can land in another database name |
+| `lodev db-import [db \| -n db] -f file [-s svc] [-e 'options']` | Load a dump (plain, gzip or zstd, detected) into a database, created if missing; replaces its tables/collections; `-f -` reads stdin. From a file: a progress bar over the file's size, ending in `Read <file>` once the file is read (the import can still fail after); the client's messages show only if the import fails. From stdin: an `import <db> (<service>)` block, and Magento's `cache:flush` after it in a block of its own. Into a Magento project's own database it also rewrites the [settings below](#magento-settings-after-db-import) (`--no-magento` skips it). Into a WordPress project's own database it [moves the dump's URLs](#wordpress-urls-after-db-import) to the project's domain (`--no-wordpress` skips it). `--no-hooks` skips `post-db-import`. `-e` adds options to mysql / mariadb / mongorestore, like db-export's. MongoDB dumps can land in another database name |
 | `lodev snapshot create\|list [-j]\|restore\|delete [name] [-p project]` | Save the project's databases (its MySQL/MariaDB one, plus MongoDB) to `~/.lodev/snapshots/<project>/<name>/` (readable by you only), as zstd files (`<service>.sql.zst`, `mongodb.archive.zst`). `.gz` snapshots from an older lodev still restore, list and seed; an older lodev cannot read `.zst` ones. `create` names it with the time when no name is given; `--force` replaces one of the same name. `create` also records each database's server version as the running server reports it (`mariadb 11.4.2`); if it cannot be read, the snapshot is still made, with a warning. `list` shows each database's type and version (`-` for an older lodev's snapshot or an unknown version); `list -j` prints [JSON](#json-output), newest first: `[{name, created, size, databases: [{type, version}]}]`, `created` in RFC 3339, `size` in bytes, `version` `null` where unknown. `restore` loads one back (default: the newest; asks first, `--yes` skips). It checks every file before dropping anything, with a progress bar per file on a terminal, so a damaged snapshot changes nothing; then runs `post-snapshot-restore` (`--no-hooks` skips it). `delete` removes one. A snapshot named `seed` fills an empty database on `lodev start` (see `start`). `lodev clean` keeps only each project's newest snapshot and its `seed` |
 | `lodev logs [-s service] [-j]` | Follow a service's logs (default web; `-s mysql` for a shared service); `-j` pretty-prints JSON lines with jq (web only) |
 | `lodev ssh [name] [-s service] [-u user] [-p project]` / `lodev exec [-s service] [-u user] [-p project] [--] <cmd>` | Shell / command in the web container, or another service of the project. `-u` runs as another user (`root`); `-p` targets a registered project from any folder. At a terminal, a stopped registered project is started first (hooks included); without one, the project must be running |
@@ -54,6 +54,26 @@ When the import goes into a Magento project's own database, lodev:
 - Flushes the cache.
 
 `--no-magento` keeps the dump's own settings.
+
+### WordPress URLs after `db-import`
+
+When the import goes into a WordPress project's own database, lodev:
+
+- Reads the dump's `home` and `siteurl`, and replaces their host with the project's first domain in every table with the site's prefix (`wp search-replace`; the `guid` column is kept).
+- Turns `http://` into `https://` for that domain when the dump's site used `http`.
+- Runs `wp cache flush`.
+
+Nothing is replaced, with a warning that says why, when:
+
+- The web container is not running, or `wp-config.php` is missing. Fix it, then import again.
+- `wp-config.php` names another database or host than the one just imported into: `wp` would change that one.
+- The site is multisite. Run `lodev wp search-replace` for each site's domain.
+
+`--no-wordpress` keeps the dump's URLs.
+
+- Other domains in the content (`example.com` when the site is `www.example.com`, a CDN) stay as they are.
+- `WP_HOME` and `WP_SITEURL` in `wp-config.php` win over the database: lodev does not edit them.
+- An SMTP plugin set up in the dump still sends real mail. Turn it off: `lodev wp plugin deactivate <name>`.
 
 **Known limit:** a running project learns about domains of projects started after it on its
 next `lodev start` / `lodev restart`.
