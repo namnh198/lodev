@@ -14,30 +14,33 @@ import (
 	"lodev/internal/ui"
 )
 
-func TestWordpressPairs(t *testing.T) {
-	host := [][2]string{{"//www.example.com", "//blog.test"}, {`\/\/www.example.com`, `\/\/blog.test`}}
-	scheme := [][2]string{{"http://blog.test", "https://blog.test"}, {`http:\/\/blog.test`, `https:\/\/blog.test`}}
+// hostSwap is the search-replace argv for one old host (as a regex): the end check keeps longer hosts.
+func hostSwap(quoted, end string) []string {
+	return []string{`(\\?/\\?/)` + quoted + `(?![A-Za-z0-9-]|\.[A-Za-z0-9]` + end + `)`, "${1}blog.test", "--regex"}
+}
+
+func TestWordpressSwaps(t *testing.T) {
+	www := [][]string{hostSwap(`www\.example\.com`, "|:[0-9]")}
+	scheme := [][]string{{"http://blog.test", "https://blog.test"}, {`http:\/\/blog.test`, `https:\/\/blog.test`}}
 	for _, c := range []struct {
 		name string
 		olds []string
-		want [][2]string
+		want [][]string
 	}{
-		{"https", []string{"https://www.example.com", "https://www.example.com"}, host},
-		{"http", []string{"http://www.example.com", "http://www.example.com"}, slices.Concat(host, scheme)},
-		{"core in a subfolder", []string{"https://www.example.com", "https://www.example.com/wp"}, host},
+		{"https", []string{"https://www.example.com", "https://www.example.com"}, www},
+		{"http", []string{"http://www.example.com", "http://www.example.com"}, slices.Concat(www, scheme)},
+		{"core in a subfolder", []string{"https://www.example.com", "https://www.example.com/wp"}, www},
 		{"already local", []string{"https://blog.test", "https://blog.test"}, nil},
 		{"local over http", []string{"http://blog.test", "http://blog.test"}, scheme},
-		{"port", []string{"http://localhost:8080", "http://localhost:8080"},
-			slices.Concat([][2]string{{"//localhost:8080", "//blog.test"}, {`\/\/localhost:8080`, `\/\/blog.test`}}, scheme)},
-		{"two hosts", []string{"https://a.example", "https://b.example"},
-			[][2]string{{"//a.example", "//blog.test"}, {`\/\/a.example`, `\/\/blog.test`}, {"//b.example", "//blog.test"}, {`\/\/b.example`, `\/\/blog.test`}}},
+		{"port", []string{"http://localhost", "http://localhost:8080"},
+			slices.Concat([][]string{hostSwap("localhost", "|:[0-9]"), hostSwap("localhost:8080", "")}, scheme)},
 	} {
-		if got, err := wordpressPairs("blog.test", c.olds...); err != nil || !slices.Equal(got, c.want) {
+		if got, err := wordpressSwaps("blog.test", c.olds...); err != nil || !slices.EqualFunc(got, c.want, slices.Equal[[]string]) {
 			t.Errorf("%s: %q %v", c.name, got, err)
 		}
 	}
 	for _, bad := range []string{"", "NULL", "www.example.com", "ftp://example.com", "https://"} {
-		if _, err := wordpressPairs("blog.test", bad); err == nil {
+		if _, err := wordpressSwaps("blog.test", bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
 	}
@@ -102,17 +105,31 @@ func TestWordpressAfterImport(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		flags := " --all-tables-with-prefix --skip-columns=guid --skip-plugins --skip-themes --report-changed-only"
-		want := []string{
-			"wp search-replace //www.example.com //blog.test" + flags,
-			`wp search-replace \/\/www.example.com \/\/blog.test` + flags,
-			"wp cache flush --skip-plugins --skip-themes",
-		}
+		want := []string{`wp search-replace (\\?/\\?/)www\.example\.com(?![A-Za-z0-9-]|\.[A-Za-z0-9]|:[0-9]) ${1}blog.test --regex` +
+			" --all-tables-with-prefix --skip-columns=guid --skip-plugins --skip-themes --report-changed-only"}
 		if !slices.Equal(*web, want) {
 			t.Errorf("DB_HOST %s: web %q", host, *web)
 		}
 		mustContain(t, o.String(), "WordPress: URLs → https://blog.test")
 		mustContain(t, e.String(), "WordPress: search-replace")
+	}
+}
+
+// A persistent object cache keeps the old URLs, but it is on the shared Redis: a flush there can empty
+// other projects' queues and sessions, so lodev never runs one.
+func TestWordpressObjectCacheWarns(t *testing.T) {
+	for _, dir := range []string{"web/wp-content", "web/app"} {
+		web := stubWordpress(t, true, wordpressConf(), "https://www.example.com", 0)
+		p := wordpressProject()
+		p.Root, p.Docroot = t.TempDir(), "web"
+		writeFile(t, filepath.Join(p.Root, dir, "object-cache.php"), "<?php")
+		_, e, restore := ui.Capture(false)
+		err := wordpressAfterImport(p, dbTarget{"mysql", "blog"})
+		restore()
+		if err != nil || strings.Contains(strings.Join(*web, "|"), "cache flush") {
+			t.Errorf("web %q %v", *web, err)
+		}
+		mustContain(t, e.String(), "WordPress: "+dir+"/object-cache.php can still hold the old URLs: run lodev wp cache flush (on the shared redis or valkey it can also empty other projects' data)")
 	}
 }
 
@@ -199,7 +216,7 @@ func TestDBImportWordpress(t *testing.T) {
 	}
 	wordpress := strings.Replace(shopConf, "type: php", "type: wordpress", 1) + "domains: [shop.test]\nhooks:\n  post-db-import: [\"echo hook\"]\n"
 	got := run(wordpress)
-	if !strings.HasPrefix(got, "wp search-replace //www.example.com //shop.test ") || !strings.HasSuffix(got, "|echo hook") {
+	if !strings.HasPrefix(got, `wp search-replace (\\?/\\?/)www\.example\.com(`) || !strings.HasSuffix(got, "|echo hook") {
 		t.Errorf("wordpress, then hook: %q", got)
 	}
 	for _, c := range []struct {

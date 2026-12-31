@@ -59,9 +59,8 @@ When the import goes into a Magento project's own database, lodev:
 
 When the import goes into a WordPress project's own database, lodev:
 
-- Reads the dump's `home` and `siteurl`, and replaces their host with the project's first domain in every table with the site's prefix (`wp search-replace`; the `guid` column is kept).
+- Reads the dump's `home` and `siteurl`, and replaces their host with the project's first domain in every table with the site's prefix (`wp search-replace --regex`, about 30 MB of data per second; the `guid` column is kept).
 - Turns `http://` into `https://` for that domain when the dump's site used `http`.
-- Runs `wp cache flush`.
 
 Nothing is replaced, with a warning that says why, when:
 
@@ -71,7 +70,8 @@ Nothing is replaced, with a warning that says why, when:
 
 `--no-wordpress` keeps the dump's URLs.
 
-- Other domains in the content (`example.com` when the site is `www.example.com`, a CDN) stay as they are.
+- A site with an object cache (`wp-content/object-cache.php`) can still serve the old URLs. lodev warns and leaves the flush to you: `lodev wp cache flush` on the shared Redis can also empty other projects' data.
+- Other domains in the content (`example.com` when the site is `www.example.com`, a CDN, `www.example.com.au`) stay as they are.
 - `WP_HOME` and `WP_SITEURL` in `wp-config.php` win over the database: lodev does not edit them.
 - An SMTP plugin set up in the dump still sends real mail. Turn it off: `lodev wp plugin deactivate <name>`.
 

@@ -3,6 +3,8 @@ package cmd
 import (
 	"fmt"
 	"net/url"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -14,10 +16,10 @@ import (
 // wpFlags: no plugin or theme of the dump runs, plugin tables count, and guid stays (feeds use it as an ID).
 var wpFlags = []string{"--all-tables-with-prefix", "--skip-columns=guid", "--skip-plugins", "--skip-themes", "--report-changed-only"}
 
-// wordpressPairs lists the search-replace pairs that move the stored URLs olds to https://domain:
-// host first, plain and JSON-escaped (page builders store that), then http to https.
-func wordpressPairs(domain string, olds ...string) ([][2]string, error) {
-	var pairs [][2]string
+// wordpressSwaps lists the wp search-replace arguments that move the stored URLs olds to
+// https://domain: each old host, plain and JSON-escaped (page builders store that), then http to https.
+func wordpressSwaps(domain string, olds ...string) ([][]string, error) {
+	var swaps [][]string
 	var hosts []string
 	http := false
 	for _, old := range olds {
@@ -26,15 +28,21 @@ func wordpressPairs(domain string, olds ...string) ([][2]string, error) {
 			return nil, fmt.Errorf("%q is not an http(s) URL", old)
 		}
 		http = http || u.Scheme == "http"
-		if u.Host != domain && !slices.Contains(hosts, u.Host) {
-			hosts = append(hosts, u.Host)
-			pairs = append(pairs, [2]string{"//" + u.Host, "//" + domain}, [2]string{`\/\/` + u.Host, `\/\/` + domain})
+		if u.Host == domain || slices.Contains(hosts, u.Host) {
+			continue
 		}
+		hosts = append(hosts, u.Host)
+		// A longer host that starts the same (example.com.au, localhost:8080) is another site.
+		end := `[A-Za-z0-9-]|\.[A-Za-z0-9]`
+		if u.Port() == "" {
+			end += `|:[0-9]`
+		}
+		swaps = append(swaps, []string{`(\\?/\\?/)` + regexp.QuoteMeta(u.Host) + `(?!` + end + `)`, "${1}" + domain, "--regex"})
 	}
 	if http {
-		pairs = append(pairs, [2]string{"http://" + domain, "https://" + domain}, [2]string{`http:\/\/` + domain, `https:\/\/` + domain})
+		swaps = append(swaps, []string{"http://" + domain, "https://" + domain}, []string{`http:\/\/` + domain, `https:\/\/` + domain})
 	}
-	return pairs, nil
+	return swaps, nil
 }
 
 // wordpressAfterImport runs after db-import into a WordPress project's own database: it moves the
@@ -86,27 +94,28 @@ func wordpressAfterImport(p *config.Project, t dbTarget) error {
 		olds = append(olds, v)
 	}
 	domain := p.Domains[0]
-	pairs, err := wordpressPairs(domain, olds...)
+	swaps, err := wordpressSwaps(domain, olds...)
 	if err != nil {
 		return skip(err.Error(), "run lodev wp search-replace <old url> https://"+domain)
 	}
-	if len(pairs) == 0 {
+	if len(swaps) == 0 {
 		return nil
 	}
 	s := ui.Stream("WordPress: search-replace")
-	for _, pair := range pairs {
-		if err = execInWeb(p, append([]string{"wp", "search-replace", pair[0], pair[1]}, wpFlags...), s); err != nil {
+	for _, swap := range swaps {
+		if err = execInWeb(p, slices.Concat([]string{"wp", "search-replace"}, swap, wpFlags), s); err != nil {
 			break
 		}
-	}
-	if err == nil {
-		// A persistent object cache still holds the old URLs.
-		err = execInWeb(p, []string{"wp", "cache", "flush", "--skip-plugins", "--skip-themes"}, s)
 	}
 	s.End(err)
 	if err != nil {
 		return fmt.Errorf("WordPress: search-replace: %w", err)
 	}
 	ui.Info("WordPress: URLs → https://%s", domain)
+	// lodev does not flush it: on the shared server that can empty other projects' queues and sessions.
+	if caches, _ := filepath.Glob(filepath.Join(p.Root, p.Docroot, "*", "object-cache.php")); len(caches) > 0 {
+		rel, _ := filepath.Rel(p.Root, caches[0])
+		ui.Warn("WordPress: %s can still hold the old URLs: run lodev wp cache flush (on the shared redis or valkey it can also empty other projects' data)", rel)
+	}
 	return nil
 }
