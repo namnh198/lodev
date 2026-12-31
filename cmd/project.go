@@ -463,6 +463,9 @@ func start(p *config.Project, rebuild startOpts) error {
 	if err := checkLodevVersion(p); err != nil {
 		return err
 	}
+	if err := checkOwnDB(p); err != nil {
+		return err
+	}
 	seed, err := seedOf(p.Name, rebuild.seed)
 	if err != nil {
 		return err
@@ -783,6 +786,9 @@ func checkLodevVersion(p *config.Project) error {
 
 func restartProject(p *config.Project, o startOpts) error {
 	if err := checkLodevVersion(p); err != nil {
+		return err
+	}
+	if err := checkOwnDB(p); err != nil {
 		return err
 	}
 	// A missing --seed-snapshot fails before the stop, not after it.

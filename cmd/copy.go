@@ -241,3 +241,30 @@ func copyAppConfig(src string, p *config.Project) error {
 	ui.Info("Created %s from %s's, with this copy's own values", rel, filepath.Base(src))
 	return nil
 }
+
+// checkOwnDB refuses a copy whose app config still names another database: its hooks and commands
+// would change the original's data. A value that is no plain string is not checked.
+func checkOwnDB(p *config.Project) error {
+	re := map[string]*regexp.Regexp{"magento": magentoDBRe, "wordpress": wordpressDBRe}[p.Type]
+	if re == nil {
+		return nil
+	}
+	over, err := config.OverriddenKeys(p.Root)
+	if err != nil || over["name"] == "" {
+		return err
+	}
+	rel := appConfigPath(p)
+	data, err := os.ReadFile(filepath.Join(p.Root, rel))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, m := range re.FindAllSubmatch(data, -1) {
+		if db := string(m[len(m)-1]); db != p.DBName() {
+			return fmt.Errorf("%s uses database %s, not this copy's own %s: set it to %[3]s, or to getenv('DB_DATABASE') if the file is committed", rel, db, p.DBName())
+		}
+	}
+	return nil
+}

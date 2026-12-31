@@ -39,6 +39,8 @@ lodev restart --seed-snapshot=~/.lodev/snapshots/shop/wt   # ...loaded into the 
 | WordPress | `wp-config.php` in the docroot | `DB_NAME` |
 | Laravel | `.env` | `APP_URL`, `REDIS_PREFIX` (the container's `DB_DATABASE` already wins) |
 
+`lodev start` and `restart` stop in a copy whose `env.php` or `wp-config.php` names another database, before any hook can change the original's data. In a committed `wp-config.php`, use `getenv('DB_DATABASE')`: it is right in every copy.
+
 `vendor/`, `node_modules/` and media are not copied: install them in the copy.
 
 ## Remove a copy

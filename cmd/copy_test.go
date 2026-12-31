@@ -311,3 +311,65 @@ func TestCreateFromErrors(t *testing.T) {
 		t.Errorf("in a registered folder: %v", err)
 	}
 }
+
+// ownDBProject is a project named shop-feature, by config.local.yaml when renamed, with the app config body.
+func ownDBProject(t *testing.T, typ string, renamed bool, body string) *config.Project {
+	t.Helper()
+	root := newShop(t)
+	conf := "name: shop-feature\ntype: " + typ + "\nphp: \"8.3\"\nservices: [mysql]\n"
+	if renamed {
+		conf = strings.Replace(conf, "shop-feature", "shop", 1)
+		writeOverride(t, root, "config.local.yaml", "name: shop-feature\n")
+	}
+	writeShop(t, root, conf)
+	p, err := config.LoadProject(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body != "" {
+		writeFile(t, filepath.Join(root, appConfigPath(p)), body)
+	}
+	return p
+}
+
+const otherDB = "wp-config.php uses database shop, not this copy's own shop_feature: set it to shop_feature, or to getenv('DB_DATABASE') if the file is committed"
+
+func TestCheckOwnDB(t *testing.T) {
+	for _, c := range []struct {
+		name, typ string
+		renamed   bool
+		body      string
+		want      string
+	}{
+		{"the original's", "wordpress", true, "define( 'DB_NAME', 'shop' );", otherDB},
+		{"not a copy", "wordpress", false, "define( 'DB_NAME', 'shop' );", ""},
+		{"from the environment", "wordpress", true, "define( 'DB_NAME', getenv('DB_DATABASE') );", ""},
+		{"its own", "magento", true, "'dbname' => 'shop_feature',", ""},
+		{"a second connection", "magento", true, "'dbname' => 'shop_feature', 'dbname' => 'shop',", strings.Replace(otherDB, "wp-config.php", "app/etc/env.php", 1)},
+		{"no file", "magento", true, "", ""},
+		{"another type", "php", true, "", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p := ownDBProject(t, c.typ, c.renamed, c.body)
+			if err := checkOwnDB(p); (err == nil) != (c.want == "") || err != nil && err.Error() != c.want {
+				t.Errorf("%v", err)
+			}
+		})
+	}
+}
+
+// Before anything runs: a post-start hook would work on the original's database.
+func TestStartRestartRefuseOtherDB(t *testing.T) {
+	p := ownDBProject(t, "wordpress", true, "define( 'DB_NAME', 'shop' );")
+	calls := stubDocker(t, "running")
+	hooks := stubHookExec(t, true, nil)
+	if err := start(p, startOpts{}); err == nil || err.Error() != otherDB {
+		t.Errorf("start: %v", err)
+	}
+	if err := restartProject(p, startOpts{}); err == nil || err.Error() != otherDB {
+		t.Errorf("restart: %v", err)
+	}
+	if len(*calls)+len(*hooks) != 0 {
+		t.Errorf("calls %q hooks %q", *calls, *hooks)
+	}
+}
