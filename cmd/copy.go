@@ -159,8 +159,10 @@ func createFrom(root, from, name string, yes bool) error {
 	if err := warnContainers(p, ed); err != nil {
 		return err
 	}
-	if err := warnServiceNames(p, from); err != nil {
-		return err
+	if live {
+		if err := warnServiceNames(p, from, e.Path); err != nil {
+			return err
+		}
 	}
 	if err := warnNoDBName(p, from); err != nil {
 		return err
@@ -364,9 +366,17 @@ func warnContainers(p *config.Project, ed copyEdit) error {
 	})
 }
 
-// warnServiceNames names the extra services on the shared lodev network: Docker answers their short
-// name there with either project's container, so one's app can write to the other's service.
-func warnServiceNames(p *config.Project, from string) error {
+// warnServiceNames names the extra services on the shared lodev network while from, at src, runs as an
+// older lodev started it: without linkServices, its app can write to the copy's service.
+func warnServiceNames(p *config.Project, from, src string) error {
+	web := config.WebContainer(from)
+	full, err := os.ReadFile(composeFull(&config.Project{Root: src}))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if !containerRunning(web) || strings.Contains(string(full), web+":web") {
+		return nil
+	}
 	files, err := extraComposeFiles(filepath.Join(p.Root, ".lodev"))
 	if err != nil {
 		return err
@@ -387,7 +397,7 @@ func warnServiceNames(p *config.Project, from string) error {
 		for _, svc := range slices.Sorted(maps.Keys(c.Services)) {
 			shared := slices.ContainsFunc(c.Services[svc].Networks.Content, func(n *yaml.Node) bool { return n.Value == "lodev" })
 			if shared && svc != "web" && svc != "varnish" {
-				ui.Warn("service %s is on the lodev network in both projects, where the host name %[1]s reaches either one: use lodev-%[2]s-%[1]s-1 in this copy, lodev-%[3]s-%[1]s-1 in %[3]s", svc, p.Name, from)
+				ui.Warn("service %s is on the lodev network in both projects, and %[2]s was started by an older lodev, so %[1]s in %[2]s reaches either one: run lodev restart %[2]s", svc, from)
 			}
 		}
 	}

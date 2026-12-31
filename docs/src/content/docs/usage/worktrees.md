@@ -68,7 +68,7 @@ cd .. && git worktree remove shop-feature
 - Redis prefix constants in `wp-config.php` are copied as they are.
 - Bedrock keeps its database name in its own `.env`: copy the file and change `DB_NAME` by hand. `lodev start` stops while it names another one.
 - A `wp-config.php` that leaves `DB_NAME` to another file, and commands that name a database themselves (`mysql shop -e ...` in a hook), are not checked. lodev warns about the first.
-- An extra service with `networks: [lodev, default]` in both projects: the host name `solr` reaches either one, from both sides. Use the container name instead, `lodev-shop-feature-solr-1`. lodev warns when it sets the copy up.
+- An extra service in both projects, such as `solr`: [each reaches its own](../extending/extra-services.md#same-service-name-in-two-projects), once this lodev has started both. lodev warns when an older one started the original: run `lodev restart shop`.
 - While the original has a branch without `.lodev/config.yaml` checked out, a copy that never ran `lodev create --from` is not recognized as one.
 - A worktree inside the original's folder that has no `.lodev/` counts as the original until you run `lodev create --from`.
 

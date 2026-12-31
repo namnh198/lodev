@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -923,20 +924,39 @@ func TestWordpressDBNameElsewhere(t *testing.T) {
 	readAt(t, dst, "wp-config.php")
 }
 
-// Two services of one name on the shared network answer for each other.
+// A project started by an older lodev has no links to its own services: the copy's answer for them.
 func TestCreateFromSharedServiceName(t *testing.T) {
-	copyFixture(t, map[string]string{
+	extras := map[string]string{
 		".lodev/solr.compose.yml":  "services:\n  solr: {image: solr, networks: [lodev, default]}\n  own: {image: x}\n",
 		".lodev/node.compose.yaml": "services:\n  node:\n    networks:\n      lodev: {}\n  web:\n    networks: [lodev, default]\n",
-	})
-	stderr, err := createFromShop(t, "--yes")
-	if err != nil {
-		t.Fatal(err)
 	}
-	mustContain(t, stderr,
-		"service solr is on the lodev network in both projects, where the host name solr reaches either one: use lodev-shop-feature-solr-1 in this copy, lodev-shop-solr-1 in shop",
-		"service node is on the lodev network")
-	if n := strings.Count(stderr, "is on the lodev network"); n != 2 {
-		t.Errorf("%d warnings: %s", n, stderr)
+	for _, c := range []struct {
+		name, full string
+		running    bool
+		want       int
+	}{
+		{"older lodev", "services: {}\n", true, 2},
+		{"this lodev", "services: {web: {external_links: ['lodev-shop-web:web']}}\n", true, 0},
+		{"stopped", "services: {}\n", false, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			files := maps.Clone(extras)
+			files[".lodev/lodev.compose-full.yml"] = c.full
+			copyFixture(t, files)
+			defer func(o func(string) bool) { containerRunning = o }(containerRunning)
+			containerRunning = func(n string) bool { return c.running && n == "lodev-shop-web" }
+			stderr, err := createFromShop(t, "--yes")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := strings.Count(stderr, "is on the lodev network"); n != c.want {
+				t.Errorf("%d warnings, want %d: %s", n, c.want, stderr)
+			}
+			if c.want > 0 {
+				mustContain(t, stderr,
+					"service solr is on the lodev network in both projects, and shop was started by an older lodev, so solr in shop reaches either one: run lodev restart shop",
+					"service node is on the lodev network")
+			}
+		})
 	}
 }

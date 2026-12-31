@@ -277,11 +277,7 @@ func virtualServices(full []byte, composeProject, tld string, forbidden []string
 		if s.Deploy.Replicas > 1 {
 			return nil, fmt.Errorf("service %s: VIRTUAL_HOST does not support deploy.replicas > 1 (one backend only)", name)
 		}
-		container := s.ContainerName
-		if container == "" {
-			container = composeProject + "-" + name + "-1"
-		}
-		out = append(out, virtualService{Service: name, Container: container, Hosts: hosts, Port: port})
+		out = append(out, virtualService{Service: name, Container: serviceContainer(composeProject, name, s.ContainerName), Hosts: hosts, Port: port})
 	}
 	return out, nil
 }

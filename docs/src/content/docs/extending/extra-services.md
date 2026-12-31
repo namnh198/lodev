@@ -36,9 +36,18 @@ services:
 ## Reaching the web container
 
 - On the `lodev` network, the web container is `lodev-<name>-web`.
-- The bare `web` alias exists on every project's `lodev` network, so it is ambiguous.
-- `web` works only on the project's `default` network.
-- The same goes for any service name two projects both have on the `lodev` network: `solr` can reach either one. Use the container name there.
+- `web` also works from a service on the `lodev` network: lodev points it at its own project's web container.
+
+## Same service name in two projects
+
+- Service names always mean the project's own services: with a `solr` in two running projects, each reaches its own. lodev links them in the merged file (`external_links`), so this works on every Docker Engine.
+- While a project's own `solr` is stopped, the name is not found. It never falls back to the other project's.
+- Each project needs one `lodev restart` for this if an older lodev started it, and after you add a service.
+- Exceptions:
+  - A project without a `solr` of its own that asks for `solr` still reaches another project's.
+  - `aliases:` you set yourself on the `lodev` network can clash with another project's.
+  - With `deploy.replicas`, the name reaches the first replica only.
+- From another project, use the container name: `lodev-<project>-solr-1`.
 
 ## HTTPS route
 

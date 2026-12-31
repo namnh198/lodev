@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+	"gopkg.in/yaml.v3"
 
 	"lodev/internal/certs"
 	"lodev/internal/commands"
@@ -178,7 +180,55 @@ func mergeCompose(p *config.Project) error {
 	if err != nil {
 		return err
 	}
-	return mergeComposeFiles(p.ComposeProject(), composeBase(p), composeFull(p), extra)
+	if err := mergeComposeFiles(p.ComposeProject(), composeBase(p), composeFull(p), extra); err != nil {
+		return err
+	}
+	return linkServices(p)
+}
+
+// serviceContainer is the container of a compose service, whose container_name is fixed or "".
+func serviceContainer(composeProject, service, fixed string) string {
+	if fixed != "" {
+		return fixed
+	}
+	return composeProject + "-" + service + "-1"
+}
+
+// linkServices links each service on the lodev network to p's own services: Docker looks a link up
+// before any network, and another project's service may have the same name on that one.
+// shortcut: a scaled service's name reaches only its first replica, until someone needs them balanced.
+func linkServices(p *config.Project) error {
+	d, err := config.OpenDoc(composeFull(p))
+	if err != nil {
+		return err
+	}
+	data, err := d.Bytes()
+	if err != nil {
+		return err
+	}
+	var c struct {
+		Services map[string]struct {
+			ContainerName string         `yaml:"container_name"`
+			Networks      map[string]any `yaml:"networks"`
+			ExternalLinks []string       `yaml:"external_links"`
+		} `yaml:"services"`
+	}
+	if err := yaml.Unmarshal(data, &c); err != nil {
+		return fmt.Errorf("compose config: %w", err)
+	}
+	var links []string
+	for _, name := range slices.Sorted(maps.Keys(c.Services)) {
+		links = append(links, serviceContainer(p.ComposeProject(), name, c.Services[name].ContainerName)+":"+name)
+	}
+	for name, s := range c.Services {
+		if _, ok := s.Networks["lodev"]; ok {
+			d.Set([]string{"services", name, "external_links"}, slices.Concat(links, s.ExternalLinks)) // the last one of a name wins
+		}
+	}
+	if data, err = d.Bytes(); err != nil {
+		return err
+	}
+	return d.Write(data)
 }
 
 var dockerOutput = docker.Output
