@@ -1,0 +1,72 @@
+package cmd
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+
+	"lodev/internal/config"
+	"lodev/internal/ui"
+)
+
+// start loads a seed early and can move its URLs only once the web container runs. A file in the
+// project's home folder says they still have to be moved, so a start that ends in between, or a
+// step that fails, leaves it to the next start.
+func seedURLsFile(g *config.Global, p *config.Project) string {
+	return filepath.Join(projectHome(g, p), ".lodev-seed-urls")
+}
+
+// foreignSeed reports whether seed is another project's data, with that project's URLs.
+func foreignSeed(p *config.Project, seed *snapshotEntry) bool {
+	if seed.meta.Project == "" && filepath.Dir(seed.dir) != projectSnapshots(p.Name) {
+		ui.Info("seed: snapshot %s does not say which project made it (an older lodev did): its URLs are kept", seed.name)
+	}
+	return seed.meta.Project != "" && seed.meta.Project != p.Name
+}
+
+// deferSeedURLs notes that p's database has another project's URLs.
+func deferSeedURLs(g *config.Global, p *config.Project) error {
+	// First: it moves an older lodev's home only while the new one does not exist.
+	if err := migrateHome(g, p); err != nil {
+		return err
+	}
+	f := seedURLsFile(g, p)
+	if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(f, nil, 0o644)
+}
+
+// dropSeedURLs forgets the note: p's database gets other data.
+func dropSeedURLs(p *config.Project) error {
+	g, err := config.LoadGlobal()
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(seedURLsFile(g, p)); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// moveSeedURLs moves the URLs deferSeedURLs noted to p's domain. A failure only warns: the site runs.
+func moveSeedURLs(g *config.Global, p *config.Project) error {
+	f := seedURLsFile(g, p)
+	if _, err := os.Stat(f); err != nil {
+		return nil
+	}
+	err := afterImport(p, dbTarget{p.DB(), p.DBName()})
+	var kept urlsKept
+	switch {
+	case errors.As(err, &kept):
+		ui.Warn("seed: %s", kept.advice("run lodev restart"))
+		if kept.retry {
+			return nil
+		}
+	case err != nil:
+		ui.Warn("seed: %v; lodev restart tries again", err)
+		return nil
+	}
+	return os.Remove(f)
+}

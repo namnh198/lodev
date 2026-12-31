@@ -31,6 +31,8 @@ type snapshotMeta struct {
 	Created  time.Time `json:"created"`
 	Services []string  `json:"services"`
 	Lodev    string    `json:"lodev"`
+	// Project made it, so its data has that project's URLs; "" from an older lodev.
+	Project string `json:"project,omitempty"`
 	// Versions is each service's server version at the dump; a snapshot from an older lodev has none.
 	Versions map[string]string `json:"versions,omitempty"`
 }
@@ -213,7 +215,7 @@ func createSnapshot(p *config.Project, name string, force bool) error {
 	if err := os.MkdirAll(tmp, 0o700); err != nil {
 		return err
 	}
-	meta := snapshotMeta{Created: time.Now(), Lodev: lodevVersion(), Versions: map[string]string{}}
+	meta := snapshotMeta{Created: time.Now(), Lodev: lodevVersion(), Project: p.Name, Versions: map[string]string{}}
 	for _, t := range targets {
 		if err := dumpFile(t, filepath.Join(tmp, snapshotFile(t.service))); err != nil {
 			os.RemoveAll(tmp) // a half snapshot would look like a good one
@@ -273,6 +275,9 @@ func restoreSnapshot(p *config.Project, s snapshotEntry, services []string) erro
 			return fmt.Errorf("snapshot %s: %s is damaged (%w); nothing was changed", s.name, filepath.Base(paths[svc]), err)
 		}
 	}
+	if err := dropSeedURLs(p); err != nil {
+		return err
+	}
 	for _, svc := range services {
 		t := dbTarget{svc, p.DBName()}
 		f, err := os.Open(paths[svc])
@@ -295,6 +300,9 @@ func restoreSnapshot(p *config.Project, s snapshotEntry, services []string) erro
 // empty again, ready for the seed.
 func resetDBs(p *config.Project, seed *snapshotEntry) error {
 	if err := createSnapshot(p, "pre-reset-"+time.Now().Format("20060102-150405"), false); err != nil {
+		return err
+	}
+	if err := dropSeedURLs(p); err != nil {
 		return err
 	}
 	for _, t := range snapshotTargets(p) {

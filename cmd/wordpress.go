@@ -46,16 +46,13 @@ func wordpressSwaps(domain string, olds ...string) ([][]string, error) {
 }
 
 // wordpressAfterImport runs after db-import into a WordPress project's own database: it moves the
-// dump's URLs to the project's domain. The import is done by then, so what keeps wp from running
-// only warns.
+// dump's URLs to the project's domain. The import is done by then, so what keeps wp from running is
+// a urlsKept, which only warns.
 func wordpressAfterImport(p *config.Project, t dbTarget) error {
-	skip := func(reason, advice string) error {
-		ui.Warn("WordPress: %s; the dump keeps its own URLs: %s", reason, advice)
-		return nil
-	}
-	const again = "fix it, then import again"
+	const fix = "fix it"
+	skip := func(reason, fix string, retry bool) error { return urlsKept{"WordPress: " + reason, fix, retry} }
 	if web := p.WebContainer(); !containerRunning(web) {
-		return skip(web+" is not running", "run lodev start, then import again")
+		return skip(web+" is not running", "run lodev start", true)
 	}
 	user, _ := p.ContainerUser()
 	conf := map[string]string{}
@@ -64,14 +61,14 @@ func wordpressAfterImport(p *config.Project, t dbTarget) error {
 			// lodev's php shows errors on stdout: a notice must not read as the value.
 			[]string{"php", "-d", "display_errors=stderr", "/usr/local/bin/wp", "config", "get", k})...)
 		if err != nil {
-			return skip(fmt.Sprintf("could not read wp-config.php (%v)", err), again)
+			return skip(fmt.Sprintf("could not read wp-config.php (%v)", err), fix, true)
 		}
 		conf[k] = v
 	}
 	// wp writes to the database wp-config.php names, which can be another project's or production.
 	host, _, _ := strings.Cut(conf["DB_HOST"], ":")
 	if conf["DB_NAME"] != t.db || host != t.service && host != config.ServiceContainer(t.service) {
-		return skip(fmt.Sprintf("wp-config.php uses database %s on %s, not %s on %s", conf["DB_NAME"], host, t.db, t.service), again)
+		return skip(fmt.Sprintf("wp-config.php uses database %s on %s, not %s on %s", conf["DB_NAME"], host, t.db, t.service), fix, true)
 	}
 	prefix := conf["table_prefix"]
 	if !tablePrefixRe.MatchString(prefix) {
@@ -82,21 +79,21 @@ func wordpressAfterImport(p *config.Project, t dbTarget) error {
 		return fmt.Errorf("WordPress: %w", err)
 	}
 	if blogs != "0" {
-		return skip("the site is multisite", "run lodev wp search-replace for each site's domain")
+		return skip("the site is multisite", "run lodev wp search-replace for each site's domain", false)
 	}
 	// Not wp option get: a WP_HOME constant would hide the stored value.
 	var olds []string
 	for _, k := range []string{"home", "siteurl"} {
 		v, err := t.query(fmt.Sprintf("SELECT option_value FROM `%s`.`%soptions` WHERE option_name='%s'", t.db, prefix, k))
 		if err != nil {
-			return skip(fmt.Sprintf("could not read %s from %s.%soptions (%v)", k, t.db, prefix, err), "check $table_prefix in wp-config.php, then import again")
+			return skip(fmt.Sprintf("could not read %s from %s.%soptions (%v)", k, t.db, prefix, err), "check $table_prefix in wp-config.php", true)
 		}
 		olds = append(olds, v)
 	}
 	domain := p.Domains[0]
 	swaps, err := wordpressSwaps(domain, olds...)
 	if err != nil {
-		return skip(err.Error(), "run lodev wp search-replace <old url> https://"+domain)
+		return skip(err.Error(), "run lodev wp search-replace <old url> https://"+domain, false)
 	}
 	if len(swaps) == 0 {
 		return nil

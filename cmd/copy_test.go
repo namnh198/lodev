@@ -624,3 +624,26 @@ func TestCreateFromSharedAppConfig(t *testing.T) {
 		}
 	}
 }
+
+// The copy's domains live in config.local.yaml: a change must not reach the committed config.yaml.
+func TestConfigDomainsInCopy(t *testing.T) {
+	src, dst := copyFixture(t, nil)
+	if _, err := createFromShop(t); err != nil {
+		t.Fatal(err)
+	}
+	local := filepath.Join(dst, ".lodev", "config.local.yaml")
+	if _, stderr, err := runConfig(t, newConfigCmd, "--add-domains=b2b.shop-feature.test"); err != nil || strings.Contains(stderr, "overridden") {
+		t.Fatalf("%q %v", stderr, err)
+	}
+	p, err := config.LoadProject(dst)
+	if err != nil || !slices.Equal(p.Domains, []string{"shop-feature.test", "b2b.shop-feature.test"}) || readAt(t, dst, ".lodev/config.yaml") != magentoShop {
+		t.Errorf("%+v %v", p, err)
+	}
+	reg, _ := registry.Load()
+	reg["shop"] = registry.Entry{Path: src, Domains: []string{"shop.test"}}
+	reg.Save()
+	before := readAt(t, local)
+	if _, _, err := runConfig(t, newConfigCmd, "--add-domains=shop.test"); err == nil || readAt(t, local) != before {
+		t.Errorf("a refused change was kept: %v\n%s", err, readAt(t, local))
+	}
+}

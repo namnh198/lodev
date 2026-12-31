@@ -833,9 +833,83 @@ func seedFolder(t *testing.T, empty map[string]bool, seed func() string, fail bo
 	return ran, e.String(), err
 }
 
+// snapshotFrom records in the snapshot folder dir that project made it.
+func snapshotFrom(t *testing.T, project, dir string) string {
+	t.Helper()
+	f := filepath.Join(dir, "meta.json")
+	b, _ := os.ReadFile(f)
+	var m snapshotMeta
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	m.Project = project
+	b, _ = json.Marshal(m)
+	os.WriteFile(f, b, 0o644)
+	return dir
+}
+
+// The data is loaded early in a start and its URLs are moved late: a start that ends in between, or
+// a failing step, leaves it to the next one.
+func TestStartMovesSeedURLsLater(t *testing.T) {
+	empty := map[string]bool{"mysql": true}
+	p, _, _, _ := seedStart(t, empty)
+	p.Type, p.PerformanceMode, p.Hooks = "magento", "none", nil
+	var updates int
+	var fail error
+	dbExec = func(_ dbTarget, sql string) error {
+		if strings.Contains(sql, "web/secure/base_url") {
+			updates++
+			return fail
+		}
+		return nil
+	}
+	oldCert := ensureCert
+	t.Cleanup(func() { ensureCert = oldCert })
+	ensureCert = func(string, []string) error { return errors.New("host taken") }
+	_, _, restore := ui.Capture(false)
+	defer restore()
+	dir := snapshotFrom(t, "other", snapshotElsewhere(t, "mysql"))
+	if err := start(p, startOpts{seed: dir}); err == nil || updates != 0 {
+		t.Fatalf("first start: %v, %d updates", err, updates)
+	}
+	ensureCert = oldCert
+	empty["mysql"] = false
+	for i, c := range []struct {
+		fail error
+		want int
+	}{{errors.New("no table"), 1}, {nil, 2}, {nil, 2}} {
+		fail = c.fail
+		if err := start(p, startOpts{}); err != nil || updates != c.want {
+			t.Errorf("start %d: %v, %d updates, want %d", i+2, err, updates, c.want)
+		}
+	}
+	// Other data loaded in between has other URLs.
+	g, _ := config.LoadGlobal()
+	if err := deferSeedURLs(g, p); err != nil {
+		t.Fatal(err)
+	}
+	writeSnapshot(t, "mine", snapshotTime, "mysql")
+	if err := restoreSnapshot(p, snapshotEntry{name: "mine", dir: snapshotDir("shop", "mine")}, []string{"mysql"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := start(p, startOpts{}); err != nil || updates != 2 {
+		t.Errorf("after a restore: %v, %d updates", err, updates)
+	}
+}
+
+func TestSnapshotRecordsProject(t *testing.T) {
+	snapshotShop(t, "mysql", "")
+	if _, _, err := runConfig(t, newSnapshotCmd, "create", "a"); err != nil {
+		t.Fatal(err)
+	}
+	if snaps, _ := snapshotsOf("shop"); len(snaps) != 1 || snaps[0].meta.Project != "shop" {
+		t.Errorf("%+v", snaps)
+	}
+}
+
 // Another project's data still has that project's URLs.
 func TestStartSeedFolderMovesURLs(t *testing.T) {
-	folder := func() string { return snapshotElsewhere(t, "mysql", "mongodb") }
+	folder := func() string { return snapshotFrom(t, "other", snapshotElsewhere(t, "mysql", "mongodb")) }
 	both := map[string]bool{"mysql": true, "mongodb": true}
 	ran, _, err := seedFolder(t, both, folder, false)
 	if err != nil || !slices.Equal(ran, []string{"--remove-orphans", "urls shop true", "cache:flush", "seeded", "started"}) {
@@ -844,6 +918,11 @@ func TestStartSeedFolderMovesURLs(t *testing.T) {
 	named := func() string { writeSnapshot(t, "golden", snapshotTime, "mysql"); return "golden" }
 	if ran, _, err = seedFolder(t, both, named, false); err != nil || !slices.Equal(ran, []string{"--remove-orphans", "seeded", "started"}) {
 		t.Errorf("the project's own snapshot: ran %q %v", ran, err)
+	}
+	// The project's own data has its own URLs, one per store: a folder of it is restored as it is.
+	golden := func() string { return snapshotFrom(t, "shop", snapshotElsewhere(t, "mysql")) }
+	if ran, _, err = seedFolder(t, both, golden, false); err != nil || !slices.Equal(ran, []string{"--remove-orphans", "seeded", "started"}) {
+		t.Errorf("the project's own folder: ran %q %v", ran, err)
 	}
 	if ran, _, err = seedFolder(t, map[string]bool{"mongodb": true}, folder, false); err != nil || !slices.Equal(ran, []string{"--remove-orphans", "seeded", "started"}) {
 		t.Errorf("only mongodb seeded: ran %q %v", ran, err)

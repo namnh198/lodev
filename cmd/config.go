@@ -35,18 +35,14 @@ func localConfigPath(root string) string {
 	return filepath.Join(filepath.Dir(config.ProjectPath(root)), "config.local.yaml")
 }
 
-// setLocal makes the merged value of local key true or false by editing config.local.yaml only:
-// the key is removed when want is its default, and written explicitly when it is not or when
-// config.yaml or another override would still win. restore puts the file back as it was;
-// with several keys, run the restores in reverse.
-func setLocal(root, key string, want bool) (restore func() error, err error) {
-	path := localConfigPath(root)
+// restorer returns a func that puts path back as it is now, and whether it exists.
+func restorer(path string) (restore func() error, existed bool) {
 	prev, rerr := os.ReadFile(path)
 	mode := os.FileMode(0o644)
 	if st, err := os.Stat(path); err == nil {
 		mode = st.Mode().Perm()
 	}
-	restore = func() error {
+	return func() error {
 		switch {
 		case rerr == nil:
 			return atomicfile.Write(path, prev, mode)
@@ -56,7 +52,33 @@ func setLocal(root, key string, want bool) (restore func() error, err error) {
 			}
 		}
 		return nil
+	}, rerr == nil
+}
+
+// setLocalDomains applies a change of domains to config.local.yaml, where a copy (lodev create
+// --from) keeps its own: in the committed config.yaml they would replace the original's.
+func setLocalDomains(root string, c change) (restore func() error, err error) {
+	path := localConfigPath(root)
+	restore, _ = restorer(path)
+	d, err := config.OpenDoc(path)
+	if err != nil {
+		return restore, err
 	}
+	applyChanges(d, []change{c})
+	data, err := d.Bytes()
+	if err != nil {
+		return restore, err
+	}
+	return restore, d.Write(data)
+}
+
+// setLocal makes the merged value of local key true or false by editing config.local.yaml only:
+// the key is removed when want is its default, and written explicitly when it is not or when
+// config.yaml or another override would still win. restore puts the file back as it was;
+// with several keys, run the restores in reverse.
+func setLocal(root, key string, want bool) (restore func() error, err error) {
+	path := localConfigPath(root)
+	restore, existed := restorer(path)
 	d, err := config.OpenDoc(path)
 	if err != nil {
 		return restore, err
@@ -68,7 +90,7 @@ func setLocal(root, key string, want bool) (restore func() error, err error) {
 		} else {
 			d.Delete([]string{key})
 		}
-		if explicit || rerr == nil { // removing a key never creates the file
+		if explicit || existed { // removing a key never creates the file
 			data, err := d.Bytes()
 			if err == nil {
 				err = d.Write(data)
@@ -318,12 +340,21 @@ func applyProjectConfig(old *config.Project, all []change) (diff []string, p *co
 			}
 		}
 	}()
+	over, err := config.OverriddenKeys(old.Root)
+	if err != nil {
+		return nil, nil, err
+	}
 	for _, c := range all {
-		if !slices.Contains(config.LocalKeys, c.key[0]) {
+		var r func() error
+		switch {
+		case slices.Contains(config.LocalKeys, c.key[0]):
+			r, err = setLocal(old.Root, c.key[0], c.value.(bool))
+		case c.key[0] == "domains" && over["domains"] == filepath.Base(localConfigPath(old.Root)):
+			r, err = setLocalDomains(old.Root, c)
+		default:
 			changes = append(changes, c)
 			continue
 		}
-		r, err := setLocal(old.Root, c.key[0], c.value.(bool))
 		restores = append(restores, r)
 		if err != nil {
 			return nil, nil, err

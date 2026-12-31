@@ -79,7 +79,11 @@ func stubWordpress(t *testing.T, webUp bool, conf map[string]string, home string
 	}
 	var web []string
 	dockerRunTo = func(_ io.Writer, a ...string) error {
-		web = append(web, strings.Join(a[slices.Index(a, "wp"):], " "))
+		if i := slices.Index(a, "wp"); i >= 0 {
+			web = append(web, strings.Join(a[i:], " "))
+		} else { // a hook step
+			web = append(web, a[len(a)-1])
+		}
 		return nil
 	}
 	dockerRun = func(a ...string) error { web = append(web, a[len(a)-1]); return nil }
@@ -144,12 +148,12 @@ func TestWordpressAfterImportSkips(t *testing.T) {
 		blogs int
 		want  string
 	}{
-		{"stopped", false, wordpressConf(), "https://www.example.com", 0, "lodev-blog-web is not running; the dump keeps its own URLs: run lodev start, then import again"},
-		{"no wp-config.php", true, nil, "https://www.example.com", 0, "could not read wp-config.php ('wp-config.php' not found); the dump keeps its own URLs: fix it, then import again"},
-		{"another database", true, with("DB_NAME", "shop"), "https://www.example.com", 0, "wp-config.php uses database shop on mysql, not blog on mysql; the dump keeps its own URLs: fix it, then import again"},
+		{"stopped", false, wordpressConf(), "https://www.example.com", 0, "lodev-blog-web is not running; the data keeps its own URLs: run lodev start, then import again"},
+		{"no wp-config.php", true, nil, "https://www.example.com", 0, "could not read wp-config.php ('wp-config.php' not found); the data keeps its own URLs: fix it, then import again"},
+		{"another database", true, with("DB_NAME", "shop"), "https://www.example.com", 0, "wp-config.php uses database shop on mysql, not blog on mysql; the data keeps its own URLs: fix it, then import again"},
 		{"remote host", true, with("DB_HOST", "db.example.com"), "https://www.example.com", 0, "wp-config.php uses database blog on db.example.com, not blog on mysql;"},
 		{"other prefix", true, wordpressConf(), "no table", 0, "could not read home from blog.wp_options"},
-		{"multisite", true, wordpressConf(), "https://www.example.com", 1, "the site is multisite; the dump keeps its own URLs: run lodev wp search-replace for each site's domain"},
+		{"multisite", true, wordpressConf(), "https://www.example.com", 1, "the site is multisite; the data keeps its own URLs: run lodev wp search-replace for each site's domain"},
 		{"no URL", true, wordpressConf(), "", 0, `"" is not an http(s) URL`},
 		{"already local", true, wordpressConf(), "https://blog.test", 0, ""},
 	} {
@@ -158,10 +162,13 @@ func TestWordpressAfterImportSkips(t *testing.T) {
 			o, e, restore := ui.Capture(false)
 			err := wordpressAfterImport(wordpressProject(), dbTarget{"mysql", "blog"})
 			restore()
+			got := o.String() + e.String()
+			if kept := (urlsKept{}); errors.As(err, &kept) {
+				got, err = kept.advice("import again"), nil
+			}
 			if err != nil || len(*web) != 0 {
 				t.Errorf("web %q %v", *web, err)
 			}
-			got := o.String() + e.String()
 			mustContain(t, got, c.want)
 			if c.want == "" && got != "" {
 				t.Errorf("output %q", got)
@@ -201,14 +208,6 @@ func TestDBImportWordpress(t *testing.T) {
 		c := wordpressConf()
 		c["DB_NAME"] = "shop"
 		web := stubWordpress(t, true, c, "https://www.example.com", 0)
-		record := dockerRunTo
-		dockerRunTo = func(w io.Writer, a ...string) error { // hooks run through it too
-			if !slices.Contains(a, "wp") {
-				*web = append(*web, a[len(a)-1])
-				return nil
-			}
-			return record(w, a...)
-		}
 		if _, _, err := runConfig(t, newDBImportCmd, append([]string{"-f", f}, args...)...); err != nil {
 			t.Fatal(err)
 		}
@@ -218,6 +217,13 @@ func TestDBImportWordpress(t *testing.T) {
 	got := run(wordpress)
 	if !strings.HasPrefix(got, `wp search-replace (\\?/\\?/)www\.example\.com(`) || !strings.HasSuffix(got, "|echo hook") {
 		t.Errorf("wordpress, then hook: %q", got)
+	}
+	// What keeps wp from running only warns, and the hooks still run.
+	writeShop(t, root, wordpress)
+	stubDBStream(t, "")
+	web := stubWordpress(t, true, wordpressConf(), "https://www.example.com", 0) // its DB_NAME is blog
+	if _, stderr, err := runConfig(t, newDBImportCmd, "-f", f); err != nil || !strings.Contains(stderr, "warning: WordPress: wp-config.php uses database blog") || !slices.Equal(*web, []string{"echo hook"}) {
+		t.Errorf("skip: %q %v web %q", stderr, err, *web)
 	}
 	for _, c := range []struct {
 		conf string

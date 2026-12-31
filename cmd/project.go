@@ -513,6 +513,11 @@ func start(p *config.Project, rebuild startOpts) error {
 	if seeding {
 		seeded = seedEmptyDBs(p, seed)
 	}
+	if slices.Contains(seeded, p.DB()) && foreignSeed(p, seed) {
+		if err := deferSeedURLs(g, p); err != nil {
+			return err
+		}
+	}
 	if p.Webserver != "none" {
 		if err := writeWebserverConf(p); err != nil {
 			return err
@@ -590,11 +595,8 @@ func start(p *config.Project, rebuild startOpts) error {
 		ui.Warn("could not remove the old project image: %v", err)
 	}
 	announceStarted(p)
-	// A snapshot folder can be another project's, with that project's URLs.
-	if strings.Contains(rebuild.seed, "/") && slices.Contains(seeded, p.DB()) {
-		if err := afterImport(p, dbTarget{p.DB(), p.DBName()}); err != nil {
-			ui.Warn("seed: %v", err)
-		}
+	if err := moveSeedURLs(g, p); err != nil {
+		return err
 	}
 	if rebuild.noHooks {
 		return nil

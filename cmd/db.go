@@ -268,9 +268,17 @@ func newDBImportCmd() *cobra.Command {
 			if p == nil || !isProjectDB(p, t) {
 				return nil
 			}
+			if !t.mongo() { // this data's URLs count now, not those of a seed before it
+				if err := dropSeedURLs(p); err != nil {
+					return err
+				}
+			}
 			// --no-magento, --no-wordpress; the other types have no flag and no step.
 			if skip, _ := c.Flags().GetBool("no-" + p.Type); !skip {
-				if err := afterImport(p, t); err != nil {
+				var kept urlsKept
+				if err := afterImport(p, t); errors.As(err, &kept) {
+					ui.Warn("%s", kept.advice("import again"))
+				} else if err != nil {
 					return err
 				}
 			}
@@ -286,7 +294,25 @@ func newDBImportCmd() *cobra.Command {
 	return c
 }
 
-// afterImport points a dump just loaded into p's own database at p: its URLs, and for Magento its
+// urlsKept is what kept afterImport from moving the URLs of data that is loaded by now: the caller
+// says it and goes on. fix is what the user has to do; with retry, moving them again then works.
+type urlsKept struct {
+	reason, fix string
+	retry       bool
+}
+
+func (e urlsKept) Error() string { return e.advice("try again") }
+
+// advice is the whole message; next is how the user has the URLs moved again.
+func (e urlsKept) advice(next string) string {
+	s := e.reason + "; the data keeps its own URLs: " + e.fix
+	if e.retry {
+		s += ", then " + next
+	}
+	return s
+}
+
+// afterImport points data just loaded into p's own database at p: its URLs, and for Magento its
 // mail and search settings.
 func afterImport(p *config.Project, t dbTarget) error {
 	switch {
