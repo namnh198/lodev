@@ -214,7 +214,7 @@ func describeTarget(args []string) (*config.Project, error) {
 	if !ok {
 		return nil, fmt.Errorf("unknown project %q (see lodev list)", args[0])
 	}
-	return config.LoadProject(e.Path)
+	return loadOwn(e.Path)
 }
 
 func init() {

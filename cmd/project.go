@@ -35,8 +35,7 @@ func typeServices(typ string) []string {
 	return config.TypeServices(typ, g)
 }
 
-// currentProject is the current folder's project; an unregistered copy of another project is an
-// error, since every command would act on the original's containers and database.
+// currentProject is the current folder's project.
 func currentProject() (*config.Project, error) {
 	wd, err := os.Getwd()
 	if err != nil {
@@ -46,14 +45,7 @@ func currentProject() (*config.Project, error) {
 	if err != nil {
 		return nil, err
 	}
-	p, err := config.LoadProject(root)
-	if err != nil {
-		return p, err
-	}
-	if err := errIfCopy(p); err != nil {
-		return nil, err
-	}
-	return p, nil
+	return loadOwn(root)
 }
 
 // projectArg is the project named in args (looked up in the registry), or the current folder's.
@@ -69,7 +61,7 @@ func projectArg(args []string) (*config.Project, error) {
 	if !ok {
 		return nil, fmt.Errorf("unknown project %q (see: lodev list)", args[0])
 	}
-	return config.LoadProject(e.Path)
+	return loadOwn(e.Path)
 }
 
 // existingProject is projectArg for start and restart: the project must have a .lodev/config.yaml
@@ -94,7 +86,7 @@ func existingProject(args []string) (*config.Project, error) {
 	if !registered(reg, root) {
 		return nil, fmt.Errorf("project does not exist: %s is not registered with lodev (run lodev create)", root)
 	}
-	return config.LoadProject(root)
+	return loadOwn(root)
 }
 
 func registered(reg registry.Registry, root string) bool {
@@ -913,7 +905,7 @@ func forAll(fn func(*config.Project) error) error {
 	var failed []string
 	for _, name := range reg.Names() {
 		ui.Info("Starting project %s", name)
-		p, err := config.LoadProject(reg[name].Path)
+		p, err := loadOwn(reg[name].Path)
 		if errors.Is(err, fs.ErrNotExist) {
 			ui.Warn("%s: %v (skipped)", name, err)
 			continue

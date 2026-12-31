@@ -44,18 +44,18 @@ func (r Registry) Save() error {
 	return atomicfile.Write(file(), data, 0o644)
 }
 
-// SamePath reports whether a and b are one folder, also when one reaches it through a symlink
-// (os.Getwd keeps the symlinked path the shell was in). A path that cannot be resolved compares as given.
+// SamePath reports whether a and b are one folder, also through a symlink or, on macOS, in another
+// letter case (os.Getwd keeps the path the shell was in). A path that does not exist compares as given.
 func SamePath(a, b string) bool {
 	if a == b {
 		return true
 	}
-	ra, err := filepath.EvalSymlinks(a)
+	fa, err := os.Stat(a)
 	if err != nil {
 		return false
 	}
-	rb, err := filepath.EvalSymlinks(b)
-	return err == nil && ra == rb
+	fb, err := os.Stat(b)
+	return err == nil && os.SameFile(fa, fb)
 }
 
 // stale entries point at a folder that is no longer a lodev project (moved or deleted).

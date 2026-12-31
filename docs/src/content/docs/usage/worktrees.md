@@ -20,7 +20,7 @@ lodev snapshot create wt -p shop         # the original's data...
 lodev restart --seed-snapshot=~/.lodev/snapshots/shop/wt   # ...loaded into the copy's database
 ```
 
-- `--from` takes the name of a project in `lodev list`. The folder can be a worktree, a clone or a plain copy.
+- `--from` takes the name of a project in `lodev list`. Run it in the copy's top folder, which can be a worktree, a clone or a plain copy.
 - The copy is named after its folder; `--name` picks another name.
 - Its container, certificate, volumes and database are its own. Both projects run at once.
 - Loading a snapshot folder points the data's URLs at the copy, as `lodev db-import` does. Do it after `composer install`: it runs `bin/magento` or `wp`.
@@ -65,6 +65,7 @@ cd .. && git worktree remove shop-feature
 
 Containers and databases are named after the project's `name`, so a copy with the same name would act on the original's.
 
-- In such a folder, commands that use the project of the current folder stop: `this folder is a copy of project shop (...)`. Run `lodev create --from` there.
+- In such a folder, commands that use the project of the current folder stop: `... is a copy of project shop (...)`. Run `lodev create --from` there.
 - That covers `exec`, `ssh`, `logs`, `stop`, `remove`, `db-export`, `db-import`, `snapshot`, `describe`, `xdebug`, `dotenv`, `phpstorm`, `url` and every [custom command](../extending/custom-commands.md) (`lodev composer`, `lodev magento`, `lodev tableplus`...).
-- A project you name on the command line still works: `lodev stop other`.
+- Another project you name on the command line still works: `lodev stop other`.
+- A copy that lost its `config.local.yaml` or `.lodev/` (`git clean -fdx` deletes them) has the original's name again, and the same commands stop, also with its name (`lodev stop shop-feature`). `lodev create --from` repairs it: same name, same database.

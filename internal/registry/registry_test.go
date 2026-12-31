@@ -154,6 +154,19 @@ func TestSamePathThroughSymlink(t *testing.T) {
 }
 
 // TestConflictSymlinkedSelf: an entry saved through a symlink is the same project at its real path.
+// macOS file systems ignore case, and a shell keeps the case the user typed.
+func TestSamePathOtherCase(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "Shop-Site")
+	os.Mkdir(dir, 0o755)
+	other := filepath.Join(filepath.Dir(dir), "shop-site")
+	if _, err := os.Stat(other); err != nil {
+		t.Skip("this file system tells case apart")
+	}
+	if !SamePath(dir, other) {
+		t.Error("one folder in two cases compares as two")
+	}
+}
+
 func TestConflictSymlinkedSelf(t *testing.T) {
 	real, link := symlinked(t)
 	r := Registry{"shop": {Path: link, Domains: []string{"shop.test"}}}

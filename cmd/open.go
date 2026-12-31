@@ -23,7 +23,7 @@ func openTarget(target string, reg registry.Registry, g *config.Global, here *co
 		e, ok := reg[target]
 		switch {
 		case ok:
-			lp, err := config.LoadProject(e.Path)
+			lp, err := loadOwn(e.Path)
 			if err != nil {
 				return "", err
 			}

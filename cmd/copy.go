@@ -17,10 +17,24 @@ import (
 
 // copyError is a folder whose project name belongs to another folder: a git worktree, clone or
 // cp -R of project name, whose containers and database are the original's.
-type copyError struct{ name, path string }
+type copyError struct{ root, name, path string }
 
 func (e copyError) Error() string {
-	return fmt.Sprintf("this folder is a copy of project %s (%s): run lodev create --from=%s to give it its own name", e.name, e.path, e.name)
+	return fmt.Sprintf("%s is a copy of project %s (%s): run lodev create --from=%s in it to give it its own name", e.root, e.name, e.path, e.name)
+}
+
+// loadOwn is config.LoadProject for every command that acts on containers or databases: a folder
+// whose name is another project's is a copyError, registered or not (a copy that lost its
+// config.local.yaml has the original's name again).
+func loadOwn(root string) (*config.Project, error) {
+	p, err := config.LoadProject(root)
+	if err != nil {
+		return p, err
+	}
+	if err := errIfCopy(p); err != nil {
+		return nil, err
+	}
+	return p, nil
 }
 
 // errIfCopy returns a copyError when p's name is registered to another folder that still exists.
@@ -30,7 +44,7 @@ func errIfCopy(p *config.Project) error {
 		return err
 	}
 	if path, taken := reg.Owner(p); taken {
-		return copyError{p.Name, path}
+		return copyError{p.Root, p.Name, path}
 	}
 	return nil
 }
@@ -49,8 +63,21 @@ func createFrom(root, from, name string, yes bool) error {
 	if registry.SamePath(e.Path, root) {
 		return fmt.Errorf("this folder is project %s itself: run lodev create --from=%s in the copy", from, from)
 	}
-	if registered(reg, root) {
-		return errors.New("already initialized (.lodev/config.yaml exists)")
+	if err := errIfInside(root, from); err != nil {
+		return err
+	}
+	for own, r := range reg {
+		if !registry.SamePath(r.Path, root) {
+			continue
+		}
+		// Registered: only a copy that lost its name, or all of .lodev, has something to repair.
+		if p, err := config.LoadProject(root); err == nil && p.Name == own {
+			return errors.New("already initialized (.lodev/config.yaml exists)")
+		}
+		if name != "" && name != own {
+			return fmt.Errorf("this folder is registered as %s: run lodev create --from=%s without --name to repair it", own, from)
+		}
+		name = own
 	}
 	if name == "" {
 		name = config.SanitizeName(filepath.Base(root))
@@ -99,6 +126,19 @@ func createFrom(root, from, name string, yes bool) error {
 	}
 	ui.Success("Registered %s (%s, PHP %s, %s), a copy of %s with its own database %s\nRun: lodev start", p.Name, p.Type, p.PHP, p.Webserver, from, p.DBName())
 	return nil
+}
+
+// errIfInside refuses a subfolder of a project, where the copy's advice is easily followed; a git
+// checkout of its own in there (a nested worktree) is fine.
+func errIfInside(root, from string) error {
+	found, err := config.FindRoot(root)
+	if err != nil || registry.SamePath(found, root) || registry.SamePath(filepath.Join(found, ".lodev"), config.Home()) {
+		return nil
+	}
+	if _, err := os.Lstat(filepath.Join(root, ".git")); err == nil {
+		return nil
+	}
+	return fmt.Errorf("this folder is inside %s: run lodev create --from=%s in the copy's own folder", found, from)
 }
 
 // copyMissing copies each file of the .lodev folder src that dst lacks, but the generated compose

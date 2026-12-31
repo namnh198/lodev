@@ -14,15 +14,20 @@ import (
 	"lodev/internal/ui"
 )
 
+// copyMessage is what lodev says about root, a copy of shop.
+func copyMessage(root, original string) string {
+	return root + " is a copy of project shop (" + original + "): run lodev create --from=shop in it to give it its own name"
+}
+
 // copyOfShop cds into a folder with shop's config.yaml while shop is registered at original; no
 // Docker call may follow. It returns the error lodev gives there.
 func copyOfShop(t *testing.T) (original, want string) {
 	t.Helper()
-	newShop(t)
+	root := newShop(t)
 	original = t.TempDir()
 	writeFile(t, config.ProjectPath(original), shopConf)
 	register(t, "shop", original)
-	return original, "this folder is a copy of project shop (" + original + "): run lodev create --from=shop to give it its own name"
+	return original, copyMessage(root, original)
 }
 
 // A copy that was never registered shares the original's container and database names.
@@ -372,5 +377,83 @@ func TestStartRestartRefuseOtherDB(t *testing.T) {
 	}
 	if len(*calls)+len(*hooks) != 0 {
 		t.Errorf("calls %q hooks %q", *calls, *hooks)
+	}
+}
+
+// A registered copy that lost its git-ignored config.local.yaml (git clean -fdx) is named after the
+// original again: nothing may run, by folder or by name, until create --from repairs it.
+func TestLostLocalConfig(t *testing.T) {
+	src, dst := copyFixture(t, nil)
+	if _, err := createFromShop(t, "--name=wt"); err != nil {
+		t.Fatal(err)
+	}
+	reg, _ := registry.Load()
+	want := copyMessage(reg["wt"].Path, src)
+	os.Remove(filepath.Join(dst, ".lodev", "config.local.yaml"))
+	calls := stubDocker(t, "running")
+	for _, args := range [][]string{{"start"}, {"restart"}, {"stop"}, {"stop", "wt"}, {"restart", "wt"}, {"remove", "wt", "--yes"},
+		{"exec", "-p", "wt", "true"}, {"snapshot", "create", "-p", "wt"}, {"describe", "wt"}, {"url", "wt"}} {
+		if err := runRoot(t, args...); err == nil || !strings.HasSuffix(err.Error(), strings.TrimPrefix(want, reg["wt"].Path)) {
+			t.Errorf("%v: %v", args, err)
+		}
+	}
+	if len(*calls) != 0 {
+		t.Errorf("reached Docker: %q", *calls)
+	}
+	if err := runRoot(t, "create", "--from=shop", "--name=other"); err == nil || err.Error() != "this folder is registered as wt: run lodev create --from=shop without --name to repair it" {
+		t.Errorf("another name: %v", err)
+	}
+	for _, lost := range []string{"config.local.yaml", ""} { // "" is all of .lodev, where git ignores it
+		os.RemoveAll(filepath.Join(dst, ".lodev", lost))
+		if _, err := createFromShop(t, "--name="); err != nil { // runRoot keeps the last --name
+			t.Fatalf("repair without %q: %v", lost, err)
+		}
+		if p, err := config.LoadProject(dst); err != nil || p.Name != "wt" {
+			t.Errorf("repair without %q: %+v %v", lost, p, err)
+		}
+	}
+	if _, err := createFromShop(t); err == nil || err.Error() != "already initialized (.lodev/config.yaml exists)" {
+		t.Errorf("nothing to repair: %v", err)
+	}
+}
+
+// The advice is easy to follow from a subfolder of the copy, which must not become a project.
+func TestCreateFromSubfolder(t *testing.T) {
+	src, dst := copyFixture(t, nil)
+	writeFile(t, config.ProjectPath(dst), magentoShop)
+	for _, root := range []string{src, dst} {
+		sub := filepath.Join(root, "app", "code")
+		os.MkdirAll(sub, 0o755)
+		t.Chdir(sub)
+		if _, err := createFromShop(t); err == nil || !strings.HasPrefix(err.Error(), "this folder is inside ") || !strings.HasSuffix(err.Error(), ": run lodev create --from=shop in the copy's own folder") {
+			t.Errorf("%v", err)
+		}
+	}
+	if reg, _ := registry.Load(); len(reg) != 1 {
+		t.Errorf("registry %v", reg)
+	}
+	// A worktree inside the original's folder is a folder of its own.
+	nested := filepath.Join(src, ".worktrees", "nested")
+	writeFile(t, filepath.Join(nested, ".git"), "gitdir: x\n")
+	t.Chdir(nested)
+	if _, err := createFromShop(t); err != nil {
+		t.Errorf("nested worktree: %v", err)
+	}
+}
+
+// ~/.lodev/config.yaml is lodev's own: a folder in the home is not inside a project.
+func TestCreateFromUnderHome(t *testing.T) {
+	copyFixture(t, nil)
+	home := t.TempDir()
+	if err := os.Rename(config.Home(), filepath.Join(home, ".lodev")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LODEV_HOME", filepath.Join(home, ".lodev"))
+	writeFile(t, config.GlobalPath(), "tld: test\n")
+	dst := filepath.Join(home, "Sites", "wt")
+	os.MkdirAll(dst, 0o755)
+	t.Chdir(dst)
+	if _, err := createFromShop(t); err != nil {
+		t.Error(err)
 	}
 }
