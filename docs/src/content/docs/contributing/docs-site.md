@@ -29,7 +29,7 @@ pnpm run build     # builds dist/ and fails on a broken internal link or anchor
 Cloudflare Workers Builds deploys the site from the `docs` branch: the latest stable release.
 
 - A stable tag moves `docs` to the tagged commit (`release.yml`). Nightly-only features stay off the site.
-- A push to `main` that changes `docs/` only uploads a preview version (the nightly docs) to its preview URL.
+- Only a push to `docs` builds: a push to `main` builds nothing, so run `pnpm run build` before you push.
 - It serves `docs/dist/` as a Worker's static assets.
 - The site is `lodev.namhoainguyen.com`, set in `docs/wrangler.jsonc`.
 - A broken internal link or anchor fails the build, so it is not deployed.
@@ -49,7 +49,7 @@ In the Cloudflare dashboard, go to Workers & Pages → Create → Import a repos
 | Deploy command | `npx wrangler deploy` |
 | Build watch paths | Include `docs/*` (relative to the repository root; other pushes are skipped) |
 | Production branch | `docs` |
-| Builds for non-production branches | On (a push to `main` gets a preview version, not the live site) |
+| Builds for non-production branches | Off (only a push to `docs` builds) |
 
 Create `docs` once, at the latest stable tag, before switching the production branch:
 

@@ -19,7 +19,7 @@ record for behaviour: config keys, hooks, services, every command. `README.md` i
   rewrites them to site URLs. Never write absolute site URLs for internal pages.
 - `cd docs && pnpm install && pnpm run build` must pass: it fails on a broken internal link or anchor.
 - Deploy: https://lodev.namhoainguyen.com/ is Cloudflare Workers Builds (Worker `lodev-docs`, root
-  `docs`) from the `docs` branch, which a stable tag moves (`release.yml`). A push to `main` that
-  changes `docs/` only uploads a preview, so docs for unreleased features stay off the live site.
-  A broken link fails that build, so it is not deployed. Setup is in
+  `docs`) from the `docs` branch, which a stable tag moves (`release.yml`). A push to `main` builds
+  nothing there, so docs for unreleased features stay off the live site: build locally before pushing.
+  A broken link fails the Cloudflare build, so it is not deployed. Setup is in
   `docs/src/content/docs/contributing/docs-site.md`.
